@@ -1,18 +1,21 @@
-// Sign in. Parts under ./login: config (the look, public figures type) · LoginCard · SiteDrawing · SitePlan · FloatingBits ·
-// WelcomeBack
+// Sign in, drawn as one sheet. Left: the form (./login/LoginCard) over a title block (date, Android app, version).
+// Right, on wide screens: an ink panel with the company's projects as a city going up (./login/Blueprint) over its
+// figures, the two bottom strips on one line. The two halves talk: a failed sign-in flashes the cranes red, and
+// signing in hands the site over, then the welcome wipes across the screen (HandoverCurtain) and uncovers the app.
+// config holds the look.
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import { MotionConfig } from "framer-motion";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
+import { LOGIN_HANDOVER_KEY } from "@/contexts/auth.utils";
 import { useAppVersion } from "@/hooks/useAppVersion";
+import { SHEET_FRAME_CSS } from "@/components/sheet/Sheet";
+import { fmtDate } from "@/lib/format";
 import { LOGIN_CSS, type PublicStats } from "./login/config";
-import { SiteBackdrop, SiteDrawing } from "./login/SiteDrawing";
+import { MobileBand, PlanFigures, PlanPanel } from "./login/Blueprint";
 import { LoginCard } from "./login/LoginCard";
-import { FloatingBits } from "./login/FloatingBits";
-import { SitePlan } from "./login/SitePlan";
-import { WelcomeBack } from "./login/WelcomeBack";
-import { FLOW } from "./login/motion";
+import { handover } from "@/components/HandoverCurtain";
 
 export default function Login() {
   const { appVersion } = useAppVersion();
@@ -21,8 +24,9 @@ export default function Login() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [loginSuccess, setLoginSuccess] = useState(false);
-  const [loginName, setLoginName] = useState("");
   const [stats, setStats] = useState<PublicStats | null>(null);
+  // Bumped on every failed sign-in, so the masterplan can flash its cranes.
+  const [alertTick, setAlertTick] = useState(0);
 
   useEffect(() => {
     fetch("/api/public-stats")
@@ -36,38 +40,57 @@ export default function Login() {
       });
   }, []);
 
-  const { login } = useAuth();
+  const { login, currentUser } = useAuth();
   const navigate = useNavigate();
+
+  // Signing in holds this page for its handover (App's /login route checks the flag). Left behind by a reload in that
+  // moment, the flag is cleared and a signed-in user goes on into the app.
+  useEffect(() => {
+    if (!sessionStorage.getItem(LOGIN_HANDOVER_KEY)) return;
+    sessionStorage.removeItem(LOGIN_HANDOVER_KEY);
+    if (currentUser) navigate("/", { replace: true });
+    // Only on arriving at the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLoading) return;
     setError("");
     setIsLoading(true);
+    sessionStorage.setItem(LOGIN_HANDOVER_KEY, "1");
     try {
       const result = await login(email, password);
       if (result.success) {
-        setLoginName(result.name || "");
         setLoginSuccess(true);
+        const role = result.role;
+        const uid = result.userId ?? "";
+        // The Home URL carries the user's name, not their id (the page never reads it; it's only a label).
+        const slug = (result.name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+        const to =
+          role === "customer" ? `/customer-portal/${uid}`
+            : role === "supplier" ? "/supplier"
+            : role === "dba" ? `/dba/${uid}`
+            : slug ? `/home/${slug}` : "/home";
+        // The site tops out on the right, the welcome wipes across the whole screen, and the app opens under it
+        // (the curtain uncovers it by itself).
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        setTimeout(() => handover.cover(result.name || ""), still ? 0 : 550);
         setTimeout(() => {
-          const role = result.role;
-          const uid = result.userId ?? "";
-          if (role === "customer") navigate(`/customer-portal/${uid}`, { replace: true });
-          else if (role === "supplier") navigate("/supplier", { replace: true });
-          else if (role === "dba") navigate(`/dba/${uid}`, { replace: true });
-          // The Home URL carries the user's name, not their id (the page never reads it; it's only a label).
-          else {
-            const slug = (result.name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-            navigate(slug ? `/home/${slug}` : "/home", { replace: true });
-          }
-        }, 1800);
+          sessionStorage.removeItem(LOGIN_HANDOVER_KEY);
+          navigate(to, { replace: true });
+        }, still ? 600 : 1350);
       } else {
+        sessionStorage.removeItem(LOGIN_HANDOVER_KEY);
         setError(result.error || "Invalid email or password.");
+        setAlertTick((n) => n + 1);
         setIsLoading(false);
       }
     } catch (err) {
+      sessionStorage.removeItem(LOGIN_HANDOVER_KEY);
       toast.error(err instanceof Error ? err.message : "Couldn't sign you in. Check your email and password, then try again.");
       setError("Unable to connect. Please check your connection and try again.");
+      setAlertTick((n) => n + 1);
       setIsLoading(false);
     }
   };
@@ -75,56 +98,67 @@ export default function Login() {
   return (
     // reducedMotion="user": everything here holds still for anyone whose system asks for less motion.
     <MotionConfig reducedMotion="user">
-    <div
-      className="login-page login-sheet min-h-screen w-full overflow-x-hidden overflow-y-auto relative"
-      style={{ background: "var(--page)" }}
-    >
-      <style>{LOGIN_CSS}</style>
+      <div className="login-page bw-login-lift min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden w-full bg-background p-1.5 sm:p-2.5 flex relative">
+        <style>{SHEET_FRAME_CSS + LOGIN_CSS}</style>
 
-      <AnimatePresence>{loginSuccess && <WelcomeBack name={loginName} />}</AnimatePresence>
+        <div className="sheet-frame sheet-in login-sheet flex-1 min-w-0 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(420px,5fr)_7fr] lg:grid-rows-[minmax(0,1fr)_auto]">
+          {/* Left: logo, then the form on its drawing board. */}
+          <main className="relative flex-1 flex flex-col lg:min-h-0 lg:col-start-1 lg:row-start-1">
+            <header className="px-6 sm:px-10 py-4 flex items-center gap-2.5 shrink-0" style={{ borderBottom: "1px solid var(--rule)" }}>
+              <img src="/Civilier.png" alt="" width={30} height={30} className="object-contain bw-color-keep" style={{ width: 30, height: 30 }} />
+              <span className="font-heading font-semibold text-base tracking-tight text-foreground">CivilierERP</span>
+            </header>
+            <MobileBand />
+            <div className="flex-1 flex flex-col overflow-x-hidden lg:min-h-0 lg:overflow-y-auto">
+              <div className="relative grow shrink-0 flex items-center justify-center overflow-hidden px-8 sm:px-12 py-[clamp(1.75rem,4vh,3rem)]">
+                <LoginCard
+                  email={email}
+                  password={password}
+                  error={error}
+                  isLoading={isLoading}
+                  loginSuccess={loginSuccess}
+                  onEmail={(v) => {
+                    setEmail(v);
+                    setError("");
+                  }}
+                  onPassword={(v) => {
+                    setPassword(v);
+                    setError("");
+                  }}
+                  onSubmit={handleSubmit}
+                  onNavigate={(path) => navigate(path)}
+                />
+              </div>
+            </div>
+          </main>
 
-      {/* Phone and tablet: the blueprint fills the screen behind the form. */}
-      <SiteBackdrop />
+          {/* Left of the bottom strip: the sheet's title block. */}
+          <footer className="lg:col-start-1 lg:row-start-2" style={{ borderTop: "1px solid var(--rule)" }}>
+            <div className="ls-tb">
+              <div>
+                <p className="label">Date</p>
+                <p className="figure ls-tb-v">{fmtDate(new Date())}</p>
+              </div>
+              <div>
+                <p className="label">On your phone</p>
+                <p className="ls-tb-v"><button type="button" onClick={() => navigate("/download-android-app")} className="ls-link">Get the Android app</button></p>
+              </div>
+              <div>
+                <p className="label">Version</p>
+                <p className="figure ls-tb-v">v{appVersion}</p>
+              </div>
+            </div>
+          </footer>
 
-      {/* Wide screens: one drafting-film panel on the grey page, the form on the left and the blueprint on the right.
-          Narrower, the panel goes clear and the form sits in a frosted card over the blueprint. The form stays the last
-          child in the markup (the drawing moves right with order): the black-and-white theme keeps the logo in colour
-          through it. */}
-      <div className="min-h-screen flex items-center justify-center p-4 sm:p-5 lg:p-[min(2rem,3vh)]">
-        <motion.div
-          initial={{ opacity: 0, y: 40, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={FLOW}
-          className="ls-panel bw-login-lift relative z-10 w-full max-w-[1400px] grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-6 lg:rounded-[24px] lg:p-4"
-        >
-          <div className="hidden lg:block lg:order-2">
-            <SiteDrawing stats={stats} />
+          {/* Right, on wide screens: the masterplan, and the figures on the bottom strip. */}
+          <section aria-label="The company's projects" className="ls-ink hidden lg:flex flex-col min-h-0 overflow-hidden lg:col-start-2 lg:row-start-1">
+            <PlanPanel stats={stats} complete={loginSuccess} alert={alertTick} />
+          </section>
+          <div className="ls-ink hidden lg:block lg:col-start-2 lg:row-start-2">
+            <PlanFigures stats={stats} />
           </div>
-          <div className="ls-form-side relative overflow-hidden flex justify-center items-center">
-            <SitePlan />
-            <LoginCard
-              email={email}
-              password={password}
-              error={error}
-              isLoading={isLoading}
-              loginSuccess={loginSuccess}
-              appVersion={appVersion}
-              onEmail={(v) => {
-                setEmail(v);
-                setError("");
-              }}
-              onPassword={(v) => {
-                setPassword(v);
-                setError("");
-              }}
-              onSubmit={handleSubmit}
-              onNavigate={(path) => navigate(path)}
-            />
-            <FloatingBits />
-          </div>
-        </motion.div>
+        </div>
       </div>
-    </div>
     </MotionConfig>
   );
 }

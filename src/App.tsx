@@ -36,7 +36,8 @@ const AppLayout = lazy(() =>
 
 // Contexts
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
-import { PRIVILEGED_ROLES, isPrivilegedRole } from "@/contexts/auth.utils";
+import { LOGIN_HANDOVER_KEY, PRIVILEGED_ROLES, isPrivilegedRole } from "@/contexts/auth.utils";
+import { HandoverCurtain } from "@/components/HandoverCurtain";
 import { ModuleProvider } from "./contexts/ModuleContext";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { TaskProvider } from "./contexts/TaskContext";
@@ -852,10 +853,11 @@ function AppRoutes() {
       <Route path="/download-android-app" element={<DownloadAndroidApp />} />
 
       {/* AUTH */}
+      {/* A signed-in user is sent on, except during the sign-in page's own handover moment (it navigates itself). */}
       <Route
         path="/login"
         element={
-          currentUser
+          currentUser && !sessionStorage.getItem(LOGIN_HANDOVER_KEY)
             ? currentUser.role === "supplier"
               ? <Navigate to="/supplier" replace />
               : currentUser.role === "employee portal"
@@ -3152,6 +3154,8 @@ function App() {
                 <ThemeProvider>
                   <AppRoutes />
                   <MaintenanceWatcher />
+                  {/* The welcome that wipes across after signing in and uncovers the dashboard. */}
+                  <HandoverCurtain />
                 </ThemeProvider>
               </ModuleProvider>
             </Router>
