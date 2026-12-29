@@ -47,9 +47,33 @@ export const Labelled: React.FC<{ text: string; className?: string; children: Re
   </label>
 );
 
+/** Reads one answer of the server, or throws its message. */
+export async function loadSa<T>(url: string, fallback: string): Promise<T> {
+  const res = await fetchWithAuth(url);
+  if (!res.ok) throw await failure(res, fallback);
+  return res.json();
+}
+
+/** A small form or question over the page: Cancel, and one button that does it. */
+export const AskDialog: React.FC<{ title: string; action: string; saving: boolean; danger?: boolean; disabled?: boolean; onSave: () => void; onClose: () => void; children: React.ReactNode }> = ({ title, action, saving, danger, disabled, onSave, onClose, children }) => (
+  <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+    <DialogContent className="max-w-md">
+      <DialogHeader><DialogTitle className="font-heading text-base">{title}</DialogTitle></DialogHeader>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); onSave(); }}>
+        {children}
+        <div className="flex justify-end gap-2 pt-2 border-t border-border">
+          <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
+          <button type="submit" disabled={saving || disabled} className={`px-4 py-1.5 rounded-lg text-xs font-semibold text-white disabled:opacity-40 ${danger ? "bg-red-600 hover:bg-red-700" : "bg-emerald-600 hover:bg-emerald-700"}`}>{saving ? "Saving…" : action}</button>
+        </div>
+      </form>
+    </DialogContent>
+  </Dialog>
+);
+
 export async function send(url: string, method: "POST" | "PUT" | "DELETE", body: unknown, fallback: string) {
   const res = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || fallback);
+  return res.json().catch(() => ({}));
 }
 
 /** One choice out of a few, as buttons. */

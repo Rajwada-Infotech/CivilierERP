@@ -283,7 +283,7 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
         WHERE l.IsActive = 1 AND ${scope} AND ${overdueTaskSql()}`, "t.AssignedTo"),
       // Approvals are SA-admin work and have no lead scope — null hides them for everyone else.
       admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,
-      admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaCommission WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,
+      admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaCommissionShare WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,
     ]);
 
     res.json({ toDistribute, notCalled, followupsOverdue, visitsToday, tasksOverdue, transfersPending, commissionsPending });
@@ -458,7 +458,7 @@ async function managerDay(pool, leadId) {
     head ? q(`
       SELECT 'transfers' AS Kind, COUNT(*) AS Cnt, MIN(CreatedAt) AS Oldest, CAST(NULL AS DECIMAL(18, 2)) AS Amount FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'
       UNION ALL
-      SELECT 'commissions', COUNT(*), MIN(CreatedAt), SUM(ISNULL(SpAmount, 0) + ISNULL(TlAmount, 0) + ISNULL(CpAmount, 0)) FROM dbo.SaCommission WHERE Status = 'Pending'
+      SELECT 'commissions', COUNT(*), MIN(CreatedAt), SUM(Amount) FROM dbo.SaCommissionShare WHERE Status = 'Pending'
       UNION ALL
       SELECT 'invoices', COUNT(*), MIN(CreatedAt), SUM(TotalAmount) FROM dbo.SaMarketingInvoice WHERE IsActive = 1 AND ApprovalStatus = 'Pending' AND PaymentStatus <> 'Cancelled'`) : [],
     head ? q(`

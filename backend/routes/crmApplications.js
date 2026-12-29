@@ -14,6 +14,7 @@ const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const allowRoles = require("../middleware/role");
 const { actorId, requireUserEmail, isSuperAdminOnly } = require("../services/saAccess");
+const { commissionForBooking } = require("../services/saCommissionGuards");
 const { validateSourceChain } = require("../services/sourceChain");
 const { advanceApplicationStatus, logStatusChange } = require("../services/crmApplicationWorkflow");
 // The generic multi-module approval engine — Submit/Approve/Reject go through
@@ -1337,6 +1338,7 @@ router.put("/:id/submit", requireAnyPageRight(["crm-applications", "crm-parking-
           await pool.request().input("bid", sql.Int, created.id).input("aid", sql.Int, id)
             .query(`UPDATE dbo.SaLead SET CrmBookingId = @bid, Status = '${SA_LEAD_BOOKED}', UpdatedAt = SYSDATETIME()
                     WHERE Id = (SELECT LeadId FROM dbo.CrmApplication WHERE Id = @aid)`);
+          await commissionForBooking(pool, created.id, actor);
           await pool.request().input("bid", sql.Int, created.id).input("aid", sql.Int, id).query(`
             UPDATE dbo.CrmBookingDocument
             SET BookingId = @bid
@@ -1419,6 +1421,7 @@ router.post("/:id/create-booking", requireAnyPageRight(["crm-applications", "crm
         UPDATE dbo.SaLead SET CrmBookingId = @bid, Status = '${SA_LEAD_BOOKED}', UpdatedAt = SYSDATETIME()
         WHERE Id = (SELECT LeadId FROM dbo.CrmApplication WHERE Id = @id)
       `);
+    await commissionForBooking(pool, created.id, actor);
     await pool.request().input("bid", sql.Int, created.id).input("aid", sql.Int, id).query(`
       UPDATE dbo.CrmBookingDocument
       SET BookingId = @bid

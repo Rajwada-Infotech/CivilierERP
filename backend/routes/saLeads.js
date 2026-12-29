@@ -696,8 +696,10 @@ router.get("/:id/journey", requirePageRight("sa-leads", "view"), async (req, res
            ${seesMoney ? ", ISNULL(b.GrandTotal, b.TotalValue) AS BookingValue, p.Received" : ""}
          FROM dbo.SaLead l LEFT JOIN dbo.CrmApplication a ON a.Id = l.CrmApplicationId LEFT JOIN dbo.CrmBooking b ON b.Id = l.CrmBookingId
          OUTER APPLY (SELECT ${bookingReceivedSql("b.")} AS Received) p WHERE l.Id = @id`),
-      !inCrm ? [] : q(`SELECT c.Status${seesCommission ? `, CASE WHEN ${isSaAdmin(req) ? "1=1" : "1=0"} THEN ISNULL(c.SpAmount, 0) + ISNULL(c.TlAmount, 0) WHEN c.SalespersonId = @me THEN c.SpAmount WHEN c.TeamLeadId = @me THEN c.TlAmount END AS Amount` : ""}
-         FROM dbo.SaCommission c WHERE c.LeadId = @id AND (${isSaAdmin(req) ? "1=1" : "c.SalespersonId = @me OR c.TeamLeadId = @me"}) ORDER BY c.Id DESC`),
+      // This person's own share (an admin: everyone's), at the step furthest behind.
+      !inCrm ? [] : q(`SELECT CASE MIN(CASE s.Status WHEN 'Pending' THEN 0 WHEN 'Approved' THEN 1 ELSE 2 END) WHEN 0 THEN 'Pending' WHEN 1 THEN 'Approved' ELSE 'Paid' END AS Status${seesCommission ? ", SUM(s.Amount) AS Amount" : ""}
+         FROM dbo.SaCommissionShare s JOIN dbo.SaCommission c ON c.Id = s.CommissionId
+         WHERE c.LeadId = @id AND s.Status <> 'Cancelled' AND ${isSaAdmin(req) ? "1=1" : "s.UserId = @me"} HAVING COUNT(*) > 0`),
       // Where it stands among this person's open leads, in the order All Leads lists them.
       placeReq.query(`SELECT * FROM (
            SELECT l.Id, ROW_NUMBER() OVER (ORDER BY l.CreatedAt DESC, l.Id DESC) AS Position, COUNT(*) OVER () AS Total,

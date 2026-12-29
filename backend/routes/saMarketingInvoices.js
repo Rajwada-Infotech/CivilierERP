@@ -1,5 +1,4 @@
 const express = require("express");
-const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const authMiddleware = require("../middleware/auth");
@@ -8,6 +7,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 router.use(authMiddleware);
 const { getPool, sql } = require("../db");
+const { CAMPAIGN_SPEND_SQL } = require("../constants/saStatuses");
 const { postSaMarketingInvoiceToGL } = require("../services/saLedger");
 const { recordGLPosting } = require("../services/approvalService");
 
@@ -27,36 +27,107 @@ async function bookPaidInvoice(pool, id, req) {
   try {
     const outcome = await postSaMarketingInvoiceToGL(pool, id, actorEmail);
     await recordGLPosting("sa-marketing-invoice", id, outcome, actorEmail);
+    return !!(outcome.posted || outcome.none);
   } catch (glErr) {
     console.error("[sa-marketing-invoices] GL posting failed:", glErr.message);
     await recordGLPosting("sa-marketing-invoice", id, { failed: true, reason: glErr.message }, actorEmail);
+    return false;
   }
 }
 
-// GET all invoices
-router.get("/", requirePageRight("sa-marketing-invoices", "view"), cache("sa-marketing-invoices", 300), async (req, res) => {
+const OPEN = "i.PaymentStatus IN ('Pending', 'Partial') AND i.ApprovalStatus <> 'Rejected'";
+const TODAY = "CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE)";
+const VIEWS = {
+  Waiting: "i.ApprovalStatus = 'Pending' AND i.PaymentStatus <> 'Cancelled'",
+  Unpaid: `i.ApprovalStatus = 'Approved' AND ${OPEN}`,
+  Overdue: `i.DueDate < ${TODAY} AND ${OPEN}`,
+  Month: `i.InvoiceDate >= DATEFROMPARTS(YEAR(${TODAY}), MONTH(${TODAY}), 1) AND i.InvoiceDate <= EOMONTH(${TODAY}) AND i.ApprovalStatus <> 'Rejected' AND i.PaymentStatus <> 'Cancelled'`,
+  Paid: "i.PaymentStatus = 'Paid'",
+  Rejected: "i.ApprovalStatus = 'Rejected'",
+  NotBooked: `i.PaymentStatus = 'Paid' AND i.TotalAmount > 0 AND NOT EXISTS (SELECT 1 FROM dbo.GeneralLedgerEntry g WHERE g.SourceType = 'SaMarketingInvoice' AND g.SourceId = i.Id AND g.IsReversed = 0)`,
+};
+const vendorSql = "ISNULL(NULLIF(LTRIM(RTRIM(i.VendorName)), ''), 'No vendor')";
+
+// One page of invoices (all=1: every one, for an export), the figures of all of them, and the vendors to filter by.
+router.get("/", requirePageRight("sa-marketing-invoices", "view"), async (req, res) => {
   try {
     const pool = getPool();
-    const result = await pool.request().query(`
-      SELECT
-        i.Id, i.InvoiceNumber, i.VendorName,
-        i.CampaignId, c.Name AS CampaignName, c.CampaignCode,
-        i.AdId, a.Name AS AdName,
-        i.InvoiceDate, i.Amount, i.GstAmount, i.TotalAmount,
-        i.DueDate, i.PaymentStatus, i.Notes, i.IsActive,
-        i.ApprovalStatus, i.ApprovedBy, i.ApprovedAt, i.ApprovalNotes,
-        approver.name AS ApproverName,
-        i.CreatedAt, i.UpdatedAt
+    const q = req.query;
+    const view = Object.hasOwn(VIEWS, q.view) ? q.view : null;
+    const size = Math.min(Math.max(parseInt(q.pageSize) || 25, 1), 100);
+    const page = Math.max(parseInt(q.page) || 1, 1);
+    const campaign = parseInt(q.campaign, 10);
+    const where = (r) => {
+      const w = ["1=1"];
+      if (view) w.push(VIEWS[view]);
+      if (campaign > 0) { r.input("campaign", sql.Int, campaign); w.push("ISNULL(i.CampaignId, a.CampaignId) = @campaign"); }
+      if (q.vendor) { r.input("vendor", sql.NVarChar(200), String(q.vendor)); w.push(`${vendorSql} = @vendor`); }
+      if (q.q) {
+        r.input("q", sql.NVarChar(200), `%${String(q.q).trim().slice(0, 100).replace(/[%_[]/g, "[$&]")}%`);
+        w.push("(i.InvoiceNumber LIKE @q OR i.VendorName LIKE @q OR c.Name LIKE @q OR a.Name LIKE @q)");
+      }
+      return w.join(" AND ");
+    };
+    const FROM = `
       FROM dbo.SaMarketingInvoice i
-      LEFT JOIN dbo.SaCampaign c ON c.Id = i.CampaignId
       LEFT JOIN dbo.SaAd a ON a.Id = i.AdId
-      LEFT JOIN dbo.Users approver ON approver.id = i.ApprovedBy
-      ORDER BY i.CreatedAt DESC
-    `);
-    res.json(result.recordset);
+      LEFT JOIN dbo.SaCampaign c ON c.Id = ISNULL(i.CampaignId, a.CampaignId)`;
+    const [rowsReq, countReq] = [pool.request(), pool.request()];
+    const [rows, count, figures, vendors] = await Promise.all([
+      rowsReq.query(`
+        SELECT i.Id, i.InvoiceNumber, i.VendorName, i.CampaignId, c.Name AS CampaignName, i.AdId, a.Name AS AdName, i.InvoiceDate, i.Amount, i.GstAmount, i.TotalAmount,
+          i.DueDate, i.PaymentStatus, i.Notes, i.ApprovalStatus, i.ApprovedAt, i.ApprovalNotes, u.name AS ApproverName,
+          CASE WHEN i.PaymentStatus = 'Paid' THEN CASE WHEN ${VIEWS.NotBooked} THEN 0 ELSE 1 END END AS InBooks
+        ${FROM} LEFT JOIN dbo.Users u ON u.id = i.ApprovedBy
+        WHERE ${where(rowsReq)}
+        ORDER BY CASE WHEN ${OPEN} THEN 0 ELSE 1 END, CASE WHEN ${OPEN} THEN ISNULL(i.DueDate, '9999-12-31') END, i.InvoiceDate DESC, i.Id DESC
+        ${q.all === "1" ? "" : `OFFSET ${(page - 1) * size} ROWS FETCH NEXT ${size} ROWS ONLY`}`),
+      countReq.query(`SELECT COUNT(*) AS Total ${FROM} WHERE ${where(countReq)}`),
+      pool.request().query(`SELECT ${Object.entries(VIEWS).filter(([k]) => k !== "NotBooked").map(([k, w]) => `ISNULL(SUM(CASE WHEN ${w} THEN 1 ELSE 0 END), 0) AS ${k}Count, ISNULL(SUM(CASE WHEN ${w} THEN i.TotalAmount END), 0) AS ${k}`).join(", ")},
+          ISNULL(SUM(CASE WHEN ${OPEN} THEN i.TotalAmount END), 0) AS ToPay, MIN(CASE WHEN ${VIEWS.Overdue} THEN i.DueDate END) AS OldestDue,
+          (SELECT COUNT(*) FROM dbo.SaMarketingInvoice i WHERE ${VIEWS.NotBooked}) AS NotBookedCount
+        FROM dbo.SaMarketingInvoice i`),
+      pool.request().query(`SELECT DISTINCT ${vendorSql} AS Name FROM dbo.SaMarketingInvoice i ORDER BY Name`),
+    ]);
+    res.json({ rows: rows.recordset, total: count.recordset[0]?.Total ?? 0, figures: figures.recordset[0] ?? {}, vendors: vendors.recordset.map((v) => v.Name) });
   } catch (err) {
     console.error("[sa-marketing-invoices] GET error:", err.message);
-    res.status(500).json({ error: "Internal server error" });
+    res.status(500).json({ error: "Couldn't load the invoices." });
+  }
+});
+
+// What each running campaign, or one with spend, has used of its budget: the same spend as Campaigns and the reports.
+router.get("/budgets", requirePageRight("sa-marketing-invoices", "view"), async (_req, res) => {
+  try {
+    const r = await getPool().request().query(`
+      WITH spend AS (${CAMPAIGN_SPEND_SQL})
+      SELECT TOP 50 c.Id, c.Name, c.Budget, s.CostSpent FROM dbo.SaCampaign c JOIN spend s ON s.CampaignId = c.Id
+      WHERE c.IsActive = 1 AND (s.CostSpent > 0 OR (c.Status = 'Active' AND c.Budget > 0))
+      ORDER BY CASE WHEN c.Budget > 0 THEN s.CostSpent / c.Budget ELSE 0 END DESC, s.CostSpent DESC`);
+    res.json(r.recordset);
+  } catch (err) {
+    console.error("[sa-marketing-invoices] budgets error:", err.message);
+    res.status(500).json({ error: "Couldn't load the budgets." });
+  }
+});
+
+// Marks an invoice paid without opening it, or puts a paid one in the books when that failed before.
+router.post("/:id/paid", requirePageRight("sa-marketing-invoices", "edit"), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (!Number.isFinite(id) || id <= 0) return res.status(400).json({ error: "Invalid id" });
+  try {
+    const pool = getPool();
+    const r = await pool.request().input("Id", sql.Int, id).input("By", sql.Int, req.user?.userId || null).query(`
+      UPDATE dbo.SaMarketingInvoice SET PaymentStatus = 'Paid', UpdatedBy = @By, UpdatedAt = SYSDATETIME() WHERE Id = @Id AND PaymentStatus IN ('Pending', 'Partial');
+      SELECT PaymentStatus FROM dbo.SaMarketingInvoice WHERE Id = @Id;`);
+    if (!r.recordset[0]) return res.status(404).json({ error: "Invoice not found" });
+    if (r.recordset[0].PaymentStatus !== "Paid") return res.status(409).json({ error: "This invoice is cancelled." });
+    const inBooks = await bookPaidInvoice(pool, id, req);
+    await invalidateMarketingInvoiceDependents();
+    res.json({ success: true, inBooks });
+  } catch (err) {
+    console.error("[sa-marketing-invoices] paid error:", err.message);
+    res.status(500).json({ error: "Couldn't mark the invoice paid." });
   }
 });
 
