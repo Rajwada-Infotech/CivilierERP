@@ -1,274 +1,353 @@
-import React, { useMemo, useState } from "react";
-import { useAuth } from "@/contexts/AuthContext";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { refreshSa } from "@/hooks/useLeadActivities";
-import { toast } from "sonner";
-import { RefreshButton } from "@/components/ui/RefreshButton";
-import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { usePageRights } from "@/hooks/usePageRights";
-import { MasterPage, type DataChangeEvent, type RecordWithId, type FieldDef } from "@/components/MasterPage";
-import type { ExportColumn } from "@/lib/export";
-import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
-import { CalendarClock, LayoutList, AlertTriangle, CheckCircle2, XCircle, PhoneCall } from "lucide-react";
-import { SaTabs } from "@/components/sa/SaTabs";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { leadPath, StatusCell, TitleCell } from "@/components/sa/saCells";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowLeft, CalendarClock, CalendarPlus, Check, ChevronLeft, ChevronRight, Pencil, PhoneCall, Search, UserX, X, XCircle } from "lucide-react";
+import type { ExportColumn } from "@/lib/export";
+import { translateError } from "@/lib/translateError";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
+import { useAuth } from "@/contexts/AuthContext";
+import { refreshSa, useAddressFilters } from "@/hooks/useLeadActivities";
+import { ExportMenu } from "@/components/ExportMenu";
+import { RefreshButton } from "@/components/ui/RefreshButton";
+import { DateInput } from "@/components/ui/date-input";
+import { getStatusClasses, getStatusLabel, StatusBadge } from "@/components/StatusBadge";
+import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
+import { isoDay, isVisitOpen, LeadActionButtons, LeadConfirm, leadBtn, RescheduleDialog, ScheduleVisitDialog, send, useSalesUsers, useVisitProjects, VISIT_STATUSES, VisitResultForm, type SiteVisit } from "@/components/sa/LeadActions";
+import { budgetText, dueIn, leadPath, plural } from "@/components/sa/saCells";
+
+// Who is visiting and when: what is overdue, the day, the week, and one form for how a visit went.
 
 const API = "/api/sa/site-visits";
-
-async function fetchVisits(): Promise<any[]> {
-  const res = await fetchWithAuth(API);
+interface VisitList {
+  rows: SiteVisit[]; total: number; figures: Record<string, number>; days: Record<string, number>;
+  next: { CustomerName?: string; PreferredTime?: string; ProjectName?: string } | null;
+}
+async function load<T = VisitList>(query: string): Promise<T> {
+  const res = await fetchWithAuth(`${API}?${query}`);
   if (!res.ok) throw await failure(res, "Couldn't load the site visits.");
-  return res.json().catch(() => []);
-}
-async function fetchLeadOptions(): Promise<{ value: string; label: string }[]> {
-  try {
-    const res = await fetchWithAuth("/api/sa/leads");
-    if (!res.ok) return [];
-    const data: any[] = await res.json();
-    return data.map((l) => ({ value: String(l.Id), label: `${l.LeadUid} - ${l.CustomerName} (${l.Mobile})` }));
-  } catch { return []; }
-}
-async function fetchUserOptions(): Promise<{ value: string; label: string }[]> {
-  try {
-    const res = await fetchWithAuth("/api/sa/leads/users");
-    if (!res.ok) return [];
-    const data: any[] = await res.json();
-    return data.map((u) => ({ value: String(u.Id), label: `${u.Name} (${u.role})` }));
-  } catch { return []; }
+  return res.json();
 }
 
-const fields: FieldDef[] = [
-  { name: "LeadId", label: "Lead", type: "select", required: true, asyncOptions: fetchLeadOptions },
-  { name: "ProjectName", label: "Project Name", type: "text" },
-  { name: "PreferredDate", label: "Preferred Date", type: "date" },
-  { name: "PreferredTime", label: "Preferred Time", type: "text", placeholder: "e.g. 11:00" },
-  { name: "ExecutiveId", label: "Executive", type: "select", asyncOptions: fetchUserOptions },
-  { name: "PickupRequired", label: "Pickup Needed", type: "select", options: ["Yes", "No"], defaultValue: "No" },
-  { name: "CustomerNotes", label: "Customer Notes", type: "textarea", fullWidth: true, placeholder: "Pickup address, who is coming, what they want to see…" },
-  { name: "Status", label: "Status", type: "select", options: ["Scheduled","Confirmed","Completed","Cancelled","Rescheduled"], defaultValue: "Scheduled" },
+// The keys are the server's (VISIT_FIGURES in backend/routes/saSiteVisits.js).
+const FIGURES = [
+  { key: "Overdue", label: "Overdue", title: "Overdue: did they come?", tone: "text-red-300" },
+  { key: "ToConfirm", label: "To confirm", title: "Still to be confirmed", tone: "text-amber-300" },
+  { key: "Pickup", label: "Pickup needed", title: "Pickup needed", tone: "text-amber-300" },
+  { key: "Week", label: "This week", title: "This week", tone: "text-white" },
+  { key: "NoDate", label: "No date set", title: "No date set", tone: "text-amber-300", onlyIfAny: true },
 ];
+const VIEWS = [["", "Day"], ["week", "Week"], ["all", "All visits"]];
+const PAGE = 25;
+const FIRST_OVERDUE = 3;
+const card = "rounded-xl border border-border bg-card";
+const selectCls = "min-h-9 min-w-0 rounded-lg border border-border bg-background px-2 text-sm";
 
-const columns = [
-  { key: "CustomerName", label: "Customer" },
-  { key: "PreferredDate", label: "Visit" },
-  { key: "ProjectName", label: "Project", hideOnMobile: true },
-  { key: "ExecutiveName", label: "Executive", hideOnMobile: true },
-  { key: "Status", label: "Status" },
-];
-
-// Visits in these statuses are finished with.
-const CLOSED = ["Completed", "Cancelled"];
-const STATUS_DONE: Record<string, string> = { Confirmed: "confirmed", Completed: "marked as visited", Cancelled: "cancelled" };
-const DAY = 24 * 60 * 60 * 1000;
-const daysFrom = (today: Date, v: RecordWithId) => Math.round((new Date(String(v.PreferredDate)).setHours(0, 0, 0, 0) - today.getTime()) / DAY);
-const fmtDay = (d: unknown) =>
-  d ? new Date(String(d)).toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short" }) : "—";
+const dayOf = (d: unknown) => (d ? String(d).slice(0, 10) : "");
+const mondayOf = (day: string) => isoDay(-((new Date(`${day}T00:00`).getDay() + 6) % 7), day);
+const words = (day: string, o: Intl.DateTimeFormatOptions) => new Date(`${day}T00:00`).toLocaleDateString("en-IN", o);
+const longDay = (day: string) => {
+  if (!day) return "No date set";
+  const n = dueIn(day);
+  const text = words(day, { weekday: "long", day: "numeric", month: "long", ...(day.slice(0, 4) === isoDay().slice(0, 4) ? {} : { year: "numeric" }) });
+  return n === 0 ? `Today, ${text}` : n === 1 ? `Tomorrow, ${text}` : n === -1 ? `Yesterday, ${text}` : text;
+};
 
 const exportColumns: ExportColumn[] = [
-  { header: "Lead ID", accessor: "LeadUid" },
-  { header: "Customer", accessor: "CustomerName" },
-  { header: "Mobile", accessor: "Mobile" },
-  { header: "Project", accessor: "ProjectName" },
-  { header: "Preferred Date", accessor: "PreferredDate" },
-  { header: "Preferred Time", accessor: "PreferredTime" },
-  { header: "Executive", accessor: "ExecutiveName" },
-  { header: "Pickup Required", accessor: "PickupRequired" },
-  { header: "Customer Notes", accessor: "CustomerNotes" },
-  { header: "Status", accessor: "Status" },
+  { header: "Lead ID", accessor: "LeadUid" }, { header: "Customer", accessor: "CustomerName" }, { header: "Mobile", accessor: "Mobile" },
+  { header: "Project", accessor: "ProjectName" }, { header: "Preferred Date", accessor: "PreferredDate" }, { header: "Preferred Time", accessor: "PreferredTime" },
+  { header: "Executive", accessor: "ExecutiveName" }, { header: "Salesperson", accessor: "SalespersonName" }, { header: "Pickup Required", accessor: "PickupRequired" },
+  { header: "Customer Notes", accessor: "CustomerNotes" }, { header: "Status", accessor: "Status" },
 ];
+const toRecord = (v: SiteVisit) => ({ ...v, PreferredDate: dayOf(v.PreferredDate), PickupRequired: v.PickupRequired ? "Yes" : "No", Status: getStatusLabel(v.Status) });
+
+type Act = (v: SiteVisit, what: "came" | "noshow" | "move" | "edit" | "cancel" | "confirm") => void;
+
+/** One visit: when, who, what they want, who shows it, and what can be done with it now. */
+const VisitRow: React.FC<{ v: SiteVisit; showDay?: boolean; current: boolean; busy: boolean; act: Act }> = ({ v, showDay, current, busy, act }) => {
+  const { canDoAction } = useAuth();
+  const canEdit = canDoAction("sa-site-visits", "edit");
+  const open = isVisitOpen(v);
+  const n = dueIn(v.PreferredDate);
+  const late = open && n !== null && n < 0;
+  const wants = [v.BhkPreference || v.PropertyType, budgetText({ ...v })].filter(Boolean).join(" · ");
+  const name = v.CustomerName || v.LeadUid || "Lead";
+  return (
+    <li className={`flex flex-col sm:flex-row gap-x-4 gap-y-1 px-4 py-3 ${current ? "bg-primary/10" : ""}`}>
+      <div className="flex sm:block items-baseline gap-2 sm:w-20 shrink-0">
+        <span className="block text-base font-semibold tabular-nums text-foreground">{v.PreferredTime?.slice(0, 5) || <span className="text-xs font-normal text-muted-foreground">No time set</span>}</span>
+        {showDay && v.PreferredDate && <span className={`block text-xs ${late ? "text-red-600 font-medium" : "text-muted-foreground"}`}>{late ? `${plural(-n!, "day")} ago` : words(dayOf(v.PreferredDate), { day: "2-digit", month: "short" })}</span>}
+      </div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {canDoAction("sa-leads", "view") ? <Link to={leadPath(v.LeadId)} className="text-sm font-semibold text-foreground hover:text-primary hover:underline">{name}</Link> : <span className="text-sm font-semibold text-foreground">{name}</span>}
+          {v.Classification && <span className={`rounded-md border px-1.5 py-px text-[0.6875rem] font-medium whitespace-nowrap ${getStatusClasses(v.Classification)}`}>{getStatusLabel(v.Classification)}</span>}
+          {open && v.Status !== "Confirmed" ? !late && <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-px text-[0.6875rem] font-medium text-amber-700 dark:text-amber-300">To confirm</span> : <StatusBadge status={v.Status} />}
+        </div>
+        <p className="text-sm text-foreground">{[v.ProjectName || "No project chosen", wants].filter(Boolean).join(" · ")}</p>
+        <p className="text-xs text-muted-foreground">
+          {v.ExecutiveName ? `With ${v.ExecutiveName}` : <span className={open ? "text-amber-700 dark:text-amber-300" : ""}>Nobody assigned to show it{v.SalespersonName ? ` (salesperson ${v.SalespersonName})` : ""}</span>}
+          {v.PickupRequired && <span className="font-medium text-foreground"> · Pickup needed</span>}
+        </p>
+        {v.CustomerNotes && <p className="text-xs text-muted-foreground line-clamp-2">{v.CustomerNotes}</p>}
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5 pt-1.5">
+          {canEdit && open && (
+            <>
+              <button type="button" onClick={() => act(v, "came")} className={`${leadBtn} !border-emerald-500/40 text-emerald-700 dark:text-emerald-400`}><Check size={13} /> Came</button>
+              {n !== null && n <= 0 && <button type="button" onClick={() => act(v, "noshow")} className={leadBtn}><UserX size={13} /> Didn't come</button>}
+              {!late && v.Status !== "Confirmed" && <button type="button" disabled={busy} onClick={() => act(v, "confirm")} className={`${leadBtn} disabled:opacity-40`}><PhoneCall size={13} /> Confirmed</button>}
+            </>
+          )}
+          <LeadActionButtons lead={{ Id: v.LeadId, CustomerName: v.CustomerName, LeadUid: v.LeadUid, Mobile: v.Mobile }} closed noLog />
+          {canEdit && open && <button type="button" onClick={() => act(v, "move")} className={leadBtn}><CalendarClock size={13} /> Reschedule</button>}
+          {canEdit && <button type="button" onClick={() => act(v, "edit")} className={leadBtn}><Pencil size={13} /> Edit</button>}
+          {canEdit && open && <button type="button" onClick={() => act(v, "cancel")} className={leadBtn}><XCircle size={13} /> Cancel visit</button>}
+        </div>
+      </div>
+    </li>
+  );
+};
 
 const SaSiteVisits: React.FC = () => {
-  usePageRights("sa-site-visits");
-  const { canDoAction } = useAuth();
-  const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"list" | "upcoming" | "overdue">("upcoming");
-  const { data: visits, isLoading, isFetching, dataUpdatedAt, refetch, error } = useQuery({ queryKey: ["sa-site-visits"], queryFn: fetchVisits, staleTime: 30_000 });
+  const qc = useQueryClient();
+  const { get, change, typed, setTyped } = useAddressFilters();
+  const { currentUser, canDoAction } = useAuth();
+  const canCreate = canDoAction("sa-site-visits", "create");
+  const manager = currentUser?.role !== "sales_person";
+  const { data: users = [] } = useSalesUsers(manager);
+  const { data: projects } = useVisitProjects();
 
-  const mappedData: RecordWithId[] = useMemo(() => {
-    if (!Array.isArray(visits)) return [];
-    return visits.map((v) => ({
-      _id: String(v.Id),
-      LeadId: String(v.LeadId ?? ""),
-      LeadUid: v.LeadUid ?? "",
-      CustomerName: v.CustomerName ?? "",
-      Mobile: v.Mobile ?? "",
-      Classification: v.Classification ?? "",
-      ProjectName: v.ProjectName ?? "",
-      PreferredDate: v.PreferredDate ? String(v.PreferredDate).slice(0, 10) : "",
-      PreferredTime: v.PreferredTime ?? "",
-      ExecutiveId: String(v.ExecutiveId ?? ""),
-      ExecutiveName: v.ExecutiveName ?? "",
-      PickupRequired: v.PickupRequired ? "Yes" : "No",
-      CustomerNotes: v.CustomerNotes ?? "",
-      Status: v.Status ?? "Scheduled",
-    }));
-  }, [visits]);
-
-  const toPayload = (r: Record<string, any>) => ({
-    LeadId: r.LeadId ? parseInt(r.LeadId) : null,
-    ProjectName: r.ProjectName || null,
-    PreferredDate: r.PreferredDate || null,
-    PreferredTime: r.PreferredTime || null,
-    ExecutiveId: r.ExecutiveId ? parseInt(r.ExecutiveId) : null,
-    PickupRequired: r.PickupRequired === "Yes",
-    CustomerNotes: r.CustomerNotes || null,
-    Status: r.Status || "Scheduled",
+  const today = isoDay();
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(get("day")) && !Number.isNaN(Date.parse(get("day"))) ? get("day") : today;
+  const monday = mondayOf(day);
+  const week = Array.from({ length: 7 }, (_, i) => isoDay(i, monday));
+  const view = VIEWS.some(([k]) => k === get("view")) ? get("view") : "";
+  const figure = FIGURES.find((x) => x.key === get("figure"));
+  // A figure or a search looks through every visit; otherwise the chosen day or week is shown.
+  const everywhere = !!figure || !!get("q") || view === "all";
+  const page = Math.max(Number(get("page")) || 1, 1);
+  const visitId = Number(get("visit")) || null;
+  const only = { project: get("project"), whose: manager ? get("whose") : "" };
+  const toQuery = (o: Record<string, string>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString();
+  const query = toQuery({
+    ...only, q: get("q"), figure: figure?.key ?? "", status: view === "all" && !figure ? get("status") : "",
+    ...(everywhere ? { sort: figure ? "" : "newest" } : view === "week" ? { from: week[0], to: week[6] } : { from: day, to: day }),
   });
+  const { data, error, isLoading, isFetching, isPlaceholderData, dataUpdatedAt, refetch } = useQuery({
+    queryKey: ["sa-site-visits", query, monday, page],
+    queryFn: () => load(`${query}&week=${monday}&page=${page}&pageSize=${PAGE}`),
+    staleTime: 30_000, placeholderData: keepPreviousData,
+  });
+  const showLate = !everywhere && view === "" && day === today;
+  const late = useQuery({
+    queryKey: ["sa-site-visits", "overdue", only.project, only.whose],
+    queryFn: () => load<VisitList>(`${toQuery({ ...only, figure: "Overdue" })}&pageSize=${FIRST_OVERDUE}`),
+    enabled: showLate, staleTime: 30_000,
+  });
+  const rows = data?.rows ?? [];
+  const total = data?.total ?? 0;
+  const pages = Math.max(Math.ceil(total / PAGE), 1);
+  const f = data?.figures;
+  const lateRows = showLate ? late.data?.rows ?? [] : [];
 
-  const handleDataEvent = async (event: DataChangeEvent) => {
-    if (event.action === "add") {
-      const res = await fetchWithAuth(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Couldn't schedule the visit.");
-      toast.success("Site visit scheduled");
-    }
-    if (event.action === "update") {
-      const res = await fetchWithAuth(`${API}/${event.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(toPayload(event.record)) });
-      if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the visit.");
-      toast.success("Site visit updated");
-    }
-    if (event.action === "delete") {
-      const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error((await res.json()).error || "Couldn't cancel the visit.");
-      toast.success("Site visit cancelled");
-    }
-    await refreshSa(queryClient);
-  };
+  // The last visit of a page was closed: go to the page before.
+  useEffect(() => {
+    if (data && !isFetching && !isPlaceholderData && !rows.length && page > 1) change({ page: pages > 1 ? String(pages) : "", visit: get("visit") });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, isFetching, isPlaceholderData]);
 
-  if (isLoading || error) return (
-    <SalesAutoShell breadcrumbs={["Sales Automation", "Engagement", "Site Visits"]} title="Site Visits">
-      <div className={`p-6 text-sm ${error ? "text-red-500" : "text-muted-foreground"}`}>
-        {error ? "Couldn't load site visits. Refresh the page to try again." : "Loading site visits…"}
-      </div>
-    </SalesAutoShell>
-  );
-
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const open = mappedData.filter((v) => v.PreferredDate && !CLOSED.includes(String(v.Status)));
-  const byDate = (a: RecordWithId, b: RecordWithId) => String(a.PreferredDate).localeCompare(String(b.PreferredDate));
-  const upcoming = open.filter((v) => new Date(String(v.PreferredDate)) >= today).sort(byDate);
-  const overdueVisits = open.filter((v) => new Date(String(v.PreferredDate)) < today).sort(byDate);
-  const todayCount = upcoming.filter((v) => daysFrom(today, v) === 0).length;
-  const unscheduled = mappedData.filter((v) => !v.PreferredDate && !CLOSED.includes(String(v.Status))).length;
-  const canEdit = canDoAction("sa-site-visits", "edit");
-
-  // Quick status change from a card — same PUT as the edit form.
-  const setStatus = async (v: RecordWithId, Status: string) => {
+  const [dialog, setDialog] = useState<{ what: "new" | "move" | "edit" | "cancel"; v?: SiteVisit } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const setStatus = async (v: SiteVisit, Status: string, done: string) => {
+    setBusy(true);
     try {
-      const res = await fetchWithAuth(`${API}/${v._id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(toPayload({ ...v, Status })),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Couldn't update the site visit.");
-      toast.success(`${v.CustomerName}: visit ${STATUS_DONE[Status] ?? Status.toLowerCase()}`);
-      await refreshSa(queryClient);
-    } catch (e: any) {
-      toast.error(e.message);
-    }
+      await send(`${API}/${v.Id}`, "PUT", { Status }, "Couldn't update the visit.");
+      toast.success(`${v.CustomerName}: ${done}`);
+      await refreshSa(qc);
+    } catch (e) { toast.error(translateError((e as Error).message)); }
+    finally { setBusy(false); }
   };
-
-  const VisitCard = ({ v }: { v: RecordWithId }) => {
-    const diff = daysFrom(today, v);
-    const tone = diff < 0 ? "border-red-300 bg-red-500/5" : diff === 0 ? "border-amber-400 bg-amber-500/5" : diff === 1 ? "border-blue-300 bg-blue-500/5" : "border-border bg-card";
-    const when = diff < 0 ? `${-diff} day${diff === -1 ? "" : "s"} overdue` : diff === 0 ? "Today" : diff === 1 ? "Tomorrow" : `In ${diff} days`;
-    const whenTone = diff < 0 ? "bg-red-500/15 text-red-600" : diff === 0 ? "bg-amber-500/20 text-amber-700" : diff === 1 ? "bg-blue-500/15 text-blue-600" : "bg-muted text-muted-foreground";
-    return (
-      <div className={`rounded-xl border p-3.5 flex flex-col gap-2 ${tone}`}>
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <Link to={leadPath(v.LeadId)} className="block text-sm font-semibold text-foreground truncate hover:text-primary hover:underline">{String(v.CustomerName)}</Link>
-            <div className="text-xs text-muted-foreground">{String(v.LeadUid)}{v.Mobile ? <> · <a href={`tel:${v.Mobile}`} className="hover:text-primary">{String(v.Mobile)}</a></> : null}</div>
-          </div>
-          <span className={`shrink-0 text-[0.6875rem] font-semibold px-2 py-0.5 rounded-full ${whenTone}`}>{when}</span>
-        </div>
-        <div className="text-xs text-foreground">
-          {fmtDay(v.PreferredDate)}{v.PreferredTime ? `, ${String(v.PreferredTime).slice(0, 5)}` : ""}{v.ProjectName ? ` · ${v.ProjectName}` : ""}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          {StatusCell(v.Status)}
-          {v.PickupRequired === "Yes" && <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 font-medium">Pickup needed</span>}
-          <span>{v.ExecutiveName ? `with ${v.ExecutiveName}` : "No executive assigned"}</span>
-        </div>
-        {v.CustomerNotes ? <p className="text-xs text-muted-foreground line-clamp-2">{String(v.CustomerNotes)}</p> : null}
-        {canEdit && (
-          <div className="flex flex-wrap gap-1.5 pt-1 mt-auto">
-            {v.Status === "Scheduled" && (
-              <button onClick={() => setStatus(v, "Confirmed")} className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border text-xs hover:bg-muted"><PhoneCall size={12} /> Confirmed</button>
-            )}
-            <button onClick={() => setStatus(v, "Completed")} className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-emerald-300 text-emerald-700 text-xs hover:bg-emerald-50"><CheckCircle2 size={12} /> Visited</button>
-            <button onClick={() => setStatus(v, "Cancelled")} className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border text-muted-foreground text-xs hover:bg-muted"><XCircle size={12} /> Cancel</button>
-          </div>
-        )}
-      </div>
-    );
+  const act: Act = (v, what) => {
+    if (what === "confirm") return void setStatus(v, "Confirmed", "visit confirmed");
+    if (what === "move" || what === "edit" || what === "cancel") return setDialog({ what, v });
+    change({ visit: String(v.Id), came: what === "noshow" ? "no" : "", page: get("page") }, false);
   };
+  const closePanel = () => change({ visit: "", came: "", page: get("page") });
+  // The form is beside the list on a computer and takes its place on a phone; either way it must be in sight.
+  useEffect(() => { if (visitId && (panel.current?.getBoundingClientRect().top ?? 0) < 0) panel.current?.scrollIntoView(); }, [visitId]);
 
-  const CardGrid = ({ rows, empty }: { rows: RecordWithId[]; empty: string }) =>
-    rows.length === 0
-      ? <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground text-sm">{empty}</div>
-      : <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">{rows.map((v) => <VisitCard key={String(v._id)} v={v} />)}</div>;
+  const show = (patch: Record<string, string>) => change({ visit: "", came: "", ...patch });
+  const clear = () => { setTyped(""); show({ q: "", figure: "", status: "", project: "", whose: "" }); };
+  const filtered = !!(get("q") || figure || get("status") || only.project || only.whose);
+  const current = [...rows, ...lateRows].find((v) => v.Id === visitId);
+
+  const groups: { day: string; rows: SiteVisit[] }[] = [];
+  rows.forEach((v) => {
+    const d = dayOf(v.PreferredDate);
+    if (groups[groups.length - 1]?.day === d) groups[groups.length - 1].rows.push(v);
+    else groups.push({ day: d, rows: [v] });
+  });
+  const list = (visits: SiteVisit[], showDay = false) => (
+    <ul className="divide-y divide-border">{visits.map((v) => <VisitRow key={v.Id} v={v} showDay={showDay} current={v.Id === visitId} busy={busy} act={act} />)}</ul>
+  );
+  const left = f?.TodayLeft ?? 0;
+  const come = (f?.MonthCame ?? 0) + (f?.MonthNoShow ?? 0);
 
   return (
     <SalesAutoShell breadcrumbs={["Sales Automation", "Engagement", "Site Visits"]} title="Site Visits"
-      subtitle={`${todayCount} today · ${upcoming.length} coming up${overdueVisits.length ? ` · ${overdueVisits.length} overdue` : ""}${unscheduled ? ` · ${unscheduled} without a date` : ""}`}
-      action={<RefreshButton dataUpdatedAt={dataUpdatedAt} isFetching={isFetching} onRefresh={refetch} />}>
-      <div className="space-y-5">
-        <SaTabs
-          tabs={[
-            { key: "upcoming", icon: CalendarClock, label: `Upcoming (${upcoming.length})` },
-            { key: "overdue", icon: AlertTriangle, label: `Overdue (${overdueVisits.length})` },
-            { key: "list", icon: LayoutList, label: `All visits (${mappedData.length})` },
-          ]}
-          active={activeTab}
-          onChange={(key) => setActiveTab(key as typeof activeTab)}
-        />
+      action={
+        <div className="flex flex-wrap items-center gap-2">
+          <RefreshButton dataUpdatedAt={dataUpdatedAt} isFetching={isFetching} onRefresh={() => { refetch(); if (showLate) late.refetch(); }} />
+          <ExportMenu data={rows.map(toRecord)} fetchData={async () => (await load<{ rows: SiteVisit[] }>(`${query}&all=1`)).rows.map(toRecord)} columns={exportColumns} title="Site Visits" filename="site-visits" disabled={!total} />
+          {canCreate && <button type="button" onClick={() => setDialog({ what: "new" })} className="inline-flex items-center gap-1.5 min-h-9 px-4 rounded-lg text-xs font-semibold btn-module text-white"><CalendarPlus size={14} /> Schedule visit</button>}
+        </div>
+      }>
+      {f && (
+        <div className={`rounded-xl bg-slate-900 text-white border border-slate-700 p-4 sm:p-5 flex-wrap items-center gap-x-8 gap-y-4 ${visitId ? "hidden lg:flex" : "flex"}`}>
+          <div>
+            <p className="text-lg font-semibold">{f.Today ? `${plural(f.Today, "visit")} today` : "No visits today"}</p>
+            <p className="text-sm text-slate-300">
+              {data?.next ? `Next: ${[`${data.next.CustomerName} at ${data.next.PreferredTime?.slice(0, 5)}`, data.next.ProjectName].filter(Boolean).join(", ")}` : left ? `${left} still to be marked` : f.Today ? "All of today's visits are marked" : ""}
+            </p>
+            {come > 0 && <p className="text-xs text-slate-400 mt-1">This month: {f.MonthCame} came, {f.MonthNoShow} didn't come</p>}
+          </div>
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto sm:flex-1 lg:justify-end">
+            {FIGURES.filter((x) => !x.onlyIfAny || f[x.key] > 0 || figure === x).map((x) => (
+              <button key={x.key} type="button" aria-pressed={figure === x} onClick={() => show({ figure: figure === x ? "" : x.key })}
+                className={`text-left rounded-lg px-3 py-2 border ${figure === x ? "border-white bg-slate-800" : "border-slate-700 hover:bg-slate-800"}`}>
+                <span className={`block text-xl font-semibold tabular-nums ${f[x.key] ? x.tone : "text-slate-400"}`}>{f[x.key] ?? 0}</span>
+                <span className="block text-xs text-slate-300">{x.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
-        {activeTab === "upcoming" && (
-          <CardGrid rows={upcoming} empty="No visits coming up. Schedule one from All visits → New Entry." />
-        )}
-        {activeTab === "overdue" && (
-          <CardGrid rows={overdueVisits} empty="Nothing overdue — every past visit has been marked." />
-        )}
-
-        {activeTab === "list" && <MasterPage
-          title="Site Visit"
-          fields={fields}
-          columns={columns}
-          collapsibleAddForm
-          gridCols={3}
-          columnRenderers={{
-            CustomerName: (v, r) => TitleCell(v, [r.LeadUid, r.Mobile].filter(Boolean).join(" · "), leadPath(r.LeadId)),
-            PreferredDate: (v, r) => (
-              <span className={`whitespace-nowrap ${r.PreferredDate && daysFrom(today, r) < 0 && !CLOSED.includes(String(r.Status)) ? "text-red-600 font-medium" : ""}`}>
-                {fmtDay(v)}{r.PreferredTime ? `, ${String(r.PreferredTime).slice(0, 5)}` : ""}
+      <div className={`${card} p-3 sm:p-4 space-y-3 ${visitId ? "hidden lg:block" : ""}`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-lg border border-border overflow-hidden">
+            {VIEWS.map(([k, label]) => (
+              <button key={k} type="button" aria-pressed={!figure && view === k} onClick={() => show({ view: k, figure: "", status: "" })}
+                className={`min-h-9 px-3 text-xs font-medium border-r last:border-r-0 border-border ${!figure && view === k ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"}`}>{label}</button>
+            ))}
+          </div>
+          <label className="relative flex-1 min-w-[12rem] max-sm:basis-full">
+            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, mobile or lead ID" aria-label="Search visits" className="w-full min-h-9 rounded-lg border border-border bg-background pl-8 pr-2 text-sm" />
+          </label>
+          <select value={get("project")} onChange={(e) => show({ project: e.target.value })} aria-label="Project" className={`${selectCls} max-sm:flex-1 max-sm:basis-[40%]`}>
+            <option value="">All projects</option>
+            {(projects?.used ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+          {manager && (
+            <select value={get("whose")} onChange={(e) => show({ whose: e.target.value })} aria-label="Person" className={`${selectCls} max-sm:flex-1 max-sm:basis-[40%]`}>
+              <option value="">Everyone</option>
+              <option value="none">Nobody assigned</option>
+              {users.map((u) => <option key={u.Id} value={u.Id}>{u.Name}</option>)}
+            </select>
+          )}
+          {view === "all" && !figure && (
+            <select value={get("status")} onChange={(e) => show({ status: e.target.value })} aria-label="Status" className={`${selectCls} max-sm:flex-1 max-sm:basis-[40%]`}>
+              <option value="">Any status</option>
+              {VISIT_STATUSES.map((s) => <option key={s} value={s}>{getStatusLabel(s)}</option>)}
+            </select>
+          )}
+          {filtered && <button type="button" onClick={clear} className="inline-flex items-center gap-1 min-h-9 px-2 text-xs text-primary hover:underline"><X size={13} /> Clear</button>}
+        </div>
+        {!everywhere && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium text-foreground">{words(week[0], { day: "numeric", month: "short" })} – {words(week[6], { day: "numeric", month: "short", year: "numeric" })}</span>
+              <span className="flex items-center gap-1.5">
+                <button type="button" aria-label="Previous week" onClick={() => show({ day: isoDay(-7, day) })} className={`${leadBtn} !px-2`}><ChevronLeft size={14} /></button>
+                <button type="button" disabled={day === today} onClick={() => show({ day: "" })} className={`${leadBtn} disabled:opacity-40`}>Today</button>
+                <button type="button" aria-label="Next week" onClick={() => show({ day: isoDay(7, day) })} className={`${leadBtn} !px-2`}><ChevronRight size={14} /></button>
+                <span className="w-36"><DateInput aria-label="Go to a date" value={day} onChange={(e) => e.target.value && show({ day: e.target.value })} className="w-full min-h-9 rounded-lg border border-border bg-background px-2 text-xs" /></span>
               </span>
-            ),
-            Status: (v) => StatusCell(v),
-          }}
-          canCreate={canDoAction("sa-site-visits", "create")}
-          canEdit={canDoAction("sa-site-visits", "edit")}
-          canDelete={canDoAction("sa-site-visits", "delete")}
-          initialData={mappedData}
-          onDataEvent={handleDataEvent}
-          exportConfig={{ title: "Site Visits", filename: "site-visits", columns: exportColumns }}
-          viewConfig={{
-            title: "Site Visit Details",
-            fields: [
-              { key: "LeadUid", label: "Lead ID" },
-              { key: "CustomerName", label: "Customer" },
-              { key: "Mobile", label: "Mobile" },
-              { key: "ProjectName", label: "Project" },
-              { key: "PreferredDate", label: "Visit Date", render: (v) => <p className="text-sm">{fmtDay(v)}</p> },
-              { key: "PreferredTime", label: "Time" },
-              { key: "ExecutiveName", label: "Executive" },
-              { key: "PickupRequired", label: "Pickup Needed" },
-              { key: "CustomerNotes", label: "Customer Notes" },
-              { key: "Status", label: "Status", render: (v) => StatusCell(v) },
-            ],
-          }}
-        />}
+            </div>
+            <div className="grid grid-cols-7 gap-1 sm:gap-2">
+              {week.map((d) => {
+                const count = isPlaceholderData ? undefined : data?.days[d] ?? 0;
+                const on = view === "" && d === day;
+                return (
+                  <button key={d} type="button" aria-pressed={on} aria-label={`${longDay(d)}: ${plural(count ?? 0, "visit")}`} onClick={() => show({ view: "", day: d === today ? "" : d })}
+                    className={`rounded-lg border px-1 py-2 text-center ${on ? "border-primary bg-primary/10" : "border-border hover:bg-muted"}`}>
+                    <span className={`block text-xs ${d === today ? "font-semibold text-primary" : "text-muted-foreground"}`}>{words(d, { weekday: "short" })}</span>
+                    <span className="block text-base font-semibold tabular-nums text-foreground">{Number(d.slice(8))}</span>
+                    <span className={`block text-xs tabular-nums ${count ? "font-medium text-foreground" : "text-muted-foreground"}`}>{count === undefined ? "…" : count || "–"}<span className="max-sm:hidden">{count ? (count === 1 ? " visit" : " visits") : ""}</span></span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
+
+      <div className={`grid gap-4 items-start ${visitId ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]" : ""}`}>
+        <div className={`min-w-0 space-y-4 ${visitId ? "hidden lg:block" : ""}`}>
+          {error && !data ? <p className={`${card} p-6 text-sm text-red-600`}>{(error as Error).message}</p>
+            : isLoading ? <p className={`${card} p-6 text-sm text-muted-foreground`}>Loading…</p> : (
+              <>
+                {lateRows.length > 0 && (
+                  <section className={`${card} overflow-hidden !border-red-500/40`}>
+                    <h2 className="flex items-center justify-between gap-3 border-b border-border bg-red-500/5 px-4 py-2.5 text-sm font-semibold text-red-700 dark:text-red-300">
+                      <span>{FIGURES[0].title}</span>
+                      {(late.data?.total ?? 0) > lateRows.length && <button type="button" onClick={() => show({ figure: "Overdue" })} className="text-xs font-medium underline underline-offset-2">Show all {late.data!.total}</button>}
+                    </h2>
+                    {list(lateRows, true)}
+                  </section>
+                )}
+                {figure && <h2 className="text-sm font-semibold text-foreground">{figure.title} <span className="font-normal text-muted-foreground">({total})</span></h2>}
+                {!rows.length ? (
+                  <section className={`${card} p-6 text-center space-y-3`}>
+                    <p className="text-sm text-muted-foreground">{filtered ? "No visits match." : view === "all" ? "No visits yet." : view === "week" ? "No visits this week." : `${longDay(day)}: no visits.`}</p>
+                    {filtered ? <button type="button" onClick={clear} className={leadBtn}>Clear filters</button>
+                      : canCreate && !(view === "" && day < today) && <button type="button" onClick={() => setDialog({ what: "new" })} className={leadBtn}><CalendarPlus size={13} /> Schedule visit</button>}
+                  </section>
+                ) : groups.map((g) => (
+                  <section key={g.day || "none"} className={`${card} overflow-hidden`}>
+                    <h2 className="flex items-center justify-between gap-3 border-b border-border bg-muted/40 px-4 py-2.5 text-sm font-semibold text-foreground">
+                      <span>{longDay(g.day)}</span>
+                      {!everywhere && data?.days[g.day] !== undefined && <span className="text-xs font-normal text-muted-foreground">{plural(data.days[g.day], "visit")}</span>}
+                    </h2>
+                    {list(g.rows)}
+                  </section>
+                ))}
+                {total > PAGE && (
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="tabular-nums">{(page - 1) * PAGE + 1}–{Math.min(page * PAGE, total)} of {total}</span>
+                    <span className="flex gap-1.5">
+                      <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => show({ page: page > 2 ? String(page - 1) : "" })} className={`${leadBtn} !px-2 disabled:opacity-40`}><ChevronLeft size={14} /></button>
+                      <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => show({ page: String(page + 1) })} className={`${leadBtn} !px-2 disabled:opacity-40`}><ChevronRight size={14} /></button>
+                    </span>
+                  </div>
+                )}
+              </>
+            )}
+        </div>
+
+        {visitId && (
+          <div ref={panel} className="min-w-0 scroll-mt-20 lg:sticky lg:top-4">
+            <button type="button" onClick={closePanel} className="lg:hidden inline-flex items-center gap-1.5 min-h-11 pr-3 text-sm text-primary"><ArrowLeft size={15} /> List</button>
+            <section className={`${card} p-4 space-y-4 lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto`}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-foreground">How did the visit go?</h2>
+                  {current && <p className="text-sm text-muted-foreground">{[current.CustomerName, current.ProjectName, dayOf(current.PreferredDate) && words(dayOf(current.PreferredDate), { day: "numeric", month: "short" }), current.PreferredTime?.slice(0, 5)].filter(Boolean).join(" · ")}</p>}
+                </div>
+                <button type="button" aria-label="Close" onClick={closePanel} className={`${leadBtn} !px-2 max-lg:hidden`}><X size={14} /></button>
+              </div>
+              <VisitResultForm key={`${visitId}${get("came")}`} visitId={visitId} came={get("came") !== "no"} onSaved={closePanel} />
+            </section>
+          </div>
+        )}
+      </div>
+
+      {dialog?.what === "new" && <ScheduleVisitDialog day={view === "" && !everywhere && day > today ? day : undefined} project={get("project")} onClose={() => setDialog(null)} />}
+      {dialog?.what === "edit" && <ScheduleVisitDialog visit={dialog.v} onClose={() => setDialog(null)} />}
+      {dialog?.what === "cancel" && <LeadConfirm title="Cancel visit" lead={dialog.v!} onClose={() => setDialog(null)} onConfirm={() => { const v = dialog.v!; setDialog(null); setStatus(v, "Cancelled", "visit cancelled"); }} />}
+      {dialog?.what === "move" && <RescheduleDialog items={[{ kind: "visit", id: dialog.v!.Id, lead: { Id: dialog.v!.LeadId, CustomerName: dialog.v!.CustomerName }, time: dialog.v!.PreferredTime }]} onClose={() => setDialog(null)} />}
     </SalesAutoShell>
   );
 };

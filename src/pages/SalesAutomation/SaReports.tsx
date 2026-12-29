@@ -159,7 +159,7 @@ const REPORT_GROUPS: ReportGroup[] = [
         shortLabel: "Executives",
         desc: "Site visits assigned vs. completed per executive",
         icon: UserCheck,
-        cols: ["ExecutiveName", "VisitsAssigned", "VisitsCompleted", "VisitsCancelled"],
+        cols: ["ExecutiveName", "VisitsAssigned", "VisitsCompleted", "VisitsNoShow", "VisitsCancelled"],
         labelCol: "ExecutiveName",
         barCol: "VisitsCompleted",
       },

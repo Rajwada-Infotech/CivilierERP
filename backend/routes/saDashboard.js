@@ -278,7 +278,7 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
           AND last.NextFollowupDate < CAST(SYSDATETIME() AS DATE)`),
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId
         WHERE v.IsActive = 1 AND ${scope} AND v.PreferredDate = CAST(SYSDATETIME() AS DATE)
-          AND v.Status NOT IN ('Completed','Cancelled')`, "v.ExecutiveId"),
+          AND ${openVisitSql("v.")}`, "v.ExecutiveId"),
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId
         WHERE l.IsActive = 1 AND ${scope} AND ${overdueTaskSql()}`, "t.AssignedTo"),
       // Approvals are SA-admin work and have no lead scope — null hides them for everyone else.

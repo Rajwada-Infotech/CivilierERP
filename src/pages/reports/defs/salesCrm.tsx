@@ -138,6 +138,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
       { header: "Executive", accessor: "ExecutiveName" },
       { header: "Visits Assigned", accessor: "VisitsAssigned" },
       { header: "Visits Completed", accessor: "VisitsCompleted" },
+      { header: "Visits No Show", accessor: "VisitsNoShow" },
       { header: "Visits Cancelled", accessor: "VisitsCancelled" },
     ],
   },

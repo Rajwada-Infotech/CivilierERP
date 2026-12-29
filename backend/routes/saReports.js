@@ -292,6 +292,7 @@ router.get("/executive-performance", requireAnyPageRight(["sa-reports", "sa-site
       SELECT u.id AS UserId, u.name AS ExecutiveName,
         COUNT(v.Id) AS VisitsAssigned,
         SUM(CASE WHEN v.Status = 'Completed' THEN 1 ELSE 0 END) AS VisitsCompleted,
+        SUM(CASE WHEN v.Status = 'NoShow' THEN 1 ELSE 0 END) AS VisitsNoShow,
         SUM(CASE WHEN v.Status = 'Cancelled' THEN 1 ELSE 0 END) AS VisitsCancelled
       FROM dbo.Users u
       INNER JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id

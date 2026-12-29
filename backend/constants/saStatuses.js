@@ -113,8 +113,12 @@ const taskDueAt = (v) => (v ? new Date(/T/.test(v) && !/(Z|[+-]\d{2}:?\d{2})$/i.
 const overdueTaskSql = (t = "t.") =>
   `${t}DueDate < CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE) AND ${t}Status NOT IN ('Done', 'Cancelled')`;
 
+// A site visit's statuses, and those that finish it. NoShow: the customer didn't come. Called off: it never happened.
+const VISIT_STATUSES = ["Scheduled", "Confirmed", "Rescheduled", "Completed", "Cancelled", "NoShow"];
+const CLOSED_VISIT_STATUSES = ["Completed", "Cancelled", "NoShow"];
+const CALLED_OFF_VISIT_STATUSES = ["Cancelled", "NoShow"];
 // A site visit still to happen. `v` as above.
-const openVisitSql = (v = "") => `${v}IsActive = 1 AND ${v}Status NOT IN ('Completed', 'Cancelled')`;
+const openVisitSql = (v = "") => `${v}IsActive = 1 AND ${v}Status NOT IN (${CLOSED_VISIT_STATUSES.map((s) => `'${s}'`).join(", ")})`;
 
 // An open lead nobody has set a next follow-up for (never contacted, or left without a date), so it can't go quiet
 // unseen. Left out: New leads still waiting to be given out, the not interested, and those with a visit coming. `l` is
@@ -146,4 +150,4 @@ const CAMPAIGN_SPEND_SQL = `
   GROUP BY c.Id
 `;
 
-module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, countedInvoiceSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

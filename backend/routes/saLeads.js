@@ -731,27 +731,9 @@ async function saveLearnt(req, res) {
       DECLARE @before NVARCHAR(500) = ${now}, @n INT;
       ${rowId === null
         ? `INSERT INTO dbo.${kind.table} (LeadId, CreatedBy, ${sent.join(", ")}) VALUES (@id, @by, ${sent.map((n) => `@${n}`).join(", ")});
-      SET @n = (
-      CASE l.Classification WHEN 'Hot' THEN 30 WHEN 'Warm' THEN 20 WHEN 'Cold' THEN 5 ELSE 0 END +
-      CASE l.Status
-        WHEN 'VisitScheduled' THEN 20 WHEN 'Visited' THEN 20 WHEN 'Converted' THEN 20
-        WHEN 'FollowUp' THEN 20 WHEN 'Booking' THEN 30
-        WHEN 'Contacted' THEN 10 WHEN 'Assigned' THEN 5 ELSE 0 END +
-      CASE WHEN l.PurchaseTimeline IN ('Immediate','3Months') THEN 15 ELSE 0 END +
-      CASE WHEN l.BudgetMax IS NOT NULL THEN 10 ELSE 0 END +
-      CASE WHEN l.LastActivityAt >= DATEADD(DAY, -7, SYSDATETIME()) THEN 15 ELSE 0 END
-    )ROWCOUNT; SET @row = SCOPE_IDENTITY();`
+      SET @n = @@ROWCOUNT; SET @row = SCOPE_IDENTITY();`
         : `UPDATE dbo.${kind.table} SET ${removing ? "IsActive = 0" : sent.map((n) => `${n} = @${n}`).join(", ")}, UpdatedBy = @by, UpdatedAt = SYSDATETIME() WHERE Id = @row AND LeadId = @id AND IsActive = 1;
-      SET @n = (
-      CASE l.Classification WHEN 'Hot' THEN 30 WHEN 'Warm' THEN 20 WHEN 'Cold' THEN 5 ELSE 0 END +
-      CASE l.Status
-        WHEN 'VisitScheduled' THEN 20 WHEN 'Visited' THEN 20 WHEN 'Converted' THEN 20
-        WHEN 'FollowUp' THEN 20 WHEN 'Booking' THEN 30
-        WHEN 'Contacted' THEN 10 WHEN 'Assigned' THEN 5 ELSE 0 END +
-      CASE WHEN l.PurchaseTimeline IN ('Immediate','3Months') THEN 15 ELSE 0 END +
-      CASE WHEN l.BudgetMax IS NOT NULL THEN 10 ELSE 0 END +
-      CASE WHEN l.LastActivityAt >= DATEADD(DAY, -7, SYSDATETIME()) THEN 15 ELSE 0 END
-    )ROWCOUNT;`}
+      SET @n = @@ROWCOUNT;`}
       IF @n > 0 INSERT INTO dbo.SaLeadAudit (LeadId, Field, OldValue, NewValue, ChangedBy) VALUES (@id, @field, @before, ${removing ? "NULL" : now}, @by);
       SELECT @n AS Saved, @row AS Id;`);
     if (!saved.recordset?.[0]?.Saved) return res.status(404).json({ error: "This was already removed. Refresh the page." });

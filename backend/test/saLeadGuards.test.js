@@ -311,6 +311,40 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect((await request(app).post("/visits").send({ LeadId: 7 })).status).toBe(400);
     });
 
+    test("saving a unit, a person or a concern counts the row it wrote", async () => {
+      answer = () => ({ recordset: [{ ok: 1, Id: 5, n: 1 }] });
+      for (const [method, url] of [["post", "/leads/7/learnt/concerns"], ["put", "/leads/7/learnt/concerns/5"]]) {
+        calls.length = 0;
+        await request(app)[method](url).send({ Concern: "Price" });
+        expect(calls.some((c) => c.sql.includes("SET @n = @@ROWCOUNT"))).toBe(true);
+        for (const c of calls) expect(c.sql).not.toContain(")ROWCOUNT");
+      }
+    });
+
+    test("site visits: every query keeps to the person's own work, and an unknown figure, status or date is ignored", async () => {
+      answer = (q) => (/COUNT\(\*\) AS Total/.test(q) ? { recordset: [{ Total: 2 }] } : null);
+      const res = await request(app).get("/visits?figure=constructor&status=x;DROP&from=DROP&week=2026-12-28&whose=9&pageSize=9999&q=%25").set("x-role", "sales_person");
+      expect([res.status, res.body.total]).toEqual([200, 2]);
+      expect(calls).toHaveLength(5);
+      for (const c of calls) { expect(c.sql).toContain("@ActorUserId"); expect(c.sql).toContain("@whose"); expect(c.sql).not.toMatch(/DROP|constructor/); }
+    });
+
+    test("how a visit went: didn't come is its own status, sends the lead back to follow-up, and is saved only once", async () => {
+      const { openVisitSql } = require("../constants/saStatuses");
+      expect(openVisitSql("v.")).toContain("'NoShow'");
+      answer = (q) => (/FROM dbo\.SaSiteVisit v/.test(q) ? { recordset: [{ Id: 9, LeadId: 7, PreferredDate: new Date("2026-01-05") }] } : null);
+      expect((await request(app).put("/visits/9/result").send({})).status).toBe(400);
+      expect((await request(app).put("/visits/9/result").send({ Came: false })).status).toBe(200);
+      expect(calls.find((c) => /UPDATE dbo\.SaSiteVisit SET Status = @st/.test(c.sql)).inputs.st).toBe("NoShow");
+      expect(calls.find((c) => /INSERT INTO dbo\.SaLeadActivity/.test(c.sql)).inputs).toMatchObject({ type: "SiteVisit", sum: "Didn't come", came: 0 });
+      expect((await request(app).put("/visits/9/result").send({ Came: true, Classification: "Hot" })).status).toBe(403);
+      const visit = answer;
+      answer = (q) => (/UPDATE dbo\.SaSiteVisit SET Status = @st/.test(q) ? { recordset: [], rowsAffected: [0] } : visit(q));
+      calls.length = 0;
+      expect((await request(app).put("/visits/9/result").send({ Came: true })).status).toBe(409);
+      expect(calls.some((c) => /INSERT INTO dbo\.SaLeadActivity/.test(c.sql))).toBe(false);
+    });
+
     test("a cancelled visit and a lost lead can go back to follow-up", () => {
       const { STATUS_TRANSITIONS } = require("../constants/saStatuses");
       for (const from of ["VisitScheduled", "Lost"]) expect(STATUS_TRANSITIONS[from]).toContain("FollowUp");

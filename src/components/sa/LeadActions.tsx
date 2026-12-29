@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowRight, MapPin, MessageCircle, MessageSquarePlus, Phone } from "lucide-react";
+import { ArrowRight, MapPin, MessageCircle, MessageSquarePlus, Phone, Plus } from "lucide-react";
 import { translateError } from "@/lib/translateError";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { toWhatsAppNumber } from "@/lib/phone";
@@ -12,10 +12,10 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { DateInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { getStatusLabel } from "@/components/StatusBadge";
-import { LEAD_CLASSIFICATIONS } from "@/components/sa/leadStages";
+import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES } from "@/components/sa/leadStages";
 import { fmtDay, moneyText, plural } from "@/components/sa/saCells";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
-import { CALL_OUTCOMES, MISSED_CALLS, refreshSa, useSaMessagingStatus, type LeadMessageChannel } from "@/hooks/useLeadActivities";
+import { CALL_OUTCOMES, fetchLeadList, MISSED_CALLS, refreshSa, useSaMessagingStatus, type LeadMessageChannel } from "@/hooks/useLeadActivities";
 
 // What a salesperson does with a lead — call, WhatsApp, log the call, book a visit — the same on every Sales
 // Automation page: Calls, All Leads, My Day and the lead's own page.
@@ -39,7 +39,6 @@ export const LeadConfirm: React.FC<{ title: string; lead: object; onConfirm: () 
 export interface ActionLead { Id: number; CustomerName?: string; LeadUid?: string; Mobile?: string }
 
 const EMPTY_CALL = { Type: "Call", Outcome: "", Remarks: "", Classification: "", Minutes: "", NextFollowupDate: "" };
-const EMPTY_VISIT = { ProjectName: "", PreferredDate: "", PreferredTime: "", ExecutiveId: "", PickupRequired: "No", CustomerNotes: "" };
 export const inputCls = "w-full text-sm border border-border rounded px-2 py-1.5 bg-background";
 export const Labelled: React.FC<{ text: string; className?: string; children: React.ReactNode }> = ({ text, className, children }) => (
   <label className={`block ${className ?? ""}`}>
@@ -172,82 +171,6 @@ const LeadLine: React.FC<{ lead: ActionLead }> = ({ lead }) => (
   </div>
 );
 
-export const ScheduleVisitDialog: React.FC<{ lead: ActionLead; onClose: () => void; onScheduled?: () => void }> = ({ lead, onClose, onScheduled }) => {
-  const qc = useQueryClient();
-  const [form, setForm] = useState({ ...EMPTY_VISIT });
-  const [saving, setSaving] = useState(false);
-  const set = (key: keyof typeof EMPTY_VISIT) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
-  const { data: executives = [] } = useQuery({
-    queryKey: ["sa-exec-options"],
-    queryFn: async (): Promise<{ value: string; label: string }[]> => {
-      const res = await fetchWithAuth("/api/sa/leads/users");
-      if (!res.ok) return [];
-      const data: { Id: number; Name: string; role: string }[] = await res.json().catch(() => []);
-      return data.map((u) => ({ value: String(u.Id), label: `${u.Name} (${u.role.replace(/_/g, " ")})` }));
-    },
-    staleTime: 5 * 60_000,
-  });
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      await send("/api/sa/site-visits", "POST", {
-        LeadId: lead.Id,
-        ProjectName: form.ProjectName || null,
-        PreferredDate: form.PreferredDate || null,
-        PreferredTime: form.PreferredTime || null,
-        ExecutiveId: form.ExecutiveId ? parseInt(form.ExecutiveId) : null,
-        PickupRequired: form.PickupRequired === "Yes",
-        CustomerNotes: form.CustomerNotes || null,
-        Status: "Scheduled",
-      }, "Couldn't schedule the visit.");
-      toast.success("Site visit scheduled");
-      onClose();
-      onScheduled?.();
-      await refreshSa(qc);
-    } catch (e) {
-      toast.error(translateError((e as Error).message));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle className="font-heading text-base">Schedule Site Visit</DialogTitle></DialogHeader>
-        <LeadLine lead={lead} />
-        <div className="grid grid-cols-2 gap-3">
-          <Labelled text="Project Name"><input value={form.ProjectName} onChange={set("ProjectName")} className={inputCls} /></Labelled>
-          <Labelled text="Preferred Date"><DateInput value={form.PreferredDate} onChange={set("PreferredDate")} className={inputCls} /></Labelled>
-          <Labelled text="Preferred Time"><input type="time" value={form.PreferredTime} onChange={set("PreferredTime")} className={inputCls} /></Labelled>
-          <Labelled text="Assigned Executive">
-            <SearchableNativeSelect value={form.ExecutiveId} onChange={set("ExecutiveId")} className={inputCls}>
-              <option value="">Select executive</option>
-              {executives.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
-            </SearchableNativeSelect>
-          </Labelled>
-          <Labelled text="Pickup Required">
-            <select value={form.PickupRequired} onChange={set("PickupRequired")} className={inputCls}>
-              <option value="No">No</option>
-              <option value="Yes">Yes</option>
-            </select>
-          </Labelled>
-          <Labelled text="Customer Notes" className="col-span-2">
-            <textarea value={form.CustomerNotes} onChange={set("CustomerNotes")} rows={2} className={`${inputCls} resize-none`} placeholder="Any notes for the visit..." />
-          </Labelled>
-        </div>
-        <div className="flex justify-end gap-2 pt-2 border-t border-border">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg text-xs border border-border text-muted-foreground hover:bg-muted transition-colors">Cancel</button>
-          <button type="button" onClick={save} disabled={saving} className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40 transition-colors">
-            {saving ? "Scheduling..." : "Schedule Visit"}
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-};
-
 const btn = "inline-flex items-center justify-center gap-1.5 min-h-9 px-3 rounded-lg text-xs font-medium border transition-colors";
 export const leadBtn = `${btn} border-border text-foreground hover:bg-muted`;
 
@@ -341,6 +264,323 @@ export const FreeUnits: React.FC<{ leadId: number; onPick?: (u: FreeUnit) => voi
   );
 };
 
+// ── What is learnt while selling: units shown, who decides ───────────────────
+export interface SavedUnit extends Omit<FreeUnit, "Price"> { UnitId: number; ShownOn?: string; Reaction?: string; OfferedPrice?: number; Remarks?: string }
+export interface Person { Id: number; Name: string; Relation?: string; Mobile?: string; VisitedOn?: string }
+export const REACTIONS: Record<string, [string, "good" | "wait" | "bad"]> = { Liked: ["Liked", "good"], Thinking: ["Thinking", "wait"], NotLiked: ["Not liked", "bad"] };
+export type Values = Record<string, string>;
+export const FormDialog: React.FC<{ title: string; saveText?: string; canSave?: boolean; onSave: () => Promise<unknown>; done: string; leadId: number; onClose: () => void; onRemove?: () => Promise<unknown>; children: React.ReactNode }> =
+  ({ title, saveText = "Save", canSave = true, onSave, done, leadId, onClose, onRemove, children }) => {
+    const qc = useQueryClient();
+    const [saving, setSaving] = useState(false);
+    const run = async (work: () => Promise<unknown>, message: string) => {
+      setSaving(true);
+      try { await work(); toast.success(message); onClose(); await refreshSa(qc); }
+      catch (e) { toast.error(translateError((e as Error).message)); }
+      finally { setSaving(false); }
+    };
+    return (
+      <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader><DialogTitle className="font-heading text-base">{title}</DialogTitle></DialogHeader>
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (canSave && !saving) run(onSave, done); }}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{children}</div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+              {onRemove && <button type="button" disabled={saving} onClick={() => run(onRemove, "Removed")} className={`${leadBtn} mr-auto text-red-600`}>Remove</button>}
+              <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
+              <button type="submit" disabled={saving || !canSave} className="min-h-9 px-4 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">{saving ? "Saving…" : saveText}</button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    );
+  };
+
+/** Adds or changes one thing learnt (a unit shown, a person, a concern). */
+export const saveLearnt = (leadId: number, kind: string, id: number | undefined, values: object) =>
+  send(`/api/sa/leads/${leadId}/learnt/${kind}${id ? `/${id}` : ""}`, id ? "PUT" : "POST", values, "Couldn't save.");
+export const removeLearnt = (leadId: number, kind: string, id: number) => send(`/api/sa/leads/${leadId}/learnt/${kind}/${id}`, "DELETE", undefined, "Couldn't save.");
+export const ymd = (d: unknown) => String(d ?? "").slice(0, 10);
+
+export const UnitDialog: React.FC<{ leadId: number; row?: SavedUnit; start?: FreeUnit; on?: string; onClose: () => void }> = ({ leadId, row, start, on, onClose }) => {
+  const [unit, setUnit] = useState<FreeUnit | undefined>(start);
+  const [f, setF] = useState<Values>({ ShownOn: row ? ymd(row.ShownOn) : on ?? isoDay(), Reaction: row?.Reaction ?? "", OfferedPrice: row?.OfferedPrice ? String(row.OfferedPrice) : "", Remarks: row?.Remarks ?? "" });
+  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const of = row ?? unit;
+  if (!of) return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-lg"><DialogHeader><DialogTitle className="font-heading text-base">Which unit was shown?</DialogTitle></DialogHeader><FreeUnits leadId={leadId} onPick={setUnit} /></DialogContent>
+    </Dialog>
+  );
+  return (
+    <FormDialog title={`Unit ${of.UnitName}`} leadId={leadId} done="Unit saved" onClose={onClose}
+      onSave={() => saveLearnt(leadId, "units", row?.Id, { ...(row ? {} : { UnitId: unit!.Id }), ...f })} onRemove={row && (() => removeLearnt(leadId, "units", row.Id))}>
+      <p className="sm:col-span-2 text-xs text-muted-foreground">{unitLine(of)}{unit?.Price ? ` · Listed at ${moneyText(unit.Price)}` : ""}</p>
+      <div className="sm:col-span-2">
+        <p className="text-xs text-muted-foreground mb-1">What did the customer think?</p>
+        <div className="flex flex-wrap gap-1.5">
+          {Object.entries(REACTIONS).map(([k, [label]]) => (
+            <button key={k} type="button" aria-pressed={f.Reaction === k} onClick={() => set("Reaction", f.Reaction === k ? "" : k)}
+              className={`min-h-9 px-3 rounded-lg border text-xs font-medium ${f.Reaction === k ? "border-primary text-primary bg-primary/10" : "border-border hover:bg-muted"}`}>{label}</button>
+          ))}
+        </div>
+      </div>
+      <Labelled text="Shown on"><DateInput value={f.ShownOn} onChange={(e) => set("ShownOn", e.target.value)} className={inputCls} /></Labelled>
+      <Labelled text="Price offered (₹)"><input type="number" min="1" step="any" value={f.OfferedPrice} onChange={(e) => set("OfferedPrice", e.target.value)} className={inputCls} /></Labelled>
+      <Labelled text="Remark" className="sm:col-span-2"><input value={f.Remarks} maxLength={500} onChange={(e) => set("Remarks", e.target.value)} className={inputCls} placeholder="Why they liked it, or not" /></Labelled>
+      <p className="sm:col-span-2 text-xs text-muted-foreground">This is a record only. It doesn't hold the unit or change its price in CRM.</p>
+    </FormDialog>
+  );
+};
+
+export const PersonDialog: React.FC<{ leadId: number; row?: Person; on?: string; onClose: () => void }> = ({ leadId, row, on, onClose }) => {
+  const [f, setF] = useState<Values>({ Name: row?.Name ?? "", Relation: row?.Relation ?? "", Mobile: row?.Mobile ?? "", VisitedOn: row ? ymd(row.VisitedOn) : on ?? "" });
+  const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  return (
+    <FormDialog title="Who decides" leadId={leadId} done="Person saved" canSave={!!f.Name.trim()} onClose={onClose} onSave={() => saveLearnt(leadId, "people", row?.Id, f)} onRemove={row && (() => removeLearnt(leadId, "people", row.Id))}>
+      <Labelled text="Name"><input value={f.Name} maxLength={200} onChange={set("Name")} className={inputCls} /></Labelled>
+      <Labelled text="Relation"><input value={f.Relation} maxLength={50} onChange={set("Relation")} className={inputCls} placeholder="Husband, mother, business partner…" /></Labelled>
+      <Labelled text="Mobile"><input value={f.Mobile} onChange={set("Mobile")} inputMode="tel" className={inputCls} /></Labelled>
+      <Labelled text="Visited the site on"><DateInput value={f.VisitedOn} onChange={set("VisitedOn")} className={inputCls} /></Labelled>
+    </FormDialog>
+  );
+};
+
+// ── Site visits ──────────────────────────────────────────────────────────────
+export interface SiteVisit {
+  Id: number; LeadId: number; LeadUid?: string; CustomerName?: string; Mobile?: string; Email?: string; Classification?: string; LeadStatus: string;
+  ProjectName?: string; PreferredDate?: string; PreferredTime?: string; ExecutiveId?: number; ExecutiveName?: string; SalespersonName?: string;
+  PickupRequired?: boolean; CustomerNotes?: string; Status: string; BhkPreference?: string; PropertyType?: string; BudgetMin?: number; BudgetMax?: number;
+}
+const VISITS = "/api/sa/site-visits";
+export const VISIT_STATUSES = ["Scheduled", "Confirmed", "Rescheduled", "Completed", "NoShow", "Cancelled"];
+export const isVisitOpen = (v: { Status: string }) => !["Completed", "Cancelled", "NoShow"].includes(v.Status);
+
+/** The projects a visit can be to, and the project names on visits so far. */
+export const useVisitProjects = () =>
+  useQuery<{ projects: string[]; used: string[] }>({
+    queryKey: ["sa-visit-projects"],
+    queryFn: async () => {
+      const res = await fetchWithAuth(`${VISITS}/projects`);
+      if (!res.ok) throw await failure(res, "Couldn't load the projects.");
+      return res.json();
+    },
+    staleTime: 5 * 60_000,
+  });
+
+/** Finds the lead a new visit is for. */
+const PickLead: React.FC<{ onPick: (l: ActionLead) => void }> = ({ onPick }) => {
+  const [typed, setTyped] = useState("");
+  const [q, setQ] = useState("");
+  React.useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); }, [typed]);
+  const { data, error } = useQuery({
+    queryKey: ["sa-lead-list", "pick", q],
+    queryFn: () => fetchLeadList<{ rows: (ActionLead & { Status: string; SalespersonName?: string })[] }>(`q=${encodeURIComponent(q)}&pageSize=20`),
+    placeholderData: keepPreviousData,
+  });
+  const open = (data?.rows ?? []).filter((l) => !LEAD_CLOSED_STATUSES.includes(l.Status)).slice(0, 8);
+  return (
+    <div className="space-y-3">
+      <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, mobile or lead ID" aria-label="Search leads" className={inputCls} />
+      {error ? <p className="text-sm text-red-600">{(error as Error).message}</p> : !data ? <p className="text-sm text-muted-foreground">Loading…</p>
+        : !open.length ? <p className="text-sm text-muted-foreground">No open lead matches.</p> : (
+          <ul className="divide-y divide-border rounded-lg border border-border max-h-[50vh] overflow-y-auto">
+            {open.map((l) => (
+              <li key={l.Id}><button type="button" onClick={() => onPick(l)} className="flex w-full items-start justify-between gap-3 px-3 py-2 text-left hover:bg-muted">
+                <span><span className="block text-sm font-medium text-foreground">{l.CustomerName}</span><span className="block text-xs text-muted-foreground">{[l.LeadUid, l.Mobile].filter(Boolean).join(" · ")}</span></span>
+                <span className="shrink-0 text-xs text-muted-foreground">{l.SalespersonName || "Not given out"}</span>
+              </button></li>
+            ))}
+          </ul>
+        )}
+    </div>
+  );
+};
+
+/** Books a visit, or changes one (`visit`). Without a lead it asks for one first. */
+export const ScheduleVisitDialog: React.FC<{ lead?: ActionLead; visit?: SiteVisit; project?: string; day?: string; onClose: () => void }> = ({ lead, visit, project, day, onClose }) => {
+  const qc = useQueryClient();
+  const { canDoAction } = useAuth();
+  const [picked, setPicked] = useState<ActionLead | undefined>(visit ? { Id: visit.LeadId, CustomerName: visit.CustomerName, LeadUid: visit.LeadUid, Mobile: visit.Mobile } : lead);
+  const [form, setForm] = useState({
+    ProjectName: visit?.ProjectName ?? project ?? "", PreferredDate: visit ? ymd(visit.PreferredDate) : day ?? "", PreferredTime: visit?.PreferredTime?.slice(0, 5) ?? "",
+    ExecutiveId: String(visit?.ExecutiveId ?? ""), PickupRequired: visit?.PickupRequired ? "Yes" : "No", CustomerNotes: visit?.CustomerNotes ?? "", Status: visit?.Status ?? "Scheduled",
+  });
+  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
+  const { data: users = [] } = useSalesUsers();
+  const { data: names } = useVisitProjects();
+  // An older visit keeps the project name it was saved with.
+  const projects = [...new Set([...(names?.projects ?? []), form.ProjectName].filter(Boolean))];
+
+  const run = async (work: () => Promise<unknown>, done: string) => {
+    setSaving(true);
+    try { await work(); toast.success(done); onClose(); await refreshSa(qc); }
+    catch (e) { toast.error(translateError((e as Error).message)); }
+    finally { setSaving(false); }
+  };
+  const save = () => run(() => send(visit ? `${VISITS}/${visit.Id}` : VISITS, visit ? "PUT" : "POST", {
+    ...(visit ? {} : { LeadId: picked!.Id }),
+    ProjectName: form.ProjectName || null,
+    PreferredDate: form.PreferredDate || null,
+    PreferredTime: form.PreferredTime || null,
+    ExecutiveId: form.ExecutiveId ? parseInt(form.ExecutiveId) : null,
+    PickupRequired: form.PickupRequired === "Yes",
+    CustomerNotes: form.CustomerNotes || null,
+    Status: form.Status,
+  }, visit ? "Couldn't update the visit." : "Couldn't schedule the visit."), visit ? "Site visit updated" : "Site visit scheduled");
+
+  if (removing) return <LeadConfirm title="Remove visit" lead={picked!} onClose={() => setRemoving(false)} onConfirm={() => run(() => send(`${VISITS}/${visit!.Id}`, "DELETE", undefined, "Couldn't remove the visit."), "Site visit removed")} />;
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogHeader><DialogTitle className="font-heading text-base">{!picked ? "Who is visiting?" : visit ? "Edit Site Visit" : "Schedule Site Visit"}</DialogTitle></DialogHeader>
+        {!picked ? <PickLead onPick={setPicked} /> : (
+          <>
+            <LeadLine lead={picked} />
+            <div className="grid grid-cols-2 gap-3">
+              <Labelled text="Project Name" className="col-span-2 sm:col-span-1">
+                <select value={form.ProjectName} onChange={set("ProjectName")} className={inputCls}>
+                  <option value="">Select project</option>
+                  {projects.map((p) => <option key={p} value={p}>{p}</option>)}
+                </select>
+              </Labelled>
+              <Labelled text="Assigned Executive" className="col-span-2 sm:col-span-1">
+                <SearchableNativeSelect value={form.ExecutiveId} onChange={set("ExecutiveId")} className={inputCls}>
+                  <option value="">Select executive</option>
+                  {users.map((u) => <option key={u.Id} value={String(u.Id)}>{`${u.Name} (${u.role.replace(/_/g, " ")})`}</option>)}
+                </SearchableNativeSelect>
+              </Labelled>
+              <Labelled text="Preferred Date"><DateInput value={form.PreferredDate} min={visit ? undefined : isoDay()} onChange={set("PreferredDate")} className={inputCls} /></Labelled>
+              <Labelled text="Preferred Time"><input type="time" value={form.PreferredTime} onChange={set("PreferredTime")} className={inputCls} /></Labelled>
+              <Labelled text="Pickup Required">
+                <select value={form.PickupRequired} onChange={set("PickupRequired")} className={inputCls}>
+                  <option value="No">No</option>
+                  <option value="Yes">Yes</option>
+                </select>
+              </Labelled>
+              {visit && (
+                <Labelled text="Status">
+                  <select value={form.Status} onChange={set("Status")} className={inputCls}>{VISIT_STATUSES.map((s) => <option key={s} value={s}>{getStatusLabel(s)}</option>)}</select>
+                </Labelled>
+              )}
+              <Labelled text="Customer Notes" className="col-span-2">
+                <textarea value={form.CustomerNotes} onChange={set("CustomerNotes")} rows={2} className={`${inputCls} resize-none`} placeholder="Pickup address, who is coming, what they want to see…" />
+              </Labelled>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              {visit && canDoAction("sa-site-visits", "delete") && <button type="button" disabled={saving} onClick={() => setRemoving(true)} className={`${leadBtn} mr-auto text-red-600`}>Remove</button>}
+              <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
+              <button type="button" onClick={save} disabled={saving} className="min-h-9 px-4 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40 transition-colors">{saving ? "Saving…" : visit ? "Save" : "Schedule Visit"}</button>
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+/** One visit with who else decides and the units shown that day. */
+export const useVisit = (id: number) =>
+  useQuery<SiteVisit & { people: Person[]; units: SavedUnit[] }>({
+    queryKey: ["sa-visit", id],
+    queryFn: async () => {
+      const res = await fetchWithAuth(`${VISITS}/${id}`);
+      if (!res.ok) throw await failure(res, "Couldn't load the visit.");
+      return res.json();
+    },
+  });
+
+/** How a visit went, in one save: whether they came, who came along, what they said, interest and the next call. Units
+ *  and new people are saved as they are added. Nothing is required. */
+export const VisitResultForm: React.FC<{ visitId: number; came?: boolean; onSaved: () => void }> = ({ visitId, came: start = true, onSaved }) => {
+  const qc = useQueryClient();
+  const { canDoAction } = useAuth();
+  const { data: v, error } = useVisit(visitId);
+  const [came, setCame] = useState(start);
+  const [people, setPeople] = useState<number[]>([]);
+  const [form, setForm] = useState({ Remarks: "", Classification: "", NextFollowupDate: "" });
+  const [adding, setAdding] = useState<"unit" | "person" | SavedUnit | null>(null);
+  const [again, setAgain] = useState(false);
+  const [saving, setSaving] = useState(false);
+  React.useEffect(() => setCame(start), [start, visitId]);
+  if (error) return <p className="text-sm text-red-600">{(error as Error).message}</p>;
+  if (!v) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  const put = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
+  const canLearn = canDoAction("sa-leads", "edit");
+  const canRate = canLearn || canDoAction("sa-inquiry", "create");
+  const lead = { Id: v.LeadId, CustomerName: v.CustomerName, LeadUid: v.LeadUid, Mobile: v.Mobile };
+  const day = ymd(v.PreferredDate);
+  const on = day && day <= isoDay() ? day : isoDay();
+  const wasThere = (p: Person) => people.includes(p.Id) || ymd(p.VisitedOn) === on;
+  const save = async (then?: () => void) => {
+    setSaving(true);
+    try {
+      await send(`${VISITS}/${visitId}/result`, "PUT", {
+        Came: came, People: people, Remarks: form.Remarks, Classification: form.Classification || null, NextFollowupDate: form.NextFollowupDate || null,
+      }, "Couldn't save the visit.");
+      toast.success(`${v.CustomerName}: ${came ? "visit saved" : "didn't come, saved"}`);
+      await refreshSa(qc);
+      (then ?? onSaved)();
+    } catch (e) { toast.error(translateError((e as Error).message)); }
+    finally { setSaving(false); }
+  };
+  const add = (what: "unit" | "person", text: string) => canLearn && <button type="button" onClick={() => setAdding(what)} className={leadBtn}><Plus size={13} /> {text}</button>;
+  if (again) return <ScheduleVisitDialog lead={lead} project={v.ProjectName} onClose={onSaved} />;
+  return (
+    <div className="space-y-4">
+      <Choices label="Did they come?" hideLabel options={[{ value: "yes", label: "Came" }, { value: "no", label: "Didn't come" }]} value={came ? "yes" : "no"} onPick={(x) => setCame(x === "yes")} />
+      {came && (v.people.length > 0 || canLearn) && (
+        <fieldset>
+          <legend className="text-xs text-muted-foreground mb-1.5">Who came with them?</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {v.people.map((p) => (
+              <button key={p.Id} type="button" disabled={ymd(p.VisitedOn) === on} aria-pressed={wasThere(p)} onClick={() => setPeople((x) => (x.includes(p.Id) ? x.filter((n) => n !== p.Id) : [...x, p.Id]))}
+                className={`${btn} ${wasThere(p) ? "border-primary text-primary bg-primary/10" : "border-border text-foreground hover:bg-muted"}`}>{p.Name}{p.Relation ? ` (${p.Relation})` : ""}</button>
+            ))}
+            {add("person", "Add person")}
+          </div>
+        </fieldset>
+      )}
+      {came && (v.units.length > 0 || canLearn) && (
+        <fieldset>
+          <legend className="text-xs text-muted-foreground mb-1.5">Units shown</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {v.units.map((u) => <button key={u.Id} type="button" disabled={!canLearn} onClick={() => setAdding(u)} title={unitLine(u)} className={`${btn} border-primary text-primary bg-primary/10`}>{[u.UnitName, u.Reaction && REACTIONS[u.Reaction]?.[0]].filter(Boolean).join(" · ")}</button>)}
+            {add("unit", "Add unit")}
+          </div>
+        </fieldset>
+      )}
+      <Labelled text="What they said">
+        <textarea value={form.Remarks} onChange={(e) => put({ Remarks: e.target.value })} rows={2} className={`${inputCls} resize-none`} placeholder={came ? "What they liked, what they asked for…" : "Why they didn't come…"} />
+      </Labelled>
+      {canRate && (
+        <Choices label="How interested?" options={LEAD_CLASSIFICATIONS.map((c) => ({ value: c, label: getStatusLabel(c) }))} value={form.Classification || v.Classification || ""}
+          onPick={(c) => put({ Classification: form.Classification === c ? "" : c })} />
+      )}
+      <Choices label="Next call" options={nextDays()} value={form.NextFollowupDate || (came ? "" : isoDay(1))} onPick={(d) => put({ NextFollowupDate: form.NextFollowupDate === d ? "" : d })}>
+        <span className="w-40"><DateInput aria-label="Next call date" value={form.NextFollowupDate} min={isoDay()} onChange={(e) => put({ NextFollowupDate: e.target.value })} className={inputCls} /></span>
+      </Choices>
+      <div className="flex flex-wrap justify-end gap-2">
+        {canDoAction("sa-site-visits", "create") && !LEAD_CLOSED_STATUSES.includes(v.LeadStatus) && <button type="button" disabled={saving} onClick={() => save(() => setAgain(true))} className={`${leadBtn} disabled:opacity-40`}>{came ? "Save and book second visit" : "Save and book again"}</button>}
+        <button type="button" disabled={saving} onClick={() => save()} className="min-h-9 px-5 btn-module text-white text-sm font-medium rounded-lg disabled:opacity-40 transition-colors">{saving ? "Saving…" : "Save"}</button>
+      </div>
+      {adding === "person" && <PersonDialog leadId={v.LeadId} on={on} onClose={() => setAdding(null)} />}
+      {adding && adding !== "person" && <UnitDialog leadId={v.LeadId} row={adding === "unit" ? undefined : adding} on={on} onClose={() => setAdding(null)} />}
+    </div>
+  );
+};
+
+export const VisitResultDialog: React.FC<{ visitId: number; came?: boolean; onClose: () => void }> = ({ visitId, came, onClose }) => (
+  <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+    <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogHeader><DialogTitle className="font-heading text-base">How did the visit go?</DialogTitle></DialogHeader>
+      <VisitResultForm visitId={visitId} came={came} onSaved={onClose} />
+    </DialogContent>
+  </Dialog>
+);
+
 /** Available units that suit what the customer wants. */
 export const MatchingUnitsDialog: React.FC<{ lead: ActionLead; wants: string; onClose: () => void }> = ({ lead, wants, onClose }) => (
   <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -393,9 +633,9 @@ export const LostDialog: React.FC<{ lead: ActionLead & { Status?: string; LostRe
   );
 };
 
-/** Local date as yyyy-mm-dd, `days` from today. */
-export const isoDay = (days = 0) => {
-  const d = new Date();
+/** Local date as yyyy-mm-dd, `days` from today, or from another such date. */
+export const isoDay = (days = 0, from?: string) => {
+  const d = from ? new Date(`${from}T00:00`) : new Date();
   d.setDate(d.getDate() + days);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };

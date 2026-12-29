@@ -12,7 +12,7 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, MatchingUnitsDialog, MessageDialog, RescheduleDialog, type ActionLead, type Movable } from "@/components/sa/LeadActions";
+import { isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, MatchingUnitsDialog, MessageDialog, RescheduleDialog, send, VisitResultDialog, type ActionLead, type Movable } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel } from "@/components/sa/leadStages";
 import { ago, budgetText, dueIn, dueText, fmtDay, leadPath, plural, rupees, saidWords, StageCell } from "@/components/sa/saCells";
 
@@ -83,7 +83,7 @@ const Figures: React.FC<{ rows: [string, React.ReactNode][] }> = ({ rows }) => (
   </dl>
 );
 
-const ItemRow: React.FC<{ i: Item; picked?: boolean; onPick?: () => void }> = ({ i, picked, onPick }) => {
+const ItemRow: React.FC<{ i: Item; picked?: boolean; onPick?: () => void; onVisited: (id: number) => void }> = ({ i, picked, onPick, onVisited }) => {
   const { canDoAction } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState<"move" | "message" | "units" | null>(null);
@@ -94,11 +94,8 @@ const ItemRow: React.FC<{ i: Item; picked?: boolean; onPick?: () => void }> = ({
     catch (e) { toast.error(translateError((e as Error).message)); }
     finally { setBusy(false); }
   };
-  const finish = () => run(async () => {
-    const [url, Status, wrong] = i.kind === "task" ? [`/api/sa/lead-tasks/${i.id}`, "Done", "Couldn't update the task."] : [`/api/sa/site-visits/${i.id}`, "Completed", "Couldn't update the site visit."];
-    const res = await fetchWithAuth(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ Status }) });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || wrong);
-  }, i.kind === "task" ? "Task completed" : `${i.lead.CustomerName}: visit marked as visited`);
+  // A task is done in one press; a visit asks how it went.
+  const finish = () => (i.kind === "visit" ? onVisited(i.id) : run(() => send(`/api/sa/lead-tasks/${i.id}`, "PUT", { Status: "Done" }, "Couldn't update the task."), "Task completed"));
   const right = { lead: "sa-lead-activities", visit: "sa-site-visits", task: "sa-lead-tasks" } as const;
   const canMove = canDoAction(right[i.kind], i.kind === "lead" ? "create" : "edit");
   const late = i.fresh || (i.days !== null && i.days < 0);
@@ -302,6 +299,7 @@ const NoOwner: React.FC<{ rows: Row[] }> = ({ rows }) => (
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 
 const SaMyDay: React.FC = () => {
+  const [visited, setVisited] = useState<number | null>(null);
   usePageRights("sa-leads");
   const { canDoAction } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -469,7 +467,7 @@ const SaMyDay: React.FC = () => {
       )}
       {sections.map((s) => (
         <Section key={s.title} title={s.title} count={s.list.length} tone={s.tone}>
-          <ul className="divide-y divide-border">{s.list.map((i) => <ItemRow key={i.key} i={i} picked={picked.includes(i.key)} onPick={i.kind === "lead" && canDoAction("sa-lead-activities", "create") ? () => pick(i.key) : undefined} />)}</ul>
+          <ul className="divide-y divide-border">{s.list.map((i) => <ItemRow key={i.key} i={i} onVisited={setVisited} picked={picked.includes(i.key)} onPick={i.kind === "lead" && canDoAction("sa-lead-activities", "create") ? () => pick(i.key) : undefined} />)}</ul>
         </Section>
       ))}
       {items.length > 0 && !shown.length && <p className="text-sm text-muted-foreground">Nothing matches.</p>}
@@ -561,6 +559,8 @@ const SaMyDay: React.FC = () => {
         </div>
       )}
 
+      {/* Kept here, not in the row: a saved visit leaves the list while its second visit is being booked. */}
+      {visited && <VisitResultDialog visitId={visited} onClose={() => setVisited(null)} />}
       {open === "run" && <CallRun items={calls} onClose={() => setOpen(null)} />}
       {open === "move" && <RescheduleDialog items={selected} onClose={() => setOpen(null)} onDone={() => setPicked([])} />}
       {open === "message" && <MessageDialog leads={selected.map((i) => i.lead)} onClose={() => setOpen(null)} onDone={() => setPicked([])} />}

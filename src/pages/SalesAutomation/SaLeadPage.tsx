@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import type { FieldDef } from "@/components/MasterPage";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, RescheduleDialog, send, unitLine, useFreeUnits, type FreeUnit, type Movable } from "@/components/sa/LeadActions";
+import { FormDialog, FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, PersonDialog, REACTIONS, removeLearnt, RescheduleDialog, saveLearnt, send, UnitDialog, unitLine, useFreeUnits, VisitResultDialog, type FreeUnit, type Movable, type Person, type SavedUnit, type Values } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel, stageLabel } from "@/components/sa/leadStages";
 import { budgetText, dueIn, dueText, fmtDay, leadPath, moneyText, plural, saidWords, spaced } from "@/components/sa/saCells";
 import { fields as LEAD_FIELDS } from "@/pages/SalesAutomation/SaLeadManagement";
@@ -28,8 +28,7 @@ export interface HistoryRow {
   Id: number; At: string; ByName?: string; ForName?: string; Title?: string; Outcome?: string; Status?: string; Detail?: string;
   DurationSeconds?: number; DueDate?: string; DueTime?: string; Field?: string; OldValue?: string; NewValue?: string;
 }
-interface ShownUnit extends Omit<FreeUnit, "Price"> { UnitId: number; ShownOn?: string; Reaction?: string; OfferedPrice?: number; Remarks?: string; Availability: "Free" | "Gone" | "Booked" }
-interface Person { Id: number; Name: string; Relation?: string; Mobile?: string; VisitedOn?: string }
+type ShownUnit = SavedUnit & { Availability: "Free" | "Gone" | "Booked" };
 interface Concern { Id: number; Concern: string; SettledOn?: string; CreatedAt: string }
 interface Visit { Id: number; ProjectName?: string; PreferredDate?: string; PreferredTime?: string; PickupRequired?: boolean; CustomerNotes?: string; Status: string; ExecutiveName?: string }
 interface Journey {
@@ -161,88 +160,9 @@ const Tag: React.FC<{ tone: "good" | "wait" | "bad" | "plain"; children: React.R
 const small = "text-xs text-primary hover:underline min-h-8 px-1";
 /** Interest on the dark band, where the usual badge colours can't be read. */
 const INTEREST: Record<string, string> = { Hot: "bg-red-500/25 text-red-200", Warm: "bg-amber-500/25 text-amber-200", Cold: "bg-sky-500/25 text-sky-200" };
-const REACTIONS: Record<string, [string, "good" | "wait" | "bad"]> = { Liked: ["Liked", "good"], Thinking: ["Thinking", "wait"], NotLiked: ["Not liked", "bad"] };
 const daysSince = (d: unknown) => Math.max(0, -(dueIn(d) ?? 0));
 
 // ── Forms ────────────────────────────────────────────────────────────────────
-type Values = Record<string, string>;
-const FormDialog: React.FC<{ title: string; saveText?: string; canSave?: boolean; onSave: () => Promise<unknown>; done: string; leadId: number; onClose: () => void; onRemove?: () => Promise<unknown>; children: React.ReactNode }> =
-  ({ title, saveText = "Save", canSave = true, onSave, done, leadId, onClose, onRemove, children }) => {
-    const qc = useQueryClient();
-    const [saving, setSaving] = useState(false);
-    const run = async (work: () => Promise<unknown>, message: string) => {
-      setSaving(true);
-      try { await work(); toast.success(message); onClose(); await refreshSa(qc); }
-      catch (e) { toast.error(translateError((e as Error).message)); }
-      finally { setSaving(false); }
-    };
-    return (
-      <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle className="font-heading text-base">{title}</DialogTitle></DialogHeader>
-          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (canSave && !saving) run(onSave, done); }}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{children}</div>
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-              {onRemove && <button type="button" disabled={saving} onClick={() => run(onRemove, "Removed")} className={`${leadBtn} mr-auto text-red-600`}>Remove</button>}
-              <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
-              <button type="submit" disabled={saving || !canSave} className="min-h-9 px-4 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">{saving ? "Saving…" : saveText}</button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-    );
-  };
-
-/** Adds or changes one thing learnt (a unit shown, a person, a concern). */
-const saveLearnt = (leadId: number, kind: string, id: number | undefined, values: object) =>
-  send(`/api/sa/leads/${leadId}/learnt/${kind}${id ? `/${id}` : ""}`, id ? "PUT" : "POST", values, "Couldn't save.");
-const removeLearnt = (leadId: number, kind: string, id: number) => send(`/api/sa/leads/${leadId}/learnt/${kind}/${id}`, "DELETE", undefined, "Couldn't save.");
-const ymd = (d: unknown) => String(d ?? "").slice(0, 10);
-
-const UnitDialog: React.FC<{ leadId: number; row?: ShownUnit; start?: FreeUnit; onClose: () => void }> = ({ leadId, row, start, onClose }) => {
-  const [unit, setUnit] = useState<FreeUnit | undefined>(start);
-  const [f, setF] = useState<Values>({ ShownOn: row ? ymd(row.ShownOn) : isoDay(), Reaction: row?.Reaction ?? "", OfferedPrice: row?.OfferedPrice ? String(row.OfferedPrice) : "", Remarks: row?.Remarks ?? "" });
-  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
-  const of = row ?? unit;
-  if (!of) return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-lg"><DialogHeader><DialogTitle className="font-heading text-base">Which unit was shown?</DialogTitle></DialogHeader><FreeUnits leadId={leadId} onPick={setUnit} /></DialogContent>
-    </Dialog>
-  );
-  return (
-    <FormDialog title={`Unit ${of.UnitName}`} leadId={leadId} done="Unit saved" onClose={onClose}
-      onSave={() => saveLearnt(leadId, "units", row?.Id, { ...(row ? {} : { UnitId: unit!.Id }), ...f })} onRemove={row && (() => removeLearnt(leadId, "units", row.Id))}>
-      <p className="sm:col-span-2 text-xs text-muted-foreground">{unitLine(of)}{unit?.Price ? ` · Listed at ${moneyText(unit.Price)}` : ""}</p>
-      <div className="sm:col-span-2">
-        <p className="text-xs text-muted-foreground mb-1">What did the customer think?</p>
-        <div className="flex flex-wrap gap-1.5">
-          {Object.entries(REACTIONS).map(([k, [label]]) => (
-            <button key={k} type="button" aria-pressed={f.Reaction === k} onClick={() => set("Reaction", f.Reaction === k ? "" : k)}
-              className={`min-h-9 px-3 rounded-lg border text-xs font-medium ${f.Reaction === k ? "border-primary text-primary bg-primary/10" : "border-border hover:bg-muted"}`}>{label}</button>
-          ))}
-        </div>
-      </div>
-      <Labelled text="Shown on"><DateInput value={f.ShownOn} onChange={(e) => set("ShownOn", e.target.value)} className={inputCls} /></Labelled>
-      <Labelled text="Price offered (₹)"><input type="number" min="1" step="any" value={f.OfferedPrice} onChange={(e) => set("OfferedPrice", e.target.value)} className={inputCls} /></Labelled>
-      <Labelled text="Remark" className="sm:col-span-2"><input value={f.Remarks} maxLength={500} onChange={(e) => set("Remarks", e.target.value)} className={inputCls} placeholder="Why they liked it, or not" /></Labelled>
-      <p className="sm:col-span-2 text-xs text-muted-foreground">This is a record only. It doesn't hold the unit or change its price in CRM.</p>
-    </FormDialog>
-  );
-};
-
-const PersonDialog: React.FC<{ leadId: number; row?: Person; onClose: () => void }> = ({ leadId, row, onClose }) => {
-  const [f, setF] = useState<Values>({ Name: row?.Name ?? "", Relation: row?.Relation ?? "", Mobile: row?.Mobile ?? "", VisitedOn: ymd(row?.VisitedOn) });
-  const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
-  return (
-    <FormDialog title="Who decides" leadId={leadId} done="Person saved" canSave={!!f.Name.trim()} onClose={onClose} onSave={() => saveLearnt(leadId, "people", row?.Id, f)} onRemove={row && (() => removeLearnt(leadId, "people", row.Id))}>
-      <Labelled text="Name"><input value={f.Name} maxLength={200} onChange={set("Name")} className={inputCls} /></Labelled>
-      <Labelled text="Relation"><input value={f.Relation} maxLength={50} onChange={set("Relation")} className={inputCls} placeholder="Husband, mother, business partner…" /></Labelled>
-      <Labelled text="Mobile"><input value={f.Mobile} onChange={set("Mobile")} inputMode="tel" className={inputCls} /></Labelled>
-      <Labelled text="Visited the site on"><DateInput value={f.VisitedOn} onChange={set("VisitedOn")} className={inputCls} /></Labelled>
-    </FormDialog>
-  );
-};
-
 const ConcernDialog: React.FC<{ leadId: number; row?: Concern; onClose: () => void }> = ({ leadId, row, onClose }) => {
   const [text, setText] = useState(row?.Concern ?? "");
   return (
@@ -382,6 +302,7 @@ const SaLeadPage: React.FC = () => {
 const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
   const { canDoAction, currentUser } = useAuth();
   const qc = useQueryClient();
+  const [result, setResult] = useState<{ id: number; came: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Open>(null);
   const [unitRow, setUnitRow] = useState<ShownUnit>();
@@ -418,11 +339,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
     catch (e) { toast.error(translateError((e as Error).message)); return false; }
     finally { setBusy(false); }
   };
-  const setVisit = async (v: Visit, Status: "Completed" | "Cancelled") => {
-    const ok = await run(() => send(`/api/sa/site-visits/${v.Id}`, "PUT", { Status }, "Couldn't update the visit."), Status === "Completed" ? "Site visit completed" : "Site visit cancelled");
-    // What was shown is fresh in mind right after the visit.
-    if (ok && Status === "Completed" && canEdit) setOpen("unit");
-  };
+  const cancelVisit = (v: Visit) => run(() => send(`/api/sa/site-visits/${v.Id}`, "PUT", { Status: "Cancelled" }, "Couldn't update the visit."), "Site visit cancelled");
 
   const budget = budgetText(l);
   const offered = j.units.find((u) => Number(u.OfferedPrice) > 0);
@@ -441,9 +358,10 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
   const upcoming = j.visits.length + j.tasks.length + (l.NextFollowupDate && !closed ? 1 : 0);
   const visitButtons = (v: Visit) => canVisit && (
     <div className="flex flex-wrap gap-1.5">
-      <button type="button" disabled={busy} onClick={() => setVisit(v, "Completed")} className={`${leadBtn} text-emerald-700`}><Check size={13} /> Visit completed</button>
+      <button type="button" disabled={busy} onClick={() => setResult({ id: v.Id, came: true })} className={`${leadBtn} text-emerald-700`}><Check size={13} /> Visit completed</button>
+      {(dueIn(v.PreferredDate) ?? 0) <= 0 && <button type="button" disabled={busy} onClick={() => setResult({ id: v.Id, came: false })} className={leadBtn}>Didn't come</button>}
       <button type="button" disabled={busy} onClick={() => setMoving({ kind: "visit", id: v.Id, lead, time: v.PreferredTime })} className={leadBtn}>Reschedule visit</button>
-      <button type="button" disabled={busy} onClick={() => setVisit(v, "Cancelled")} className={leadBtn}>Cancel visit</button>
+      <button type="button" disabled={busy} onClick={() => cancelVisit(v)} className={leadBtn}>Cancel visit</button>
     </div>
   );
   const arrow = (id: number | undefined, label: string, icon: React.ReactNode) =>
@@ -632,6 +550,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
       {open === "contact" && <EditDialog lead={l} title="Contact and source" names={CONTACT} onClose={close} />}
       {open === "owner" && <OwnerDialog leads={[l]} onClose={close} />}
       {open === "unit" && <UnitDialog leadId={leadId} row={unitRow} start={picked} onClose={close} />}
+      {result && <VisitResultDialog visitId={result.id} came={result.came} onClose={() => setResult(null)} />}
       {open === "person" && <PersonDialog leadId={leadId} row={person} onClose={close} />}
       {open === "concern" && <ConcernDialog leadId={leadId} row={concern} onClose={close} />}
       {open === "units" && (
