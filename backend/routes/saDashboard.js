@@ -4,240 +4,165 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { parseId } = require("../middleware/validateRequest");
-const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson } = require("../services/saAccess");
+const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson, ownFiguresOnly } = require("../services/saAccess");
 const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
-const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, followupActivitySql, LATEST_FOLLOWUP_SQL, openVisitSql, overdueTaskSql, TALKED_SQL, undatedLeadSql } = require("../constants/saStatuses");
+const { campaignFigures } = require("./saCampaigns");
+const { monthTargets, thisMonth } = require("./saTeams");
+const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, GOING_COLD_SQL, LEAD_RESULT_SQL, NOT_CALLED_SQL, STAGE_SINCE_SQL, STUCK_DAYS, followupActivitySql, LATEST_FOLLOWUP_SQL, openVisitSql, overdueTaskSql, TALKED_SQL, undatedLeadSql } = require("../constants/saStatuses");
 router.use(authMiddleware);
 
-// Simple in-memory cache: { key: { data, expiresAt } }
-const _cache = {};
-const CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
-
-function cacheGet(key) {
-  const entry = _cache[key];
-  if (!entry) return null;
-  if (Date.now() > entry.expiresAt) { delete _cache[key]; return null; }
-  return entry.data;
-}
-function cacheSet(key, data) {
-  _cache[key] = { data, expiresAt: Date.now() + CACHE_TTL_MS };
-}
-
-// GET /api/sa/dashboard/marketing
+// GET /marketing — the Home screen's two Sales Automation tiles.
 router.get("/marketing", requirePageRight("sa-campaigns", "view"), async (req, res) => {
   try {
-    const pool = getPool();
-
-    const totals = await pool.request().query(`
-      WITH campaign_spend AS (${CAMPAIGN_SPEND_SQL}),
-      ad_spend AS (
-        SELECT ISNULL((SELECT SUM(CostSpent) FROM campaign_spend), 0) AS MarketingSpend
-      ),
-      booking_revenue AS (
-        SELECT
-          COUNT(*) AS BookingCount,
-          SUM(COALESCE(fb.TotalValue, fb.BookingAmount, 0)) AS RevenueGenerated
-        FROM dbo.SaLead l
-        LEFT JOIN dbo.CrmBooking fb
-          ON fb.Id = l.CrmBookingId
-         AND ISNULL(fb.IsActive, 1) = 1
-        WHERE l.CrmBookingId IS NOT NULL
-      )
-      SELECT
-        (SELECT COUNT(*) FROM dbo.SaCampaign WHERE IsActive = 1) AS TotalCampaigns,
-        (SELECT COUNT(*) FROM dbo.SaAd WHERE IsActive = 1 AND Status = 'Active') AS ActiveAds,
-        (SELECT COUNT(*) FROM dbo.SaLead WHERE IsActive = 1) AS TotalLeads,
-        ISNULL((SELECT MarketingSpend FROM ad_spend), 0) AS MarketingSpend,
-        ISNULL((SELECT BookingCount FROM booking_revenue), 0) AS BookingCount,
-        ISNULL((SELECT RevenueGenerated FROM booking_revenue), 0) AS RevenueGenerated
-    `);
-
-    const t = totals.recordset[0];
-    const costPerLead = t.TotalLeads > 0 ? (t.MarketingSpend / t.TotalLeads) : 0;
-    const roi = t.MarketingSpend > 0 ? ((t.RevenueGenerated - t.MarketingSpend) / t.MarketingSpend) * 100 : 0;
-
-    const bestCampaign = await pool.request().query(`
-      SELECT TOP 1 c.Id, c.Name, c.CampaignCode, COUNT(l.Id) AS LeadCount
-      FROM dbo.SaCampaign c
-      LEFT JOIN dbo.SaLead l ON l.CampaignId = c.Id AND l.IsActive = 1
-      WHERE c.IsActive = 1
-      GROUP BY c.Id, c.Name, c.CampaignCode
-      ORDER BY COUNT(l.Id) DESC
-    `);
-
-    const bestAd = await pool.request().query(`
-      SELECT TOP 1 a.Id, a.Name, COUNT(l.Id) AS LeadCount
-      FROM dbo.SaAd a
-      LEFT JOIN dbo.SaLead l ON l.AdId = a.Id AND l.IsActive = 1
-      WHERE a.IsActive = 1
-      GROUP BY a.Id, a.Name
-      ORDER BY COUNT(l.Id) DESC
-    `);
-
-    const payload = {
-      totalCampaigns: t.TotalCampaigns,
-      activeAds: t.ActiveAds,
-      totalLeads: t.TotalLeads,
-      marketingSpend: t.MarketingSpend,
-      costPerLead: Math.round(costPerLead * 100) / 100,
-      revenueGenerated: t.RevenueGenerated,
-      roi: Math.round(roi * 100) / 100,
-      bookingsGenerated: t.BookingCount,
-      bestCampaign: bestCampaign.recordset[0] || null,
-      bestAd: bestAd.recordset[0] || null,
-    };
-    res.json(payload);
+    const r = await getPool().request().query(`
+      WITH spend AS (${CAMPAIGN_SPEND_SQL}), r AS (${LEAD_RESULT_SQL})
+      SELECT ISNULL((SELECT SUM(CostSpent) FROM spend), 0) AS marketingSpend, ISNULL((SELECT SUM(Booked) FROM r), 0) AS bookingsGenerated`);
+    res.json(r.recordset[0]);
   } catch (err) {
     console.error("[sa-dashboard/marketing] error:", err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Couldn't load the marketing figures." });
   }
 });
 
-// GET /api/sa/dashboard/sales
-router.get("/sales", requirePageRight("sa-leads", "view"), async (req, res) => {
+// The dashboard counts its months and days in India, whatever time zone the server runs in.
+const BACK_DAYS = 90;
+const TREND_MONTHS = 12;
+const isoDate = (d) => d.toISOString().slice(0, 10);
+const sumOf = (list, key) => list.reduce((n, x) => n + Number(x[key] || 0), 0);
+
+/** The dates the dashboard compares: this month so far, the same days of last month, the last 90 days, the last 12 months. */
+function dashboardDates(month = thisMonth(), today = isoDate(new Date(Date.now() + 330 * 60000))) {
+  const [y, m, d] = today.split("-").map(Number);
+  const monthDays = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const lastDays = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+  return {
+    today, day: d, monthDays, monthStart: `${month}-01`,
+    lastStart: isoDate(new Date(Date.UTC(y, m - 2, 1))),
+    // On the month's last day the whole of last month is compared, however many days it had.
+    lastEnd: isoDate(new Date(Date.UTC(y, m - 2, d === monthDays ? lastDays : Math.min(d, lastDays)))),
+    backStart: isoDate(new Date(Date.UTC(y, m - 1, d - BACK_DAYS + 1))),
+    trendStart: isoDate(new Date(Date.UTC(y, m - TREND_MONTHS, 1))),
+  };
+}
+
+/** This month's targets and people as the signed-in person may see them: everyone's, a team lead's own team, or their own. */
+function targetsFor(req, data) {
+  const me = actorId(req);
+  const total = (list) => Object.fromEntries(["Bookings", "Value"].map((k) => [k, list.some((x) => x?.[k] != null) ? sumOf(list.filter(Boolean), k) : null]));
+  if (isSaAdmin(req)) return { target: total([...data.teams.map((t) => t.Target), ...data.noTeam.map((p) => p.Target)]), teams: data.teams, noTeam: data.noTeam };
+  if (isSaTeamLead(req)) {
+    const teams = data.teams.filter((t) => t.TeamLeadUserId === me);
+    return { target: total(teams.map((t) => t.Target)), teams, noTeam: [] };
+  }
+  const own = [...data.teams.flatMap((t) => t.members), ...data.noTeam].find((p) => p.Id === me);
+  return { target: total([own?.Target]), teams: null, noTeam: [] };
+}
+
+// GET /overview — everything on the dashboard but what is waiting and the campaigns: this month against its target and
+// last month, how far the last 90 days' leads got, open leads by stage, the team, 12 months, and why leads were lost.
+router.get("/overview", requirePageRight("sa-leads", "view"), async (req, res) => {
   try {
     const pool = getPool();
-    const makeScopedReq = () => {
+    const dates = dashboardDates();
+    // Every request needs its own inputs. `givenTo`: the column naming who a visit was given to, so it counts for them too.
+    const q = (text, givenTo) => {
       const r = pool.request();
-      const scope = applyLeadScope(r, req, "l");
-      return { r, scope };
+      for (const k of ["monthStart", "lastStart", "lastEnd", "backStart", "trendStart"]) r.input(k, sql.Date, dates[k]);
+      return r.query(text(givenTo ? applyWorkScope(r, req, givenTo) : applyLeadScope(r, req, "l"))).then((x) => x.recordset);
     };
+    // The leads this person may see, with how far each got.
+    const results = (scope) => `r AS (SELECT x.* FROM (${LEAD_RESULT_SQL}) x WHERE EXISTS (SELECT 1 FROM dbo.SaLead l WHERE l.Id = x.Id AND ${scope}))`;
+    const count = (cond, as, value = 1) => `ISNULL(SUM(CASE WHEN ${cond} THEN ${value} ELSE 0 END), 0) AS ${as}`;
+    const inLast = (col) => `${col} >= @lastStart AND ${col} < DATEADD(DAY, 1, @lastEnd)`;
+    const manager = isSaAdmin(req) || isSaTeamLead(req);
 
-    const s1 = makeScopedReq();
-    const statusCounts = await s1.r.query(`
-      SELECT l.Status, COUNT(*) AS Cnt
-      FROM dbo.SaLead l
-      WHERE l.IsActive = 1 AND ${s1.scope}
-      GROUP BY l.Status
-    `);
+    const [[sums], [visits], stages, interest, trend, booked, lost, targets, work, byPerson] = await Promise.all([
+      q((scope) => `WITH ${results(scope)}
+        SELECT ${count("CreatedAt >= @monthStart", "NewLeads")}, ${count(inLast("CreatedAt"), "LastLeads")},
+          ${count("Booked = 1 AND BookingDate >= @monthStart", "Booked")}, ${count(`Booked = 1 AND ${inLast("BookingDate")}`, "LastBooked")},
+          ${count("Booked = 1 AND BookingDate >= @monthStart", "BookingValue", "BookingValue")}, ${count(`Booked = 1 AND ${inLast("BookingDate")}`, "LastValue", "BookingValue")},
+          ${count("Booked = 1 AND BookingDate >= @monthStart", "Received", "Received")},
+          ${count("CreatedAt >= @backStart", "Leads")}, ${["Reached", "Visited", "Booked"].map((k) => count(`CreatedAt >= @backStart AND ${k} = 1`, `F_${k}`)).join(", ")}
+        FROM r`),
+      q((scope) => `SELECT ${count("v.PreferredDate >= @monthStart", "Visits")}, ${count(inLast("v.PreferredDate"), "LastVisits")}
+        FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId
+        WHERE v.IsActive = 1 AND l.IsActive = 1 AND v.Status = 'Completed' AND v.PreferredDate <= CAST(SYSDATETIME() AS DATE) AND ${scope}`, "v.ExecutiveId"),
+      q((scope) => `SELECT l.Status, COUNT(*) AS Leads, ${count(`stage.Since < DATEADD(DAY, -${STUCK_DAYS}, SYSDATETIME())`, "Stuck")}
+        FROM dbo.SaLead l ${STAGE_SINCE_SQL} WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND ${scope} GROUP BY l.Status`),
+      q((scope) => `SELECT l.Classification, COUNT(*) AS Leads FROM dbo.SaLead l
+        WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND ${scope} GROUP BY l.Classification`),
+      q((scope) => `SELECT CONVERT(CHAR(7), l.CreatedAt, 126) AS Month, COUNT(*) AS Leads FROM dbo.SaLead l
+        WHERE l.IsActive = 1 AND l.CreatedAt >= @trendStart AND ${scope} GROUP BY CONVERT(CHAR(7), l.CreatedAt, 126)`),
+      q((scope) => `WITH ${results(scope)}
+        SELECT CONVERT(CHAR(7), BookingDate, 126) AS Month, COUNT(*) AS Booked FROM r
+        WHERE Booked = 1 AND BookingDate >= @trendStart GROUP BY CONVERT(CHAR(7), BookingDate, 126)`),
+      q((scope) => `SELECT l.LostReason AS Reason, COUNT(*) AS Leads FROM dbo.SaLead l ${STAGE_SINCE_SQL}
+        WHERE l.IsActive = 1 AND l.Status = 'Lost' AND stage.Since >= @backStart AND ${scope} GROUP BY l.LostReason ORDER BY COUNT(*) DESC`),
+      monthTargets(pool, thisMonth()),
+      // Leads by the salesperson and team lead they are with, as the bookings against a target are counted.
+      manager ? q((scope) => `SELECT l.AssignedSalespersonId AS UserId, l.AssignedTeamLeadId AS LeadId, ${count("l.CreatedAt >= @monthStart", "NewLeads")},
+          ${count(`l.Status NOT IN ${CLOSED_LEAD_SQL} AND last.NextFollowupDate < CAST(SYSDATETIME() AS DATE)`, "Overdue")}
+        FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE l.IsActive = 1 AND ${scope} GROUP BY l.AssignedSalespersonId, l.AssignedTeamLeadId`) : [],
+      manager ? q(() => `SELECT x.UserId, SUM(x.Calls) AS Calls, SUM(x.Visits) AS Visits FROM (
+          SELECT a.CreatedBy AS UserId, COUNT(*) AS Calls, 0 AS Visits FROM dbo.SaLeadActivity a WHERE a.ActivityType = 'Call' AND a.CreatedAt >= @monthStart GROUP BY a.CreatedBy
+          UNION ALL
+          SELECT ISNULL(v.ExecutiveId, l.AssignedSalespersonId), 0, COUNT(*) FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId
+          WHERE v.IsActive = 1 AND l.IsActive = 1 AND v.Status = 'Completed' AND v.PreferredDate >= @monthStart AND v.PreferredDate <= CAST(SYSDATETIME() AS DATE)
+          GROUP BY ISNULL(v.ExecutiveId, l.AssignedSalespersonId)) x GROUP BY x.UserId`) : [],
+    ]);
 
-    const s2 = makeScopedReq();
-    const classCounts = await s2.r.query(`
-      SELECT l.Classification, COUNT(*) AS Cnt
-      FROM dbo.SaLead l
-      WHERE l.IsActive = 1 AND l.Classification IS NOT NULL AND ${s2.scope}
-      GROUP BY l.Classification
-    `);
-
-    const s3 = makeScopedReq();
-    const visits = await s3.r.query(`
-      SELECT
-        SUM(CASE WHEN v.Status IN ('Scheduled','Confirmed','Rescheduled') THEN 1 ELSE 0 END) AS Scheduled,
-        SUM(CASE WHEN v.Status = 'Completed' THEN 1 ELSE 0 END) AS Completed
-      FROM dbo.SaSiteVisit v
-      JOIN dbo.SaLead l ON l.Id = v.LeadId
-      WHERE v.IsActive = 1 AND l.IsActive = 1 AND ${s3.scope}
-    `);
-
-    const s4 = makeScopedReq();
-    const totalLeads = await s4.r.query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${s4.scope}`);
-    const s5 = makeScopedReq();
-    const bookings = await s5.r.query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead l WHERE l.IsActive = 1 AND l.CrmBookingId IS NOT NULL AND ${s5.scope}`);
-
-    const statusMap = {};
-    statusCounts.recordset.forEach((r) => { statusMap[r.Status] = r.Cnt; });
-    const classMap = {};
-    classCounts.recordset.forEach((r) => { classMap[r.Classification] = r.Cnt; });
-
-    const total = totalLeads.recordset[0].Cnt;
-    const bookingCount = bookings.recordset[0].Cnt;
-    const conversionPct = total > 0 ? (bookingCount / total) * 100 : 0;
-
-    const salesPayload = {
-      totalLeads: total,
-      statusCounts: statusMap,
-      pendingLeads: statusMap["New"] || 0,
-      assignedLeads: statusMap["Assigned"] || 0,
-      contactedLeads: statusMap["Contacted"] || 0,
-      hotLeads: classMap["Hot"] || 0,
-      warmLeads: classMap["Warm"] || 0,
-      coldLeads: classMap["Cold"] || 0,
-      // Every classification, so the dashboard can show the ones beyond
-      // Hot/Warm/Cold (Not Interested, Call Back Later) without new fields.
-      classCounts: classMap,
-      siteVisitsScheduled: visits.recordset[0].Scheduled || 0,
-      siteVisitsCompleted: visits.recordset[0].Completed || 0,
-      bookingsGenerated: bookingCount,
-      conversionPercentage: Math.round(conversionPct * 100) / 100,
+    const { target, teams, noTeam } = targetsFor(req, targets);
+    const row = (x, leads, ids) => {
+      const mine = work.filter(leads);
+      const did = byPerson.filter((p) => ids.includes(p.UserId));
+      return { Target: x.Target?.Bookings ?? null, Booked: x.Booked, Value: x.BookedValue, NewLeads: sumOf(mine, "NewLeads"), Overdue: sumOf(mine, "Overdue"), Calls: sumOf(did, "Calls"), Visits: sumOf(did, "Visits") };
     };
-    res.json(salesPayload);
+    const person = (p) => ({ Id: p.Id, Name: p.Name || p.Email, ...row(p, (w) => w.UserId === p.Id, [p.Id]) });
+    const { NewLeads, LastLeads, Booked, LastBooked, BookingValue, LastValue, Received, Leads, F_Reached, F_Visited, F_Booked } = sums;
+    res.json({
+      dates, backDays: BACK_DAYS, stuckDays: STUCK_DAYS, target,
+      month: { Booked, LastBooked, BookingValue, LastValue, Received, NewLeads, LastLeads, ...visits },
+      results: { Leads, Reached: F_Reached, Visited: F_Visited, Booked: F_Booked },
+      stages: Object.fromEntries(stages.map(({ Status, ...s }) => [Status, s])),
+      interest: Object.fromEntries(interest.map((i) => [i.Classification || "none", i.Leads])),
+      trend: Array.from({ length: TREND_MONTHS }, (_, i) => {
+        const [y, m] = dates.trendStart.split("-").map(Number);
+        const Month = isoDate(new Date(Date.UTC(y, m - 1 + i, 1))).slice(0, 7);
+        return { Month, Leads: trend.find((t) => t.Month === Month)?.Leads ?? 0, Booked: booked.find((t) => t.Month === Month)?.Booked ?? 0 };
+      }),
+      lost: lost.map((l) => ({ Reason: l.Reason || null, Leads: l.Leads })),
+      // A team's calls and visits include its team lead's own.
+      team: teams && {
+        teams: teams.map((t) => ({ Id: t.Id, Name: t.Name, LeadId: t.TeamLeadUserId, ...row(t, (w) => w.LeadId === t.TeamLeadUserId, [t.TeamLeadUserId, ...t.members.map((p) => p.Id)]), people: t.members.map(person) })),
+        noTeam: noTeam.map(person),
+      },
+    });
   } catch (err) {
-    console.error("[sa-dashboard/sales] error:", err.message);
-    res.status(500).json({ error: err.message });
+    console.error("[sa-dashboard/overview] error:", err.message);
+    res.status(500).json({ error: "Couldn't load the dashboard." });
   }
 });
 
-// GET /api/sa/dashboard/team-lead
-router.get("/team-lead", requirePageRight("sa-lead-distribution", "view"), async (req, res) => {
-  const actorUserId = req.user?.userId;
-  const actorRole   = req.user?.role;
-  const isSP = actorRole === "sales_person";
-  const isTL = actorRole === "sales_team_lead";
+// GET /campaigns — this month's spend, and the running campaigns whose advice asks for something, the most urgent first.
+// The figures are the Campaigns page's own for "This month". Salespeople and team leads see no campaign money.
+const ADVICE_ORDER = ["review", "audience", "more"];
+router.get("/campaigns", requireAnyPageRight(["sa-campaigns", "sa-ads"], "view"), async (req, res) => {
   try {
-    const pool   = getPool();
-    const userId = actorUserId ? parseInt(actorUserId) : null;
-
-    // Helper: build a parameterised request with ActorUserId pre-bound when needed.
-    const makeReq = () => {
-      const r = pool.request();
-      if (userId && (isSP || isTL)) r.input("ActorUserId", sql.Int, userId);
-      return r;
-    };
-
-    // SP scope: own leads only. TL scope: leads assigned to this TL. Admin: all.
-    const scopeClause = isSP
-      ? "AND AssignedSalespersonId = @ActorUserId"
-      : isTL
-        ? "AND AssignedTeamLeadId = @ActorUserId"
-        : "";
-
-    const received           = await makeReq().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE IsActive = 1 AND AssignedTeamLeadId IS NOT NULL ${scopeClause}`);
-    const assignedToSp       = await makeReq().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE IsActive = 1 AND AssignedSalespersonId IS NOT NULL ${scopeClause}`);
-    const pendingDistribution = await makeReq().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLead WHERE IsActive = 1 AND AssignedTeamLeadId IS NOT NULL AND AssignedSalespersonId IS NULL ${scopeClause}`);
-
-    // Per-salesperson performance: TL sees only their own team members.
-    const spFilter = isSP
-      ? "AND u.id = @ActorUserId"
-      : isTL
-        ? "AND EXISTS (SELECT 1 FROM dbo.SaSalesTeam st WHERE st.TeamLeadUserId = @ActorUserId AND st.MemberUserId = u.id AND st.IsActive = 1)"
-        : "";
-
-    const perPerson = await makeReq().query(`
-      SELECT
-        u.id AS UserId, u.name AS UserName,
-        COUNT(DISTINCT l.Id) AS LeadsAssigned,
-        (SELECT COUNT(*) FROM dbo.SaLeadActivity c WHERE c.CreatedBy = u.id AND c.ActivityType = 'Call') AS CallsMade,
-        COUNT(DISTINCT v.Id) AS SiteVisits,
-        COUNT(DISTINCT CASE WHEN l.CrmBookingId IS NOT NULL THEN l.Id END) AS Bookings
-      FROM dbo.Users u
-      LEFT JOIN dbo.SaLead l ON l.AssignedSalespersonId = u.id AND l.IsActive = 1
-      LEFT JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id AND v.IsActive = 1
-      WHERE u.id IN (SELECT DISTINCT AssignedSalespersonId FROM dbo.SaLead WHERE AssignedSalespersonId IS NOT NULL)
-        ${spFilter}
-      GROUP BY u.id, u.name
-      ORDER BY LeadsAssigned DESC
-    `);
-
-    const tlPayload = {
-      leadsReceived: received.recordset[0].Cnt,
-      leadsAssigned: assignedToSp.recordset[0].Cnt,
-      pendingDistribution: pendingDistribution.recordset[0].Cnt,
-      salespersonPerformance: perPerson.recordset.map((r) => ({
-        userId: r.UserId,
-        userName: r.UserName,
-        leadsAssigned: r.LeadsAssigned,
-        callsMade: r.CallsMade,
-        siteVisits: r.SiteVisits,
-        bookings: r.Bookings,
-        conversionRate: r.LeadsAssigned > 0 ? Math.round((r.Bookings / r.LeadsAssigned) * 10000) / 100 : 0,
-      })),
-    };
-    res.json(tlPayload);
+    if (ownFiguresOnly(req)) return res.json(null);
+    const { monthStart, today } = dashboardDates();
+    const all = await campaignFigures(getPool(), { from: monthStart, to: today });
+    const advice = all.filter((c) => ADVICE_ORDER.includes(c.Advice)).sort((a, b) => ADVICE_ORDER.indexOf(a.Advice) - ADVICE_ORDER.indexOf(b.Advice) || b.Spent - a.Spent);
+    const month = all.map((c) => c.Period);
+    res.json({
+      Running: all.filter((c) => c.Status === "Active").length, Spent: sumOf(month, "Spent"), Leads: sumOf(month, "Leads"), Booked: sumOf(month, "Booked"),
+      Undated: all.filter((c) => c.UndatedSpend).length,
+      advice: advice.slice(0, 3).map(({ Id, Name, Advice, AdviceWhy }) => ({ Id, Name, Advice, AdviceWhy })), more: Math.max(0, advice.length - 3),
+    });
   } catch (err) {
-    console.error("[sa-dashboard/team-lead] error:", err.message);
-    res.status(500).json({ error: err.message });
+    console.error("[sa-dashboard/campaigns] error:", err.message);
+    res.status(500).json({ error: "Couldn't load the campaigns." });
   }
 });
 
@@ -257,14 +182,13 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
       return out.recordset[0]?.Cnt || 0;
     };
 
-    const [toDistribute, notCalled, followupsOverdue, visitsToday, tasksOverdue, transfersPending] = await Promise.all([
+    const [toDistribute, notCalled, goingCold, followupsOverdue, visitsToday, tasksOverdue, transfersPending] = await Promise.all([
       // New, or with a team lead but no salesperson yet.
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${scope}
         AND (l.Status = 'New' OR (l.Status = 'Assigned' AND l.AssignedSalespersonId IS NULL))`),
-      // With a salesperson for over a day and still never called.
-      count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${scope}
-        AND l.Status = 'Assigned' AND l.AssignedSalespersonId IS NOT NULL
-        AND l.LastActivityAt IS NULL AND l.UpdatedAt < DATEADD(DAY, -1, SYSDATETIME())`),
+      count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${scope} AND ${NOT_CALLED_SQL}`),
+      count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL}
+        WHERE l.IsActive = 1 AND ${scope} AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND ${GOING_COLD_SQL}`),
       // The lead's latest activity set a follow-up date that has passed —
       // older activities are superseded by newer ones, so only the latest counts.
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLead l
@@ -280,7 +204,7 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
       admin ? pool.request().query(`SELECT COUNT(*) AS Cnt FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'`).then((r) => r.recordset[0].Cnt) : null,
     ]);
 
-    res.json({ toDistribute, notCalled, followupsOverdue, visitsToday, tasksOverdue, transfersPending });
+    res.json({ toDistribute, notCalled, goingCold, followupsOverdue, visitsToday, tasksOverdue, transfersPending });
   } catch (err) {
     console.error("[sa-dashboard/attention] error:", err.message);
     res.status(500).json({ error: err.message });
@@ -295,8 +219,6 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
 // You can open yourself and anyone below you, never someone beside or above you.
 const TODAY = "CAST(SYSDATETIME() AS DATE)";
 const MONTH = "DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)";
-// Interested, and nobody has spoken to them for a week.
-const GOING_COLD = "(l.Classification IN ('Hot', 'Warm') AND ISNULL(said.CreatedAt, l.CreatedAt) < DATEADD(DAY, -7, SYSDATETIME()))";
 
 /** An SA admin who isn't a super admin: below a super admin, beside everyone else who runs Sales Automation. */
 const isAdminBelow = async (u) => !isSuperAdminOnly({ user: { role: u.Role } }) && (await isSaAdminUser(u.Id, u.Role));
@@ -339,13 +261,13 @@ async function dayOf(pool, who) {
         l.BudgetMin, l.BudgetMax, l.PropertyType, l.BhkPreference, l.PreferredLocation, l.CreatedAt,
         c.Name AS CampaignName, p.Name AS PlatformName, l.SourceType,
         last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, said.CreatedAt AS SaidAt,
-        CASE WHEN ${GOING_COLD} THEN 1 ELSE 0 END AS GoingCold
+        CASE WHEN ${GOING_COLD_SQL} THEN 1 ELSE 0 END AS GoingCold
       FROM dbo.SaLead l
       LEFT JOIN dbo.SaCampaign c ON c.Id = l.CampaignId
       LEFT JOIN dbo.SaSocialMediaPlatform p ON p.Id = l.PlatformId
       ${LATEST_FOLLOWUP_SQL}
       WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND ${mine}
-        AND (last.NextFollowupDate < DATEADD(DAY, 7, ${TODAY}) OR ${undatedLeadSql("l.", "last.")} OR ${GOING_COLD})
+        AND (last.NextFollowupDate < DATEADD(DAY, 7, ${TODAY}) OR ${undatedLeadSql("l.", "last.")} OR ${GOING_COLD_SQL})
       ORDER BY last.NextFollowupDate, l.CreatedAt`),
     q((mine) => `
       SELECT v.Id, v.LeadId, v.ProjectName, v.PreferredDate, v.PreferredTime, v.PickupRequired, v.CustomerNotes, v.Status,
@@ -411,7 +333,7 @@ async function managerDay(pool, leadId) {
           MAX(CASE WHEN last.NextFollowupDate < ${TODAY} THEN DATEDIFF(DAY, last.NextFollowupDate, ${TODAY}) END) AS LongestOverdue,
           SUM(CASE WHEN last.NextFollowupDate = ${TODAY} THEN 1 ELSE 0 END) AS DueToday,
           SUM(CASE WHEN said.CreatedAt IS NULL THEN 1 ELSE 0 END) AS NotCalled,
-          SUM(CASE WHEN ${GOING_COLD} THEN 1 ELSE 0 END) AS GoingCold,
+          SUM(CASE WHEN ${GOING_COLD_SQL} THEN 1 ELSE 0 END) AS GoingCold,
           COUNT(*) AS OpenLeads
         FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL}
         WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND l.AssignedSalespersonId IS NOT NULL
@@ -499,29 +421,4 @@ router.get("/my-day", requirePageRight("sa-leads", "view"), async (req, res) => 
   }
 });
 
-// GET /trends — monthly lead counts for the last 6 completed months + current
-router.get("/trends", requirePageRight("sa-leads", "view"), async (req, res) => {
-  try {
-    const pool = getPool();
-    const r = pool.request();
-    const scope = applyLeadScope(r, req, "l");
-    const result = await r.query(`
-      SELECT
-        FORMAT(CAST(ISNULL(l.DateGenerated, l.CreatedAt) AS DATE), 'yyyy-MM') AS Month,
-        COUNT(*) AS LeadCount
-      FROM dbo.SaLead l
-      WHERE l.IsActive = 1 AND ${scope}
-        AND CAST(ISNULL(l.DateGenerated, l.CreatedAt) AS DATE)
-            >= DATEFROMPARTS(YEAR(DATEADD(MONTH, -5, SYSDATETIME())), MONTH(DATEADD(MONTH, -5, SYSDATETIME())), 1)
-      GROUP BY FORMAT(CAST(ISNULL(l.DateGenerated, l.CreatedAt) AS DATE), 'yyyy-MM')
-      ORDER BY Month
-    `);
-    const data = result.recordset.map((r) => ({ month: r.Month, count: r.LeadCount }));
-    res.json(data);
-  } catch (err) {
-    console.error("[sa-dashboard/trends] error:", err.message);
-    res.status(500).json({ error: err.message });
-  }
-});
-
-module.exports = router;
+module.exports = Object.assign(router, { dashboardDates });

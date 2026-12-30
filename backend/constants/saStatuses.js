@@ -83,6 +83,10 @@ const STAGE_SINCE_SQL = `OUTER APPLY (
 // The Stage Board's flags: nobody has spoken to an open lead for this many days, or it has stayed this long at one stage.
 const QUIET_DAYS = 7;
 const STUCK_DAYS = 14;
+// Interested, and nobody has spoken to them for that many days. For open leads; `said` as above.
+const GOING_COLD_SQL = `(l.Classification IN ('Hot', 'Warm') AND ISNULL(said.CreatedAt, l.CreatedAt) < DATEADD(DAY, -${QUIET_DAYS}, SYSDATETIME()))`;
+// With a salesperson for over a day and still never called.
+const NOT_CALLED_SQL = "(l.Status = 'Assigned' AND l.AssignedSalespersonId IS NOT NULL AND l.LastActivityAt IS NULL AND l.UpdatedAt < DATEADD(DAY, -1, SYSDATETIME()))";
 
 // Call outcomes where nobody was spoken to.
 const MISSED_CALLS_SQL = "('Not Answered', 'Busy', 'Switched Off')";
@@ -189,4 +193,4 @@ const CAMPAIGN_SPEND_SQL = `
     WHERE e.SaCampaignId = c.Id AND ${CAMPAIGN_BILL_SQL}) bills
 `;
 
-module.exports = { MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

@@ -329,3 +329,12 @@ export const Spark: React.FC<{ values: number[]; label: string; tall?: boolean }
     </span>
   );
 };
+
+// What a campaign needs (campaignAdvice in backend/routes/saCampaigns.js), most to least wanted.
+export const ADVICE = {
+  more: { label: "Do more", tone: "bg-emerald-500", cls: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
+  promising: { label: "Promising", tone: "bg-sky-500", cls: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400" },
+  audience: { label: "Fix the audience", tone: "bg-amber-500", cls: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400" },
+  review: { label: "Review or stop", tone: "bg-red-500", cls: "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400" },
+  early: { label: "Too early to judge", tone: "bg-slate-400", cls: "border-border bg-muted text-muted-foreground" },
+};

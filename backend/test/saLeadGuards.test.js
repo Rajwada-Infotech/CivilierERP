@@ -407,6 +407,18 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       for (const f of ["saCampaigns.js", "saReports.js", "saDashboard.js"]) expect(read(`routes/${f}`)).toContain("AS (${CAMPAIGN_SPEND_SQL})");
     });
 
+    test("the dashboard compares the same days of last month, and the whole of it on a month's last day", () => {
+      const { dashboardDates } = require("../routes/saDashboard");
+      expect(dashboardDates("2026-12", "2026-12-30")).toMatchObject({ day: 30, monthDays: 31, monthStart: "2026-12-01", lastStart: "2026-11-01", lastEnd: "2026-11-30", backStart: "2026-10-02", trendStart: "2026-01-01" });
+      expect(dashboardDates("2027-01", "2027-01-15")).toMatchObject({ lastStart: "2026-12-01", lastEnd: "2026-12-15", trendStart: "2026-02-01" });
+      expect(dashboardDates("2027-03", "2027-03-30").lastEnd).toBe("2027-02-28");
+      expect(dashboardDates("2027-02", "2027-02-28").lastEnd).toBe("2027-01-31");
+    });
+
+    test("a salesperson and a team lead get no campaign money on the dashboard", () => {
+      expect(read("routes/saDashboard.js")).toMatch(/router\.get\("\/campaigns"[^\n]*\n {2}try \{\n {4}if \(ownFiguresOnly\(req\)\) return res\.json\(null\);/);
+    });
+
     test("a campaign is judged on enough leads and enough time, by the limits of Setup", () => {
       const { campaignAdvice } = require("../routes/saCampaigns");
       const { SA_LIMITS } = require("../constants/saStatuses");

@@ -1,86 +1,101 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { saDashboardPart } from "@/hooks/useLeadActivities";
-import { SHEET_CSS, Detail, Dimension, Skel, n0, fmtInt, money, share } from "@/components/sheet/Sheet";
-import { LEAD_CLASSIFICATIONS, LEAD_STAGES } from "@/components/sa/leadStages";
+import { SHEET_CSS, Detail, Skel, n0, fmtInt, money, share } from "@/components/sheet/Sheet";
+import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES, LEAD_STAGES } from "@/components/sa/leadStages";
+import { ADVICE, cost, each, fmtDay, plural } from "@/components/sa/saCells";
 import { getStatusLabel } from "@/components/StatusBadge";
 
-// Sales Automation dashboard, drawn on the same sheet as the CRM and Admin
-// dashboards: one read-only overview of the whole module — pipeline, lead
-// temperature, marketing, team and the monthly trend — on a single page.
-// Nothing to set or pick; every figure links to the page that owns it.
+// Sales Automation dashboard, drawn on the same sheet as the CRM and Admin dashboards: how the month is going, what is
+// stuck, and where bookings come from. Nothing to set or pick; every figure opens the records it counts.
 //
-// It reads the module's three summary endpoints side by side. Each section
-// needs its own page right (sales: sa-leads, marketing: sa-campaigns, team:
-// sa-lead-distribution); a section the user can't read says so instead of
-// failing the page.
+// Three requests (backend/routes/saDashboard.js): overview, attention (also the menu's counts) and campaigns, which is
+// empty for anyone who may not see campaign money. A salesperson sees their own leads, a team lead their team's.
+
+interface TeamRow { Id: number; Name: string; Target: number | null; Booked: number; Value: number; NewLeads: number; Calls: number; Visits: number; Overdue: number }
+interface Overview {
+  dates: { today: string; day: number; monthDays: number; monthStart: string; lastStart: string; lastEnd: string; backStart: string };
+  backDays: number; stuckDays: number; target: { Bookings: number | null; Value: number | null };
+  month: Record<"Booked" | "LastBooked" | "BookingValue" | "LastValue" | "Received" | "NewLeads" | "LastLeads" | "Visits" | "LastVisits", number>;
+  results: Record<"Leads" | "Reached" | "Visited" | "Booked", number>;
+  stages: Record<string, { Leads: number; Stuck: number }>; interest: Record<string, number>;
+  trend: { Month: string; Leads: number; Booked: number }[]; lost: { Reason: string | null; Leads: number }[];
+  team: { teams: (TeamRow & { LeadId: number; people: TeamRow[] })[]; noTeam: TeamRow[] } | null;
+}
+interface CampaignPart { Running: number; Spent: number; Leads: number; Booked: number; Undated: number; more: number; advice: { Id: number; Name: string; Advice: keyof typeof ADVICE; AdviceWhy: string }[] }
+
+const SA = "/sales-automation";
+const leadsPath = (o: Record<string, string | number>) => `${SA}/leads?${new URLSearchParams(Object.entries(o).map(([k, v]) => [k, String(v)]))}`;
 
 // What "Waiting on someone" checks — counts from GET /api/sa/dashboard/attention.
-// Hot items are the ones costing leads right now. A null count (approvals,
-// for non-admins) leaves the item out entirely.
+// Hot items are the ones costing leads right now. A null count (approvals, for non-admins) leaves the item out entirely.
 const ATTENTION = [
-  { key: "followupsOverdue", label: "Follow-ups overdue", note: "Promised call date has passed", path: "/sales-automation/calls?figure=Overdue", hot: true },
-  { key: "notCalled", label: "Leads never called", note: "With a salesperson over a day, no call yet", path: "/sales-automation/leads", hot: true },
-  { key: "visitsToday", label: "Site visits today", note: "Scheduled for today, not yet completed", path: "/sales-automation/site-visits", hot: false },
-  { key: "toDistribute", label: "Waiting to be distributed", note: "No team lead or no salesperson yet", path: "/sales-automation/distribution", hot: false },
-  { key: "tasksOverdue", label: "Tasks overdue", note: "Past their due date, not done", path: "/sales-automation/lead-tasks", hot: false },
-  { key: "transfersPending", label: "Transfer requests", note: "Awaiting approval", path: "/sales-automation/lead-transfers", hot: false },
+  { key: "followupsOverdue", label: "Follow-ups overdue", note: "Promised call date has passed", path: `${SA}/calls?figure=Overdue`, hot: true },
+  { key: "notCalled", label: "Leads never called", note: "With a salesperson over a day, no call yet", path: leadsPath({ figure: "NotCalled" }), hot: true },
+  { key: "goingCold", label: "Interested, going cold", note: "Hot or warm, not spoken to for 7 days", path: leadsPath({ figure: "GoingCold" }), hot: true },
+  { key: "visitsToday", label: "Site visits today", note: "Scheduled for today, not yet completed", path: `${SA}/site-visits`, hot: false },
+  { key: "toDistribute", label: "Waiting to be distributed", note: "No team lead or no salesperson yet", path: `${SA}/distribution`, hot: false },
+  { key: "tasksOverdue", label: "Tasks overdue", note: "Past their due date, not done", path: `${SA}/lead-tasks`, hot: false },
+  { key: "transfersPending", label: "Transfer requests", note: "Awaiting approval", path: `${SA}/lead-transfers`, hot: false },
 ];
+const OPEN_STAGES = LEAD_STAGES.filter((s) => !LEAD_CLOSED_STATUSES.includes(s.key));
+const RESULTS = ["Leads", "Reached", "Visited", "Booked"] as const;
+const lastDay = (ym: string) => { const [y, m] = ym.split("-").map(Number); return `${ym}-${new Date(y, m, 0).getDate()}`; };
+const monthName = (ym: string) => { const [y, m] = ym.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "short" }); };
 
-const FLOW = LEAD_STAGES.filter((s) => s.key !== "Lost");
+// The sheet's parts this page adds: figures that open their records, and bars.
+const CSS = `
+.crm-sheet a.open { color: inherit; text-decoration: none; }
+.crm-sheet a.open:hover, .crm-sheet a.open:hover .figure { color: var(--blue); text-decoration: underline; text-underline-offset: 3px; }
+.crm-sheet a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.crm-sheet .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px 24px; }
+.crm-sheet .note { font-size: 12px; color: var(--graphite); }
+.crm-sheet .bar { display: grid; align-items: center; gap: 12px; padding: 6px 0; font-size: 13px; }
+.crm-sheet .track { height: 10px; background: var(--rule-soft); display: block; }
+.crm-sheet .track > span { display: block; height: 10px; background: var(--blue); }
+.crm-sheet .months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
+@media (min-width: 1024px) { .crm-sheet .even { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1023px) { .crm-sheet .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .crm-sheet .months { gap: 3px; } }
+`;
 
-const shortMonth = (ym: string) => {
-  const [y, m] = String(ym).split("-");
-  return new Date(Number(y), Number(m) - 1, 1).toLocaleString("en-IN", { month: "short" });
+const Kpi: React.FC<{ label: string; value: string; note: string; to: string }> = ({ label, value, note, to }) => (
+  <Link to={to} className="open" style={{ display: "block", minWidth: 0 }}>
+    <span className="label" style={{ display: "block", marginBottom: 8 }}>{label}</span>
+    <span className="figure" style={{ display: "block", fontSize: "clamp(24px, 2.8vw, 38px)", whiteSpace: "nowrap" }}>{value}</span>
+    <span className="note" style={{ display: "block", marginTop: 7 }}>{note}</span>
+  </Link>
+);
+
+const Bar: React.FC<{ width: number; color?: string }> = ({ width, color }) => (
+  <span className="track"><span className="grow" style={{ width: `${width}%`, background: color }} /></span>
+);
+
+/** A figure that opens its records; a zero opens nothing. */
+const Fig: React.FC<{ n: number; to?: string; tone?: string; text?: string }> = ({ n, to, tone, text }) => {
+  const shown = text ?? fmtInt(n);
+  return n && to ? <Link to={to} className="open" style={{ color: tone }}>{shown}</Link> : <span style={{ color: n ? tone : "var(--graphite)" }}>{shown}</span>;
 };
 
-const Figure: React.FC<{ label: string; value: React.ReactNode; tone?: string; small?: boolean }> = ({ label, value, tone, small }) => (
-  <div>
-    <span className="label" style={{ display: "block", marginBottom: 8 }}>{label}</span>
-    <span className="figure" style={{ display: "block", fontSize: small ? "clamp(22px, 2.4vw, 30px)" : "clamp(32px, 4vw, 52px)", color: tone }}>{value}</span>
-  </div>
+const Failed: React.FC<{ onRetry: () => void }> = ({ onRetry }) => (
+  <p style={{ fontSize: 13, color: "var(--graphite)" }}>Couldn't load this part. <button type="button" className="link" onClick={onRetry}>Try again</button></p>
 );
-
-const LineItem: React.FC<{ label: string; value: React.ReactNode; onOpen?: () => void }> = ({ label, value, onOpen }) => (
-  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "9px 0", borderBottom: "1px solid var(--rule-soft)", fontSize: 13 }}>
-    {onOpen ? <button type="button" className="link" onClick={onOpen} style={{ color: "var(--ink-2)" }}>{label}</button> : <span style={{ color: "var(--ink-2)" }}>{label}</span>}
-    <span className="mono" style={{ fontWeight: 600 }}>{value}</span>
-  </div>
-);
-
-const NoAccess = () => <p style={{ fontSize: 13, color: "var(--graphite)" }}>You don't have access to this section.</p>;
 
 const SaDashboard: React.FC = () => {
   usePageRights("sa-leads");
-  const navigate = useNavigate();
   const qc = useQueryClient();
-  const [readAt, setReadAt] = useState(new Date());
-
-  const sales = useQuery(saDashboardPart("sales"));
-  const mkt = useQuery(saDashboardPart("marketing"));
-  const team = useQuery(saDashboardPart("team-lead"));
-  const trend = useQuery(saDashboardPart("trends"));
+  const overview = useQuery(saDashboardPart("overview"));
+  const campaigns = useQuery(saDashboardPart("campaigns"));
   const waiting = useQuery({ ...saDashboardPart("attention"), staleTime: 0 });
+  const fetching = overview.isFetching || campaigns.isFetching || waiting.isFetching;
+  const readAt = new Date(overview.dataUpdatedAt || Date.now());
 
-  useEffect(() => { setReadAt(new Date()); }, [sales.data, mkt.data, team.data]);
-  const fetching = sales.isFetching || mkt.isFetching || team.isFetching || waiting.isFetching;
-
-  const s = sales.data ?? {};
-  const m = mkt.data ?? {};
-  const t = team.data ?? {};
-  const months: { month: string; count: number }[] = Array.isArray(trend.data) ? trend.data : [];
-  const counts: Record<string, number> = s.statusCounts ?? {};
-  // totalLeads includes Lost; "Active" is everything still in the flow.
-  const total = n0(s.totalLeads) - n0(counts.Lost);
-  const stageMax = Math.max(1, ...FLOW.map((st) => n0(counts[st.key])));
-  const monthMax = Math.max(1, ...months.map((x) => n0(x.count)));
-  const hot = n0(s.hotLeads), warm = n0(s.warmLeads), cold = n0(s.coldLeads);
-  const classified = hot + warm + cold;
-  const people: any[] = t.salespersonPerformance ?? [];
+  const o = overview.data as Overview | null | undefined;
+  const c = campaigns.data as CampaignPart | null | undefined;
 
   const attention = useMemo(() => {
     const a = waiting.data ?? {};
@@ -89,9 +104,166 @@ const SaDashboard: React.FC = () => {
     return { open, clear: items.filter((i) => i.count === 0), max: Math.max(1, ...open.map((i) => i.count)) };
   }, [waiting.data]);
 
+  /** One part of the overview: its drawing, a wait, or what to do when it didn't load. */
+  const part = (draw: (d: Overview) => React.ReactNode, h = 120) =>
+    o ? draw(o) : overview.isLoading ? <><Skel h={30} w="55%" /><Skel h={h} /></> : <Failed onRetry={() => overview.refetch()} />;
+
+  const month = (d: Overview) => {
+    const { month: m, target: t, dates } = d;
+    const booked = share(m.Booked, t.Bookings);
+    const gone = share(dates.day, dates.monthDays);
+    const left = n0(t.Bookings) - m.Booked;
+    const bookedLeads = leadsPath({ result: "Booked", bookedFrom: dates.monthStart });
+    return (
+      <>
+        <div className="kpis">
+          <Kpi label="Booked" value={fmtInt(m.Booked)} note={t.Bookings ? `of ${fmtInt(t.Bookings)} target` : `${fmtInt(m.LastBooked)} last month`} to={bookedLeads} />
+          <Kpi label="Booking value" value={money(m.BookingValue)} note={t.Value ? `of ${money(t.Value)} target` : `${money(m.LastValue)} last month`} to={bookedLeads} />
+          <Kpi label="New leads" value={fmtInt(m.NewLeads)} note={`${fmtInt(m.LastLeads)} last month`} to={leadsPath({ from: dates.monthStart })} />
+          <Kpi label="Visits done" value={fmtInt(m.Visits)} note={`${fmtInt(m.LastVisits)} last month`} to={`${SA}/site-visits?view=all&status=Completed&from=${dates.monthStart}&to=${dates.today}`} />
+          <Kpi label="Received" value={money(m.Received)} note="on these bookings" to={bookedLeads} />
+        </div>
+        {t.Bookings ? (
+          <>
+            <div style={{ position: "relative", marginTop: 20 }}>
+              <Bar width={booked} />
+              <span title={`${Math.round(gone)}% of the month gone`} style={{ position: "absolute", top: -4, left: `min(${gone}%, calc(100% - 2px))`, width: 2, height: 18, background: "var(--ink)" }} />
+            </div>
+            <p className="note" style={{ margin: "10px 0 0" }}>
+              {Math.round((m.Booked / t.Bookings) * 100)}% of the booking target, {Math.round(gone)}% of the month gone. {left > 0 ? `${plural(left, "more booking")} needed.` : "Target reached."}
+            </p>
+          </>
+        ) : <p className="note" style={{ margin: "16px 0 0" }}>No booking target is set for this month.</p>}
+      </>
+    );
+  };
+
+  const funnel = (d: Overview) => {
+    const drops = RESULTS.slice(1).map((k, i) => ({ from: RESULTS[i], to: k, of: d.results[RESULTS[i]], lost: d.results[RESULTS[i]] - d.results[k] }));
+    const worst = drops.reduce((a, b) => (b.lost > a.lost ? b : a));
+    if (!d.results.Leads) return <p className="note" style={{ fontSize: 13 }}>No leads came in the last {d.backDays} days.</p>;
+    return (
+      <>
+        {RESULTS.map((k) => (
+          <div key={k} className="bar" style={{ gridTemplateColumns: "64px minmax(0, 1fr) 48px 40px" }}>
+            <span>{k}</span>
+            <Bar width={share(d.results[k], d.results.Leads)} />
+            <span className="num" style={{ fontWeight: 600 }}><Fig n={d.results[k]} to={leadsPath({ ...(k === "Leads" ? {} : { result: k }), from: d.dates.backStart })} /></span>
+            <span className="num note">{k === "Leads" ? "" : `${Math.round(share(d.results[k], d.results.Leads))}%`}</span>
+          </div>
+        ))}
+        {worst.lost > 0 && <p style={{ margin: "14px 0 0", fontSize: 13, color: "var(--ink-2)" }}>Most leads stop between <b style={{ fontWeight: 600, color: "var(--ink)" }}>{worst.from} and {worst.to}</b>: {fmtInt(worst.lost)} of {fmtInt(worst.of)}.</p>}
+      </>
+    );
+  };
+
+  const stages = (d: Overview) => {
+    const max = Math.max(1, ...OPEN_STAGES.map((s) => n0(d.stages[s.key]?.Leads)));
+    const mostStuck = Math.max(1, ...OPEN_STAGES.map((s) => n0(d.stages[s.key]?.Stuck)));
+    const rated = [...LEAD_CLASSIFICATIONS.map((k) => [k, getStatusLabel(k)] as const), ["none", "Not rated"] as const].filter(([k]) => ["Hot", "Warm", "Cold", "none"].includes(k) || d.interest[k]);
+    return (
+      <>
+        {OPEN_STAGES.map((s) => {
+          const { Leads, Stuck } = d.stages[s.key] ?? { Leads: 0, Stuck: 0 };
+          return (
+            <div key={s.key} className="bar" style={{ gridTemplateColumns: "104px minmax(0, 1fr) 44px 64px" }}>
+              <span>{s.label}</span>
+              <Bar width={share(Leads, max)} />
+              <span className="num" style={{ fontWeight: 600 }}><Fig n={Leads} to={leadsPath({ stage: s.key })} /></span>
+              <span className="num" style={{ fontSize: 12, fontWeight: Stuck === mostStuck ? 600 : 400 }}>
+                <Fig n={Stuck} text={`${fmtInt(Stuck)} stuck`} to={`${SA}/pipeline?figure=Stuck&stage=${s.key}`} tone={Stuck === mostStuck ? "var(--red)" : "var(--graphite)"} />
+              </span>
+            </div>
+          );
+        })}
+        <p className="note" style={{ margin: "12px 0 0", lineHeight: 1.8 }}>
+          Stuck: {d.stuckDays} days or more in the same stage
+          {rated.map(([k, label]) => <React.Fragment key={k}> · <Fig n={n0(d.interest[k])} text={`${label} ${fmtInt(d.interest[k])}`} to={leadsPath({ figure: "OpenLeads", interest: k })} /></React.Fragment>)}
+        </p>
+      </>
+    );
+  };
+
+  const teamRow = (p: TeamRow, d: Overview, team?: number) => {
+    const whose: Record<string, string | number> = team ? { team } : { salesperson: p.Id };
+    const strong = team ? 600 : 400;
+    return (
+      <tr key={`${team ? "t" : "p"}${p.Id}`} style={{ fontWeight: strong }}>
+        <td style={{ paddingLeft: team ? 0 : 16, whiteSpace: "nowrap" }}><Link to={`${SA}/my-day?who=${team ?? p.Id}`} className="open" title="Open their day">{p.Name}</Link></td>
+        <td className="num">{p.Target ?? "—"}</td>
+        <td className="num"><Fig n={p.Booked} to={leadsPath({ ...whose, result: "Booked", bookedFrom: d.dates.monthStart })} /></td>
+        <td className="num">{p.Value ? money(p.Value) : "—"}</td>
+        <td className="num"><Fig n={p.NewLeads} to={leadsPath({ ...whose, from: d.dates.monthStart })} /></td>
+        <td className="num"><Fig n={p.Calls} /></td>
+        <td className="num"><Fig n={p.Visits} to={team ? undefined : `${SA}/site-visits?view=all&status=Completed&whose=${p.Id}&from=${d.dates.monthStart}&to=${d.dates.today}`} /></td>
+        <td className="num"><Fig n={p.Overdue} to={leadsPath({ ...whose, figure: "Overdue" })} tone="var(--red)" /></td>
+      </tr>
+    );
+  };
+  const team = (d: Overview) => {
+    const { teams, noTeam } = d.team!;
+    if (!teams.length && !noTeam.length) return <p style={{ fontSize: 13, color: "var(--graphite)" }}>No teams yet.</p>;
+    return (
+      <div style={{ overflowX: "auto" }}>
+        <table style={{ minWidth: 640 }}>
+          <thead><tr>{["Name", "Target", "Booked", "Value", "New leads", "Calls", "Visits", "Overdue"].map((h, i) => <th key={h} className={i ? "num" : ""} style={i ? { textAlign: "right" } : undefined}>{h}</th>)}</tr></thead>
+          <tbody>
+            {teams.map((t) => <React.Fragment key={t.Id}>{teamRow(t, d, t.LeadId)}{t.people.map((p) => teamRow(p, d))}</React.Fragment>)}
+            {noTeam.length > 0 && <tr><td colSpan={8} style={{ fontWeight: 600 }}>No team</td></tr>}
+            {noTeam.map((p) => teamRow(p, d))}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
+  const trend = (d: Overview) => {
+    const max = Math.max(1, ...d.trend.map((x) => x.Leads));
+    return (
+      <>
+        <div className="months">
+          {d.trend.map((x) => {
+            const from = `${x.Month}-01`, to = lastDay(x.Month);
+            return (
+              <div key={x.Month} style={{ textAlign: "center", minWidth: 0 }}>
+                <Link to={leadsPath({ from, to })} className="open" aria-label={`${monthName(x.Month)}: ${plural(x.Leads, "lead")}`} style={{ height: 140, display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: 5 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600 }}>{fmtInt(x.Leads)}</span>
+                  <span style={{ height: Math.max(2, (x.Leads / max) * 115), background: "var(--blue)" }} />
+                </Link>
+                <span className="note" style={{ display: "block", marginTop: 6, fontSize: 11 }}>{monthName(x.Month)}</span>
+                <span style={{ fontSize: 12, fontWeight: 600 }}><Fig n={x.Booked} to={leadsPath({ result: "Booked", bookedFrom: from, bookedTo: to })} /></span>
+              </div>
+            );
+          })}
+        </div>
+        <p className="note" style={{ margin: "10px 0 0" }}>Bars are leads. The number under each month is bookings.</p>
+      </>
+    );
+  };
+
+  const lost = (d: Overview) => (d.lost.length === 0 ? <p style={{ fontSize: 13, color: "var(--graphite)" }}>No leads were lost in the last {d.backDays} days.</p> : (
+    <>
+      {d.lost.map((l) => (
+        <div key={l.Reason ?? "none"} className="bar" style={{ gridTemplateColumns: "minmax(0, 118px) minmax(0, 1fr) 40px" }}>
+          <span>{l.Reason ?? "No reason given"}</span>
+          <Bar width={share(l.Leads, d.lost[0].Leads)} />
+          <span className="num" style={{ fontWeight: 600 }}><Fig n={l.Leads} to={leadsPath({ lostFrom: d.dates.backStart, reason: l.Reason ?? "none" })} /></span>
+        </div>
+      ))}
+    </>
+  ));
+
+  // The Campaigns part is left out for anyone who may not see campaign money; the letters follow what is shown.
+  const showCampaigns = campaigns.isLoading || !!c;
+  const shown = ["month", "waiting", "funnel", "stages", ...(showCampaigns ? ["campaigns"] : []), ...(!o || o.team ? ["team"] : []), "trend", "lost"];
+  const tag = (k: string) => String.fromCharCode(65 + shown.indexOf(k));
+  const people = o?.team ? o.team.teams.reduce((n, t) => n + t.people.length, o.team.noTeam.length) : 0;
+
+  const stagesPart = <Detail tag={tag("stages")} title="Open leads by stage" note={o ? `${fmtInt(OPEN_STAGES.reduce((n, s) => n + n0(o.stages[s.key]?.Leads), 0))} open` : undefined}>{part(stages, 180)}</Detail>;
+
   return (
     <div>
-      <style>{SHEET_CSS}</style>
+      <style>{SHEET_CSS + CSS}</style>
       <Breadcrumbs items={["Dashboard", "Sales Automation"]} />
 
       <div className="crm-sheet sheet-in">
@@ -99,10 +271,8 @@ const SaDashboard: React.FC = () => {
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "stretch" }}>
           <div style={{ flex: "1 1 320px", padding: "22px 22px 20px", minWidth: 0 }}>
             <p className="label">CivilierERP · Sales automation</p>
-            <h1 className="title" style={{ fontSize: "clamp(28px, 3.4vw, 44px)", margin: "8px 0 0", lineHeight: 1.05 }}>Lead &amp; campaign register</h1>
-            <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--ink-2)", maxWidth: "60ch" }}>
-              Every lead from the ad that brought it in to the booking it became, what the marketing cost, and how the team is doing.
-            </p>
+            <h1 className="title" style={{ fontSize: "clamp(28px, 3.4vw, 44px)", margin: "8px 0 0", lineHeight: 1.05 }}>Sales dashboard</h1>
+            <p style={{ margin: "8px 0 0", fontSize: 13, color: "var(--ink-2)", maxWidth: "60ch" }}>How the month is going, what is stuck, and where bookings come from.</p>
           </div>
           <div className="mono titleblock" style={{ flex: "1 1 280px", maxWidth: 380, minWidth: 240, display: "grid", gridTemplateColumns: "1fr 1fr", borderLeft: "1px solid var(--ink)", fontSize: 13 }}>
             <div style={{ gridColumn: "1 / -1", padding: "10px 14px", borderBottom: "1px solid var(--ink)" }}>
@@ -115,206 +285,73 @@ const SaDashboard: React.FC = () => {
             </div>
             <div style={{ padding: "10px 14px", display: "flex", alignItems: "flex-end" }}>
               <button onClick={() => qc.invalidateQueries({ queryKey: ["sa-dashboard"] })} disabled={fetching} className="label link" style={{ color: "var(--blue)" }}>
-                {fetching ? "Reading…" : "Re-read"}
+                {fetching ? "Refreshing…" : "Refresh"}
               </button>
             </div>
           </div>
         </div>
 
-        {/* A + B */}
-        <div className="grid2">
-          <Detail tag="A" title="Pipeline" note="Leads at each stage now">
-            {sales.isLoading ? (<><Skel h={54} w="55%" /><Skel h={180} /></>) : !sales.data ? <NoAccess /> : (
+        <Detail tag={tag("month")} title="This month" note={o ? `Compared with ${fmtDay(o.dates.lastStart)} – ${fmtDay(o.dates.lastEnd)}` : undefined}>{part(month, 60)}</Detail>
+
+        <div className="grid2 even">
+          <Detail tag={tag("waiting")} title="Waiting on someone" note={waiting.data ? `${attention.open.length} open · ${attention.clear.length} clear` : undefined}>
+            {waiting.isLoading ? (<><Skel h={30} /><Skel h={30} /><Skel h={30} /></>) : !waiting.data ? <Failed onRetry={() => waiting.refetch()} /> : attention.open.length === 0 ? (
+              <p style={{ fontSize: 14, color: "var(--ink-2)", margin: 0 }}>Nothing is waiting. All {attention.clear.length} checks are clear.</p>
+            ) : (
               <>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "14px 36px", alignItems: "flex-end", marginBottom: 20 }}>
-                  <Figure label="Active leads" value={fmtInt(total)} />
-                  <Figure label="Visits done" value={fmtInt(s.siteVisitsCompleted)} tone="var(--ink-2)" />
-                  <Figure label="Booked" value={fmtInt(s.bookingsGenerated)} tone="var(--ink-2)" />
-                  <div style={{ marginLeft: "auto", textAlign: "right" }}>
-                    <Figure small label="Converted" value={<>{n0(s.conversionPercentage)}<span style={{ fontSize: "0.5em", fontWeight: 500, marginLeft: 3 }}>%</span></>} tone="var(--blue)" />
-                  </div>
-                </div>
-                {FLOW.map((st) => {
-                  const n = n0(counts[st.key]);
-                  return (
-                    <button key={st.key} type="button" className="row" onClick={() => navigate(st.path)} style={{ gridTemplateColumns: "120px minmax(0, 1fr) 48px", padding: "5px 0" }}>
-                      <span style={{ fontSize: 13, textAlign: "left", color: n ? "var(--ink)" : "var(--graphite)" }}>{st.label}</span>
-                      <span style={{ height: 10, background: "var(--rule-soft)" }}>
-                        <span className="grow" style={{ display: "block", height: 10, width: `${(n / stageMax) * 100}%`, background: "var(--blue)" }} />
+                {attention.open.map((a, i) => (
+                  <Link key={a.key} to={a.path} className={`row${a.hot ? " hot" : ""}`}>
+                    <span className="mono" style={{ fontSize: 10, color: a.hot ? "var(--red)" : "var(--graphite)" }}>{String(i + 1).padStart(2, "0")}</span>
+                    <span style={{ minWidth: 0 }}>
+                      <span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: a.hot ? "var(--red)" : "var(--ink)" }}>{a.label}</span>
+                      <span style={{ display: "block", height: 3, marginTop: 6, background: "var(--rule-soft)" }}>
+                        <span className="grow" style={{ display: "block", height: 3, width: `${(a.count / attention.max) * 100}%`, background: a.hot ? "var(--red)" : "var(--blue)" }} />
                       </span>
-                      <span className="mono num" style={{ fontSize: 13, fontWeight: 600, color: n ? "var(--ink)" : "var(--graphite)" }}>{fmtInt(n)}</span>
-                    </button>
-                  );
-                })}
-                <p style={{ marginTop: 12, fontSize: 12, color: "var(--graphite)" }}>
-                  <button type="button" className="link" onClick={() => navigate("/sales-automation/leads")}>{fmtInt(counts.Lost)} lost</button>
-                  {" "}· not counted in the stages above
-                </p>
+                      <span style={{ display: "block", fontSize: 11.5, color: "var(--graphite)", marginTop: 5 }}>{a.note}</span>
+                    </span>
+                    <span className="figure" style={{ fontSize: 22, textAlign: "right", color: a.hot ? "var(--red)" : "var(--ink)" }}>{fmtInt(a.count)}</span>
+                  </Link>
+                ))}
+                {attention.clear.length > 0 && <p className="note" style={{ margin: "12px 0 0", lineHeight: 1.7 }}>Clear: {attention.clear.map((x) => x.label).join(" · ")}</p>}
               </>
             )}
           </Detail>
+          <Detail tag={tag("funnel")} title="From lead to booking" note={o ? `Leads of the last ${o.backDays} days` : undefined}>{part(funnel)}</Detail>
+        </div>
 
-          <div className="stack">
-            <Detail tag="B" title="Waiting on someone" note={`${attention.open.length} open · ${attention.clear.length} clear`}>
-              {waiting.isLoading ? (<><Skel h={30} /><Skel h={30} /><Skel h={30} /></>) : !waiting.data ? <NoAccess /> : attention.open.length === 0 ? (
-                <p style={{ fontSize: 14, color: "var(--ink-2)", margin: 0 }}>Nothing is waiting. All {attention.clear.length} checks are clear.</p>
-              ) : (
+        {!showCampaigns ? stagesPart : (
+          <div className="grid2 even">
+            {stagesPart}
+            <Detail tag={tag("campaigns")} title="Campaigns" note={c ? `${fmtInt(c.Running)} running` : undefined}>
+              {!c ? <><Skel h={30} w="60%" /><Skel h={120} /></> : (
                 <>
-                  {attention.open.map((a, i) => (
-                    <button key={a.key} onClick={() => navigate(a.path)} className={`row${a.hot ? " hot" : ""}`}>
-                      <span className="mono" style={{ fontSize: 10, color: a.hot ? "var(--red)" : "var(--graphite)" }}>{String(i + 1).padStart(2, "0")}</span>
+                  <Link to={`${SA}/campaigns?period=month`} className="open" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12, marginBottom: 14, alignItems: "end" }}>
+                    {[["Spent this month", money(c.Spent)], ["Per lead", cost(each(c.Spent, c.Leads))], ["Per booking", cost(each(c.Spent, c.Booked))]].map(([label, value]) => (
+                      <span key={label}><span className="label" style={{ display: "block", marginBottom: 6 }}>{label}</span><span className="figure" style={{ fontSize: 22 }}>{value}</span></span>
+                    ))}
+                  </Link>
+                  {c.Undated > 0 && <p className="note" style={{ margin: "0 0 10px" }}>Leaves out {plural(c.Undated, "campaign")} whose spend was typed on its ads, without a date.</p>}
+                  {c.advice.length === 0 ? <p style={{ fontSize: 13, color: "var(--graphite)" }}>No running campaign needs a change.</p> : c.advice.map((a) => (
+                    <Link key={a.Id} to={`${SA}/campaigns?open=${a.Id}`} className="row" style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
                       <span style={{ minWidth: 0 }}>
-                        <span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: a.hot ? "var(--red)" : "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.label}</span>
-                        <span style={{ display: "block", height: 3, marginTop: 6, background: "var(--rule-soft)" }}>
-                          <span className="grow" style={{ display: "block", height: 3, width: `${(a.count / attention.max) * 100}%`, background: a.hot ? "var(--red)" : "var(--blue)" }} />
-                        </span>
-                        <span style={{ display: "block", fontSize: 11.5, color: "var(--graphite)", marginTop: 5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.note}</span>
+                        <span style={{ display: "block", fontSize: 13.5, fontWeight: 600 }}>{a.Name}</span>
+                        <span className="note">{a.AdviceWhy}</span>
                       </span>
-                      <span className="figure" style={{ fontSize: 22, textAlign: "right", color: a.hot ? "var(--red)" : "var(--ink)" }}>{fmtInt(a.count)}</span>
-                    </button>
+                      <span className={`rounded border px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${ADVICE[a.Advice].cls}`}>{ADVICE[a.Advice].label}</span>
+                    </Link>
                   ))}
-                  {attention.clear.length > 0 && (
-                    <p className="mono" style={{ fontSize: 10.5, color: "var(--graphite)", margin: "12px 0 0", lineHeight: 1.7 }}>
-                      Clear: {attention.clear.map((c) => c.label).join(" · ")}
-                    </p>
-                  )}
-                </>
-              )}
-            </Detail>
-            <Detail tag="C" title="Lead temperature" note={`${fmtInt(classified)} classified`}>
-              {sales.isLoading ? <Skel h={60} /> : !sales.data ? <NoAccess /> : (
-                <>
-                  {/* Plain empty bar when nothing is classified — hatching on a sheet means "in progress". */}
-                  <div style={{ display: "flex", height: 26, border: "1.5px solid var(--ink)", backgroundColor: "var(--sheet)" }} role="img" aria-label={`${hot} hot, ${warm} warm, ${cold} cold`}>
-                    {classified > 0 && <>
-                      <div className="grow" style={{ width: `${share(hot, classified)}%`, background: "var(--red)" }} />
-                      <div className="grow" style={{ width: `${share(warm, classified)}%`, background: "var(--blue)" }} />
-                      <div className="grow" style={{ width: `${share(cold, classified)}%`, background: "var(--blue-tint)" }} />
-                    </>}
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12, marginTop: 14 }}>
-                    <Figure small label="Hot" value={fmtInt(hot)} tone={hot ? "var(--red)" : "var(--graphite)"} />
-                    <Figure small label="Warm" value={fmtInt(warm)} tone={warm ? "var(--ink)" : "var(--graphite)"} />
-                    <Figure small label="Cold" value={fmtInt(cold)} tone={cold ? "var(--ink)" : "var(--graphite)"} />
-                  </div>
-                  {(() => {
-                    const others = LEAD_CLASSIFICATIONS.filter((c) => !["Hot", "Warm", "Cold"].includes(c));
-                    const cc: Record<string, number> = s.classCounts ?? {};
-                    const unset = Math.max(0, n0(s.totalLeads) - Object.values(cc).reduce((a, b) => a + n0(b), 0));
-                    return (
-                      <p style={{ marginTop: 12, fontSize: 12, color: "var(--graphite)" }}>
-                        {others.map((c) => `${fmtInt(cc[c])} ${getStatusLabel(c).toLowerCase()}`).join(" · ")} · {fmtInt(unset)} not yet rated
-                      </p>
-                    );
-                  })()}
+                  {c.more > 0 && <p className="note" style={{ margin: "10px 0 0" }}><Link to={`${SA}/campaigns`} className="link">{fmtInt(c.more)} more to look at</Link></p>}
                 </>
               )}
             </Detail>
           </div>
-        </div>
+        )}
 
-        {/* D + E */}
+        {shown.includes("team") && <Detail tag={tag("team")} title="Team this month" note={o?.team ? `${plural(o.team.teams.length, "team")} · ${plural(people, "salesperson", "salespeople")}` : undefined}>{part(team)}</Detail>}
+
         <div className="grid2">
-          <Detail tag="D" title="Marketing" note="All time">
-            {mkt.isLoading ? (<><Skel h={54} w="60%" /><Skel h={120} /></>) : !mkt.data ? <NoAccess /> : (
-              <>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "14px 36px", alignItems: "flex-end", marginBottom: 16 }}>
-                  <Figure label="Spent" value={money(m.marketingSpend)} />
-                  <Figure small label="Per lead" value={money(m.costPerLead)} tone="var(--ink-2)" />
-                  <div style={{ marginLeft: "auto", textAlign: "right" }}>
-                    <Figure small label="Return" value={<>{n0(m.roi)}<span style={{ fontSize: "0.5em", fontWeight: 500, marginLeft: 3 }}>%</span></>} tone={n0(m.roi) < 0 ? "var(--red)" : "var(--blue)"} />
-                  </div>
-                </div>
-                {n0(m.revenueGenerated) + n0(m.marketingSpend) > 0 && (
-                  <div style={{ marginBottom: 14 }}>
-                    <Dimension from={0} to={share(m.marketingSpend, Math.max(n0(m.marketingSpend), n0(m.revenueGenerated)))} text={`${money(m.marketingSpend)} spent`} />
-                    <Dimension from={0} to={share(m.revenueGenerated, Math.max(n0(m.marketingSpend), n0(m.revenueGenerated)))} text={`${money(m.revenueGenerated)} booked`} color="var(--blue)" />
-                  </div>
-                )}
-                <LineItem label="Campaigns" value={fmtInt(m.totalCampaigns)} onOpen={() => navigate("/sales-automation/campaigns")} />
-                <LineItem label="Ads running" value={fmtInt(m.activeAds)} onOpen={() => navigate("/sales-automation/campaigns?tab=ads")} />
-              </>
-            )}
-          </Detail>
-
-          <Detail tag="E" title="Best performers" note="By leads brought in">
-            {mkt.isLoading ? (<><Skel h={40} /><Skel h={40} /></>) : !mkt.data ? <NoAccess /> : (
-              <>
-                {[
-                  { kind: "Campaign", row: m.bestCampaign, extra: m.bestCampaign?.CampaignCode, path: "/sales-automation/campaigns" },
-                  { kind: "Ad", row: m.bestAd, extra: null, path: "/sales-automation/campaigns?tab=ads" },
-                ].map((b) => (
-                  <div key={b.kind} style={{ padding: "10px 0", borderBottom: "1px solid var(--rule-soft)" }}>
-                    <span className="label">{b.kind}</span>
-                    {n0(b.row?.LeadCount) > 0 ? (
-                      <button type="button" onClick={() => navigate(b.path)} style={{ display: "flex", justifyContent: "space-between", width: "100%", marginTop: 4, textAlign: "left" }}>
-                        <span style={{ fontSize: 15, fontWeight: 600 }}>{b.row.Name}{b.extra && <span className="mono" style={{ fontSize: 11, color: "var(--graphite)", marginLeft: 8 }}>{b.extra}</span>}</span>
-                        <span className="mono" style={{ fontSize: 13 }}>{fmtInt(b.row.LeadCount)} leads</span>
-                      </button>
-                    ) : <p style={{ fontSize: 13, color: "var(--graphite)", marginTop: 4 }}>None has brought in a lead yet.</p>}
-                  </div>
-                ))}
-              </>
-            )}
-          </Detail>
-        </div>
-
-        {/* F + G */}
-        <div className="grid2">
-          <Detail tag="F" title="Team" note={`${fmtInt(people.length)} salespeople`}>
-            {team.isLoading ? (<><Skel h={40} /><Skel h={120} /></>) : !team.data ? <NoAccess /> : (
-              <>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "14px 36px", marginBottom: 16 }}>
-                  <Figure small label="With team leads" value={fmtInt(t.leadsReceived)} />
-                  <Figure small label="With salespeople" value={fmtInt(t.leadsAssigned)} tone="var(--ink-2)" />
-                  <Figure small label="Waiting" value={fmtInt(t.pendingDistribution)} tone={n0(t.pendingDistribution) ? "var(--red)" : "var(--graphite)"} />
-                </div>
-                {people.length === 0 ? (
-                  <p style={{ fontSize: 13, color: "var(--graphite)" }}>No salesperson has leads yet.</p>
-                ) : (
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="mono" style={{ width: "100%", fontSize: 12.5, borderCollapse: "collapse" }}>
-                      <thead>
-                        <tr className="label" style={{ textAlign: "right" }}>
-                          {["Salesperson", "Leads", "Calls", "Visits", "Booked", "Conv."].map((h, i) => (
-                            <th key={h} style={{ padding: "6px 0", textAlign: i === 0 ? "left" : "right", fontWeight: 600, borderBottom: "1px solid var(--ink)" }}>{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {people.map((p) => (
-                          <tr key={p.userId} style={{ borderBottom: "1px solid var(--rule-soft)" }}>
-                            <td style={{ padding: "7px 0", fontFamily: "Sora, sans-serif", fontWeight: 600 }}>{p.userName}</td>
-                            <td className="num">{fmtInt(p.leadsAssigned)}</td>
-                            <td className="num">{fmtInt(p.callsMade)}</td>
-                            <td className="num">{fmtInt(p.siteVisits)}</td>
-                            <td className="num">{fmtInt(p.bookings)}</td>
-                            <td className="num">{n0(p.conversionRate)}%</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )}
-          </Detail>
-
-          <Detail tag="G" title="Leads per month" note="Last six months">
-            {trend.isLoading ? <Skel h={150} /> : !trend.data ? <NoAccess /> : months.length === 0 ? (
-              <p style={{ fontSize: 13, color: "var(--graphite)" }}>No leads in the last six months.</p>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: `repeat(${months.length}, minmax(0, 1fr))`, gap: 10, alignItems: "end", height: 160 }}>
-                {months.map((x) => (
-                  <div key={x.month} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, height: "100%", justifyContent: "flex-end" }}>
-                    <span className="mono" style={{ fontSize: 11, fontWeight: 600 }}>{fmtInt(x.count)}</span>
-                    <div style={{ width: "100%", height: `${Math.max(2, (n0(x.count) / monthMax) * 110)}px`, background: "var(--blue)", border: "1px solid var(--ink)" }} />
-                    <span className="label">{shortMonth(x.month)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Detail>
+          <Detail tag={tag("trend")} title="Leads and bookings" note="Last 12 months">{part(trend, 160)}</Detail>
+          <Detail tag={tag("lost")} title="Why leads were lost" note={o ? `Last ${o.backDays} days · ${fmtInt(o.lost.reduce((n, l) => n + l.Leads, 0))} lost` : undefined}>{part(lost)}</Detail>
         </div>
       </div>
     </div>

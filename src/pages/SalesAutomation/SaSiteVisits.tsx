@@ -131,7 +131,8 @@ const SaSiteVisits: React.FC = () => {
   const toQuery = (o: Record<string, string>) => new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString();
   const query = toQuery({
     ...only, q: get("q"), figure: figure?.key ?? "", status: view === "all" && !figure ? get("status") : "",
-    ...(everywhere ? { sort: figure ? "" : "newest" } : view === "week" ? { from: week[0], to: week[6] } : { from: day, to: day }),
+    // The Dashboard opens All visits with the dates it counted.
+    ...(everywhere ? { sort: figure ? "" : "newest", ...(view === "all" && !figure ? { from: get("from"), to: get("to") } : {}) } : view === "week" ? { from: week[0], to: week[6] } : { from: day, to: day }),
   });
   const { data, error, isLoading, isFetching, isPlaceholderData, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["sa-site-visits", query, monday, page],
@@ -178,8 +179,8 @@ const SaSiteVisits: React.FC = () => {
   useEffect(() => { if (visitId && (panel.current?.getBoundingClientRect().top ?? 0) < 0) panel.current?.scrollIntoView(); }, [visitId]);
 
   const show = (patch: Record<string, string>) => change({ visit: "", came: "", ...patch });
-  const clear = () => { setTyped(""); show({ q: "", figure: "", status: "", project: "", whose: "" }); };
-  const filtered = !!(get("q") || figure || get("status") || only.project || only.whose);
+  const clear = () => { setTyped(""); show({ q: "", figure: "", status: "", project: "", whose: "", from: "", to: "" }); };
+  const filtered = !!(get("q") || get("from") || get("to") || figure || get("status") || only.project || only.whose);
   const current = [...rows, ...lateRows].find((v) => v.Id === visitId);
 
   const groups: { day: string; rows: SiteVisit[] }[] = [];
@@ -228,7 +229,7 @@ const SaSiteVisits: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-border overflow-hidden">
             {VIEWS.map(([k, label]) => (
-              <button key={k} type="button" aria-pressed={!figure && view === k} onClick={() => show({ view: k, figure: "", status: "" })}
+              <button key={k} type="button" aria-pressed={!figure && view === k} onClick={() => show({ view: k, figure: "", status: "", from: "", to: "" })}
                 className={`min-h-9 px-3 text-xs font-medium border-r last:border-r-0 border-border ${!figure && view === k ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted"}`}>{label}</button>
             ))}
           </div>

@@ -9,7 +9,7 @@ import { refreshSa, useAddressFilters } from "@/hooks/useLeadActivities";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { SaTabs } from "@/components/sa/SaTabs";
 import { inputCls, isoDay, leadBtn, send } from "@/components/sa/LeadActions";
-import { ago, cost, DeleteDialog, each, Fig, fmtDay, FormDialog, grouped, GridBar, GridSelect, plural, RecordGrid, RecordName, RowMenu, rupees, Spark, type GridCol, type GridGroup, type RowAction } from "@/components/sa/saCells";
+import { ADVICE, ago, cost, DeleteDialog, each, Fig, fmtDay, FormDialog, grouped, GridBar, GridSelect, plural, RecordGrid, RecordName, RowMenu, rupees, Spark, type GridCol, type GridGroup, type RowAction } from "@/components/sa/saCells";
 import { MasterPage, type DataChangeEvent, type FieldDef, type RecordWithId } from "@/components/MasterPage";
 import { ExportMenu } from "@/components/ExportMenu";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -37,13 +37,6 @@ interface Campaign extends Results {
   Weeks: number[];
   Advice: keyof typeof ADVICE | null; AdviceWhy: string | null;
 }
-const ADVICE = {
-  more: { label: "Do more", tone: "bg-emerald-500", cls: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
-  promising: { label: "Promising", tone: "bg-sky-500", cls: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-400" },
-  audience: { label: "Fix the audience", tone: "bg-amber-500", cls: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400" },
-  review: { label: "Review or stop", tone: "bg-red-500", cls: "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-400" },
-  early: { label: "Too early to judge", tone: "bg-slate-400", cls: "border-border bg-muted text-muted-foreground" },
-};
 type AdviceKey = keyof typeof ADVICE;
 
 async function load<T>(url: string, fallback: string): Promise<T> {

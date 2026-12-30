@@ -19,7 +19,7 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
+const { LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
 const { bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate } = require("../services/projectScope");
 const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
@@ -107,6 +107,10 @@ const LEAD_FIGURES = {
   ToCall: `${OPEN} AND (last.NextFollowupDate <= ${DAY_SQL} OR ${undatedLeadSql()})`,
   NewCall: `${OPEN} AND said.CreatedAt IS NULL AND ${undatedLeadSql()}`,
   NoDate: `${OPEN} AND said.CreatedAt IS NOT NULL AND ${undatedLeadSql()}`,
+  // What the Dashboard's figures open.
+  OpenLeads: OPEN,
+  GoingCold: `${OPEN} AND ${GOING_COLD_SQL}`,
+  NotCalled: NOT_CALLED_SQL,
 };
 const LEAD_IN_CRM = { app: "l.CrmApplicationId IS NOT NULL", booked: "l.CrmBookingId IS NOT NULL" };
 // A lead nobody has called yet is due from the day it came, unless it is not interested; a finished one comes last.
@@ -134,8 +138,9 @@ function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
       request.input("q", sql.NVarChar(200), search);
       conds.push("CHARINDEX(@q, CONCAT_WS(' ', l.CustomerName, l.Mobile, l.AltMobile, l.LeadUid)) > 0");
     }
-    if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
-    for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["campaign", "l.CampaignId"], ["adset", "l.AdSetId"], ["ad", "l.AdId"], ["lead", "l.Id"]]) {
+    if (text(q.interest) === "none") conds.push("l.Classification IS NULL");
+    else if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
+    for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["team", "l.AssignedTeamLeadId"], ["campaign", "l.CampaignId"], ["adset", "l.AdSetId"], ["ad", "l.AdId"], ["lead", "l.Id"]]) {
       const id = parseId(q[key]);
       if (id !== null) { request.input(key, sql.Int, id); conds.push(`${column} = @${key}`); }
     }
@@ -143,8 +148,12 @@ function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
     const money = (key, cond) => { const n = Number(text(q[key])); if (text(q[key]) && Number.isFinite(n)) { request.input(key, sql.Decimal(18, 2), n); conds.push(cond); } };
     money("budgetFrom", "ISNULL(l.BudgetMax, l.BudgetMin) > @budgetFrom");
     money("budgetTo", "ISNULL(l.BudgetMin, l.BudgetMax) <= @budgetTo");
-    // The day the lead came, both ends counted.
-    for (const [key, cond] of [["from", "l.CreatedAt >= @from"], ["to", "l.CreatedAt < DATEADD(DAY, 1, @to)"]]) {
+    if (text(q.reason)) { request.input("reason", sql.NVarChar(100), text(q.reason)); conds.push(text(q.reason) === "none" ? "l.LostReason IS NULL" : "l.LostReason = @reason"); }
+    // The day the lead came, was booked (its live booking) or was lost; both ends counted.
+    const booking = (cond) => `EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.Id = l.CrmBookingId AND ${LIVE_BOOKING_SQL} AND bk.BookingDate ${cond})`;
+    for (const [key, cond] of [["from", "l.CreatedAt >= @from"], ["to", "l.CreatedAt < DATEADD(DAY, 1, @to)"],
+      ["bookedFrom", booking(">= @bookedFrom")], ["bookedTo", booking("< DATEADD(DAY, 1, @bookedTo)")],
+      ["lostFrom", `l.Status = 'Lost' AND EXISTS (SELECT 1 FROM (SELECT 1 AS One) z ${STAGE_SINCE_SQL} WHERE stage.Since >= @lostFrom)`]]) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(text(q[key]))) { request.input(key, sql.Date, text(q[key])); conds.push(cond); }
     }
     // `result` is how far the lead got: what the figures on Campaigns, Reports and the Dashboard open.
@@ -186,7 +195,7 @@ router.get("/list", readLeads, async (req, res) => {
     const stageReq = pool.request();
     const stageConds = filtered(stageReq);
     const sumReq = pool.request().input("me", sql.Int, actorId(req));
-    const counted = { AllLeads: "1=1", OpenLeads: OPEN, ...LEAD_FIGURES, InCrm: LEAD_IN_CRM.app, Booked: LEAD_IN_CRM.booked };
+    const counted = { AllLeads: "1=1", ...LEAD_FIGURES, InCrm: LEAD_IN_CRM.app, Booked: LEAD_IN_CRM.booked };
     const sumScope = applyLeadScope(sumReq, req, "l");
     const sumOf = ofWhom(sumReq);
     const [found, stages, sums] = await Promise.all([
