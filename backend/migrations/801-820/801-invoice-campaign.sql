@@ -1,4 +1,4 @@
--- 797: A Finance bill ("Other Expenses" invoice) can name the marketing campaign it is for. Campaign spend is counted
+-- 801: A Finance bill ("Other Expenses" invoice) can name the marketing campaign it is for. Campaign spend is counted
 -- from these bills; the separate Marketing Invoices page is gone. dbo.SaMarketingInvoice stays as it is.
 IF COL_LENGTH('dbo.ExpenseBooking', 'SaCampaignId') IS NULL
   ALTER TABLE dbo.ExpenseBooking ADD SaCampaignId INT NULL CONSTRAINT FK_ExpenseBooking_SaCampaign REFERENCES dbo.SaCampaign(Id);

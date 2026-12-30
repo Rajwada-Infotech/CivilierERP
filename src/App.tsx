@@ -487,8 +487,6 @@ const TagPerformanceReport = lazy(() => import("./pages/followup/TagPerformanceR
 const EntryTypeDocFollowUpReport = lazy(() => import("./pages/followup/EntryTypeDocFollowUpReport"));
 const SaSocialMediaMaster = lazy(() => import("./pages/SalesAutomation/SaSocialMediaMaster"));
 const SaCampaignMaster = lazy(() => import("./pages/SalesAutomation/SaCampaignMaster"));
-const SaAdMaster = lazy(() => import("./pages/SalesAutomation/SaAdMaster"));
-const SaAdSetMaster = lazy(() => import("./pages/SalesAutomation/SaAdSetMaster"));
 const SaLeadManagement = lazy(() => import("./pages/SalesAutomation/SaLeadManagement"));
 const SaLeadPipeline = lazy(() => import("./pages/SalesAutomation/SaLeadPipeline"));
 const SaChannelPartners = lazy(() => import("./pages/SalesAutomation/SaChannelPartners"));
@@ -784,6 +782,15 @@ const InvoiceRedirect = () => {
   const { search } = useLocation();
   return <Navigate to={`/finance/invoice${search}`} replace />;
 };
+
+// Ad Sets and Ads are now inside Campaigns. Old links keep their campaign or platform.
+function CampaignsRedirect({ tab }: { tab: "sets" | "ads" }) {
+  const [sp] = useSearchParams();
+  const next = new URLSearchParams({ tab });
+  if (sp.get("campaignId")) next.set("open", sp.get("campaignId")!);
+  if (sp.get("platformId")) next.set("platformId", sp.get("platformId")!);
+  return <Navigate to={`/sales-automation/campaigns?${next}`} replace />;
+}
 
 // Redirects an old standalone pre-sale/AFS route into the merged Agreement
 // workspace, keeping ?bookingId= and forcing the right ?tab=.
@@ -2997,9 +3004,9 @@ function AppRoutes() {
       {/* MAINTENANCE & 404 - /maintenance itself is the building-maintenance module, so the page that everyone is held on has its own path */}
       <Route path="/system-maintenance" element={<Maintenance />} />
       <Route path="/sales-automation/social-media" element={<ProtectedRoute pageKey="sa-social-media"><SaSocialMediaMaster /></ProtectedRoute>} />
-      <Route path="/sales-automation/campaigns" element={<ProtectedRoute pageKey="sa-campaigns"><SaCampaignMaster /></ProtectedRoute>} />
-      <Route path="/sales-automation/ads" element={<ProtectedRoute pageKey="sa-ads"><SaAdMaster /></ProtectedRoute>} />
-      <Route path="/sales-automation/ad-sets" element={<ProtectedRoute pageKey="sa-ads"><SaAdSetMaster /></ProtectedRoute>} />
+      <Route path="/sales-automation/campaigns" element={<ProtectedRoute pageKeys={["sa-campaigns", "sa-ads"]}><SaCampaignMaster /></ProtectedRoute>} />
+      <Route path="/sales-automation/ads" element={<CampaignsRedirect tab="ads" />} />
+      <Route path="/sales-automation/ad-sets" element={<CampaignsRedirect tab="sets" />} />
       <Route path="/sales-automation/leads" element={<ProtectedRoute pageKey="sa-leads"><SaLeadManagement /></ProtectedRoute>} />
       <Route path="/sales-automation/leads/:id" element={<ProtectedRoute pageKey="sa-leads"><SaLeadPage /></ProtectedRoute>} />
       <Route path="/sales-automation/my-day" element={<ProtectedRoute pageKey="sa-leads"><SaMyDay /></ProtectedRoute>} />

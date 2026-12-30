@@ -9,6 +9,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { newToken } = require("../services/adSetLeadWebhook");
+const { LEAD_RESULT_SQL } = require("../constants/saStatuses");
 
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
@@ -69,13 +70,13 @@ router.get("/report", requirePageRight("sa-ads", "view"), async (req, res) => {
                c.Id AS CampaignId, c.Name AS CampaignName, p.Name AS PlatformName,
                COUNT(l.Id) AS Leads,
                COALESCE(SUM(CASE WHEN l.Status = 'New' THEN 1 ELSE 0 END), 0) AS NewLeads,
-               COALESCE(SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END), 0) AS Booked,
+               COALESCE(SUM(l.Poor), 0) AS Poor, COALESCE(SUM(l.Reached), 0) AS Reached, COALESCE(SUM(l.Visited), 0) AS Visited, COALESCE(SUM(l.Booked), 0) AS Booked,
                MIN(l.CreatedAt) AS FirstLeadAt, MAX(l.CreatedAt) AS LastLeadAt
         FROM dbo.SaAdSet s
         JOIN dbo.SaCampaign c ON c.Id = s.CampaignId
         LEFT JOIN dbo.SaSocialMediaPlatform p ON p.Id = c.PlatformId
-        LEFT JOIN dbo.SaLead l ON l.AdSetId = s.Id AND l.IsActive = 1
-          AND (@from IS NULL OR l.DateGenerated >= @from) AND (@to IS NULL OR l.DateGenerated <= @to)
+        LEFT JOIN (${LEAD_RESULT_SQL}) l ON l.AdSetId = s.Id
+          AND (@from IS NULL OR l.CreatedAt >= @from) AND (@to IS NULL OR l.CreatedAt < DATEADD(DAY, 1, @to))
         WHERE s.IsActive = 1 AND (@cid IS NULL OR s.CampaignId = @cid)
         GROUP BY s.Id, s.Name, s.ExternalAdSetId, s.ExternalCampaignId, s.Status, c.Id, c.Name, p.Name
         ORDER BY COUNT(l.Id) DESC, s.Name
@@ -88,7 +89,7 @@ router.get("/report", requirePageRight("sa-ads", "view"), async (req, res) => {
         SELECT COUNT(*) AS Leads FROM dbo.SaLead l
         WHERE l.IsActive = 1 AND l.SourceType = 'Ad' AND l.AdSetId IS NULL
           AND (@cid IS NULL OR l.CampaignId = @cid)
-          AND (@from IS NULL OR l.DateGenerated >= @from) AND (@to IS NULL OR l.DateGenerated <= @to)
+          AND (@from IS NULL OR l.CreatedAt >= @from) AND (@to IS NULL OR l.CreatedAt < DATEADD(DAY, 1, @to))
       `);
     res.json({ rows: r.recordset, noAdSetLeads: unassigned.recordset[0]?.Leads || 0 });
   } catch (err) {

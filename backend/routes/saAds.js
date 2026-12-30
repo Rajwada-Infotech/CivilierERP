@@ -5,6 +5,7 @@ const fs = require("fs");
 const multer = require("multer");
 const express = require("express");
 const { getPool, sql } = require("../db");
+const { LEAD_RESULT_SQL } = require("../constants/saStatuses");
 const { columnSetter } = require("../validation/saLeadValidation");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
@@ -54,32 +55,27 @@ const uploadCreative = multer({
 router.get(
   "/",
   requirePageRight("sa-ads", "view"),
-  cache("sa-ads", 300),
+  cache("sa-ads", 300, { dropOnAnyWrite: true }),
   async (req, res) => {
     try {
       const pool = getPool();
       const campaignId = parseInt(req.query.campaignId, 10);
 
-      const r = pool.request();
-      let where = "1=1";
+      const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : null);
+      const r = pool.request().input("from", sql.Date, day(req.query.from)).input("to", sql.Date, day(req.query.to));
+      let where = "a.IsActive = 1";
       if (Number.isFinite(campaignId) && campaignId > 0) {
-        where = "a.CampaignId = @CampaignId";
+        where += " AND a.CampaignId = @CampaignId";
         r.input("CampaignId", sql.Int, campaignId);
       }
 
       const result = await r.query(`
         WITH lead_stats AS (
-          SELECT
-            l.AdId,
-            COUNT(*) AS TotalLeadsGenerated,
-            SUM(CASE WHEN l.CrmBookingId IS NOT NULL THEN 1 ELSE 0 END) AS BookingCount,
-            SUM(COALESCE(fb.TotalValue, fb.BookingAmount, 0)) AS RevenueGenerated
-          FROM dbo.SaLead l
-          LEFT JOIN dbo.CrmBooking fb
-            ON fb.Id = l.CrmBookingId
-           AND ISNULL(fb.IsActive, 1) = 1
-          WHERE l.IsActive = 1
-          GROUP BY l.AdId
+          SELECT r.AdId, COUNT(*) AS TotalLeadsGenerated, SUM(r.Poor) AS Poor, SUM(r.Reached) AS Reached, SUM(r.Visited) AS Visited,
+            SUM(r.Booked) AS BookingCount, SUM(r.Received) AS Received, SUM(r.BookingValue) AS RevenueGenerated
+          FROM (${LEAD_RESULT_SQL}) r
+          WHERE (@from IS NULL OR r.CreatedAt >= @from) AND (@to IS NULL OR r.CreatedAt < DATEADD(DAY, 1, @to))
+          GROUP BY r.AdId
         )
         SELECT
           a.Id,
@@ -107,6 +103,7 @@ router.get(
           a.ExternalAdId, a.ExternalAdSetId, a.LastSyncedAt, a.SyncStatus,
           a.AdSetId, (SELECT s.Name FROM dbo.SaAdSet s WHERE s.Id = a.AdSetId) AS AdSetName,
           ISNULL(ls.TotalLeadsGenerated, 0) AS TotalLeadsGenerated,
+          ISNULL(ls.Poor, 0) AS Poor, ISNULL(ls.Reached, 0) AS Reached, ISNULL(ls.Visited, 0) AS Visited, ISNULL(ls.Received, 0) AS Received,
           CASE
             WHEN ISNULL(ls.TotalLeadsGenerated, 0) > 0
               THEN CAST(ISNULL(a.Spent, 0) AS FLOAT) / ls.TotalLeadsGenerated

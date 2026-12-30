@@ -232,7 +232,7 @@ const SaDashboard: React.FC = () => {
                   </div>
                 )}
                 <LineItem label="Campaigns" value={fmtInt(m.totalCampaigns)} onOpen={() => navigate("/sales-automation/campaigns")} />
-                <LineItem label="Ads running" value={fmtInt(m.activeAds)} onOpen={() => navigate("/sales-automation/ads")} />
+                <LineItem label="Ads running" value={fmtInt(m.activeAds)} onOpen={() => navigate("/sales-automation/campaigns?tab=ads")} />
               </>
             )}
           </Detail>
@@ -242,7 +242,7 @@ const SaDashboard: React.FC = () => {
               <>
                 {[
                   { kind: "Campaign", row: m.bestCampaign, extra: m.bestCampaign?.CampaignCode, path: "/sales-automation/campaigns" },
-                  { kind: "Ad", row: m.bestAd, extra: null, path: "/sales-automation/ads" },
+                  { kind: "Ad", row: m.bestAd, extra: null, path: "/sales-automation/campaigns?tab=ads" },
                 ].map((b) => (
                   <div key={b.kind} style={{ padding: "10px 0", borderBottom: "1px solid var(--rule-soft)" }}>
                     <span className="label">{b.kind}</span>

@@ -1,4 +1,4 @@
--- 796-sa-commission-shares.sql
+-- 800-sa-commission-shares.sql
 -- Commission follows the sales hierarchy:
 --   1. dbo.SaCommissionRate  — rates for the company (TeamId and UserId empty), a team or a person. An empty rate takes
 --      the one above it. The company row also holds how much the customer must have paid before a commission is payable.

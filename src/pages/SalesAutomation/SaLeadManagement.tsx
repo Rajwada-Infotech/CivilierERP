@@ -342,7 +342,10 @@ const BUDGETS = [[0, 50], [50, 100], [100, 200], [200, 0]].map(([from, to]) => (
   value: `${from ? from * LAKH : ""}-${to ? to * LAKH : ""}`,
   label: !from ? `Up to ${rupees(to * LAKH)}` : !to ? `Above ${rupees(from * LAKH)}` : `${rupees(from * LAKH)} – ${rupees(to * LAKH)}`,
 }));
-const FILTER_KEYS = ["q", "stage", "crm", "figure", "interest", "salesperson", "campaign", "budget"];
+// Filters that come with a link from Campaigns, a report or the dashboard: how far the lead got, its ad, the days it came.
+const LINKED = ["result", "ad", "adset", "from", "to"];
+const RESULTS: Record<string, string> = { Reached: "Spoken to", Visited: "Visited", Booked: "Booked", Cancelled: "Booking cancelled", Lost: "Lost", Poor: "Poor leads" };
+const FILTER_KEYS = ["q", "stage", "crm", "figure", "interest", "salesperson", "campaign", "budget", ...LINKED];
 
 const isClosed = (l: Lead) => LEAD_CLOSED_STATUSES.includes(l.Status);
 const nameOf = (l: Lead) => l.CustomerName || l.LeadUid || "Lead";
@@ -667,6 +670,17 @@ const SaLeadManagement: React.FC = () => {
             </div>
             {anyFilter && <button type="button" onClick={() => only({})} className="inline-flex items-center gap-1 min-h-9 px-2 text-xs text-primary hover:underline"><X size={13} /> Clear</button>}
           </div>
+          {LINKED.some((k) => get(k)) && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground">Showing</span>
+              {([
+                ["result", RESULTS[get("result")]], ["ad", get("ad") && "Leads of one ad"], ["adset", get("adset") && "Leads of one ad set"],
+                ["from", get("from") && `Came from ${fmtDay(get("from"))}`], ["to", get("to") && `Came up to ${fmtDay(get("to"))}`],
+              ] as const).map(([k, text]) => text && (
+                <button key={k} type="button" onClick={() => change({ [k]: "" })} title="Remove this filter" className="inline-flex items-center gap-1 min-h-8 rounded-lg border border-primary bg-primary/10 px-2.5 font-medium text-primary">{text} <X size={12} /></button>
+              ))}
+            </div>
+          )}
           {chosen.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
               <span className="text-sm font-semibold mr-1">{chosen.length} selected</span>

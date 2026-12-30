@@ -110,8 +110,7 @@ router.get("/ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "vie
         ISNULL(l.LeadsGenerated, 0) AS LeadsGenerated,
         ISNULL(l.Bookings, 0) AS Bookings,
         CASE WHEN ISNULL(l.LeadsGenerated, 0) > 0
-          THEN CAST(ISNULL(a.Spent, 0) AS FLOAT) / l.LeadsGenerated
-          ELSE 0 END AS CostPerLead,
+          THEN CAST(ISNULL(a.Spent, 0) AS FLOAT) / l.LeadsGenerated END AS CostPerLead,
         CASE WHEN ISNULL(l.LeadsGenerated, 0) > 0
           THEN CAST(ISNULL(l.Bookings, 0) AS FLOAT) / l.LeadsGenerated * 100
           ELSE 0 END AS ConversionRate,
@@ -129,36 +128,30 @@ router.get("/ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "vie
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// 3b. Daily Ad Performance Report — day-by-day reach(leads)/cost/cost-per-lead
-// per ad. "Reach" here is lead count for that day (matches how the workflow
-// spec itself defines it: "DAILY REACH(LEADS)"), not a platform impressions
-// metric — those require a live Google/Meta metrics pull (saAdPlatformService
-// .fetchAdMetrics), which needs real provider credentials this report
-// doesn't depend on. Cost is the ad's own DailySpend rate (already a
-// per-day field on SaAd), applied to whichever days actually generated a
-// lead — a real day with zero leads for an ad has no meaningful CPL and is
-// omitted, matching every other report in this file (grouped rows, not a
-// zero-filled calendar).
+// 3b. Daily leads and cost per ad: every day the ad ran in the dates (the last 30 days when none are given), also the
+// days that brought no lead, since they cost money too. Cost is the ad's own Daily Spend.
 router.get("/daily-ad-performance", requireAnyPageRight(["sa-reports", "sa-ads"], "view"), spendReport, async (req, res) => {
   try {
-    const pool = getPool();
-    const where = dateRangeFilter(req, "CAST(l.DateGenerated AS DATE)") || `WHERE l.DateGenerated >= DATEADD(DAY, -30, SYSDATETIME())`;
-    const r = await pool.request().query(`
-      SELECT
-        CAST(l.DateGenerated AS DATE) AS ReportDate,
-        a.Id AS AdId, a.Name AS AdName, c.Name AS CampaignName,
-        COUNT(l.Id) AS DailyReach,
-        MAX(ISNULL(a.DailySpend, 0)) AS DailyCost,
-        CASE WHEN COUNT(l.Id) > 0 THEN MAX(ISNULL(a.DailySpend, 0)) / COUNT(l.Id) ELSE 0 END AS CostPerLead
-      FROM dbo.SaLead l
-      JOIN dbo.SaAd a ON a.Id = l.AdId
+    const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : null);
+    const r = await getPool().request().input("from", sql.Date, day(req.query.from)).input("to", sql.Date, day(req.query.to)).query(`
+      DECLARE @last DATE = CASE WHEN @to < CAST(SYSDATETIME() AS DATE) THEN @to ELSE CAST(SYSDATETIME() AS DATE) END;
+      DECLARE @first DATE = ISNULL(@from, DATEADD(DAY, -30, @last));
+      WITH days AS (SELECT @first AS D WHERE @first <= @last UNION ALL SELECT DATEADD(DAY, 1, D) FROM days WHERE D < @last),
+      came AS (SELECT l.AdId, CAST(l.CreatedAt AS DATE) AS D, COUNT(*) AS Leads FROM dbo.SaLead l
+        WHERE l.IsActive = 1 AND l.AdId IS NOT NULL AND l.CreatedAt >= @first AND l.CreatedAt < DATEADD(DAY, 1, @last) GROUP BY l.AdId, CAST(l.CreatedAt AS DATE))
+      SELECT days.D AS ReportDate, a.Id AS AdId, a.Name AS AdName, c.Name AS CampaignName, ISNULL(came.Leads, 0) AS DailyReach,
+        CASE WHEN ran.Yes = 1 THEN ISNULL(a.DailySpend, 0) ELSE 0 END AS DailyCost,
+        CASE WHEN came.Leads > 0 AND ran.Yes = 1 THEN ISNULL(a.DailySpend, 0) / came.Leads END AS CostPerLead
+      FROM days CROSS JOIN dbo.SaAd a
       LEFT JOIN dbo.SaCampaign c ON c.Id = a.CampaignId
-      ${where.replace("WHERE", "WHERE l.IsActive = 1 AND l.AdId IS NOT NULL AND")}
-      GROUP BY CAST(l.DateGenerated AS DATE), a.Id, a.Name, c.Name
-      ORDER BY ReportDate DESC, DailyReach DESC
-    `);
+      LEFT JOIN came ON came.AdId = a.Id AND came.D = days.D
+      OUTER APPLY (SELECT CASE WHEN days.D >= COALESCE(a.RunningSince, a.ScheduledStartAt, CAST(a.CreatedAt AS DATE))
+        AND (a.Status = 'Active' OR days.D <= CAST(ISNULL(a.UpdatedAt, a.CreatedAt) AS DATE)) AND (a.ScheduledEndAt IS NULL OR days.D <= CAST(a.ScheduledEndAt AS DATE)) THEN 1 ELSE 0 END AS Yes) ran
+      WHERE a.IsActive = 1 AND (came.Leads > 0 OR (ran.Yes = 1 AND a.DailySpend > 0))
+      ORDER BY days.D DESC, DailyReach DESC, a.Name
+      OPTION (MAXRECURSION 5000)`);
     res.json(r.recordset);
-  } catch (err) { res.status(500).json({ error: err.message }); }
+  } catch (err) { res.status(500).json({ error: "Couldn't load the report." }); }
 });
 
 // 4. Cost Per Lead Report
@@ -176,11 +169,11 @@ router.get("/cost-per-lead", requireAnyPageRight(["sa-reports", "sa-campaigns"],
       SELECT c.Name AS CampaignName, c.CampaignCode,
         ISNULL(s.CostSpent, 0) AS TotalSpent,
         ISNULL(l.TotalLeads, 0) AS TotalLeads,
-        CASE WHEN ISNULL(l.TotalLeads, 0) > 0 THEN ISNULL(s.CostSpent, 0) / l.TotalLeads ELSE 0 END AS CostPerLead
+        CASE WHEN l.TotalLeads > 0 THEN ISNULL(s.CostSpent, 0) / l.TotalLeads END AS CostPerLead
       FROM dbo.SaCampaign c
       LEFT JOIN campaign_spend s ON s.CampaignId = c.Id
       LEFT JOIN campaign_leads l ON l.CampaignId = c.Id
-      ORDER BY CostPerLead ASC
+      ORDER BY CASE WHEN l.TotalLeads > 0 THEN 0 ELSE 1 END, CostPerLead
     `);
     res.json(r.recordset);
   } catch (err) { res.status(500).json({ error: err.message }); }
@@ -227,11 +220,13 @@ router.get("/sales-performance", requireAnyPageRight(["sa-reports", "sa-leads"],
         COUNT(DISTINCT v.Id) AS SiteVisits,
         COUNT(DISTINCT CASE WHEN l.CrmBookingId IS NOT NULL THEN l.Id END) AS Bookings
       FROM dbo.Users u
-      INNER JOIN dbo.SaLead l ON l.AssignedSalespersonId = u.id AND l.IsActive = 1 ${whereClause}
+      JOIN dbo.Role ur ON ur.RId = u.RoleId
+      LEFT JOIN dbo.SaLead l ON l.AssignedSalespersonId = u.id AND l.IsActive = 1 ${whereClause}
       LEFT JOIN dbo.SaSiteVisit v ON v.ExecutiveId = u.id AND v.IsActive = 1 ${visitClause}
-      WHERE 1=1 ${userScope}
+      -- Every salesperson, and anyone else who had a lead or a visit in the dates.
+      WHERE ((LOWER(ur.RName) = 'sales_person' AND u.discontinue = 0) OR l.Id IS NOT NULL OR v.Id IS NOT NULL) ${userScope}
       GROUP BY u.id, u.name
-      ORDER BY Bookings DESC
+      ORDER BY Bookings DESC, LeadsHandled DESC, u.name
     `);
     res.json(r.recordset);
   } catch (err) { res.status(500).json({ error: err.message }); }

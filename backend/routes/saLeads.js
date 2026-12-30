@@ -19,7 +19,7 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
+const { LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
 const { bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate } = require("../services/projectScope");
 const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
@@ -135,7 +135,7 @@ function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
       conds.push("CHARINDEX(@q, CONCAT_WS(' ', l.CustomerName, l.Mobile, l.AltMobile, l.LeadUid)) > 0");
     }
     if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
-    for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["campaign", "l.CampaignId"], ["lead", "l.Id"]]) {
+    for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["campaign", "l.CampaignId"], ["adset", "l.AdSetId"], ["ad", "l.AdId"], ["lead", "l.Id"]]) {
       const id = parseId(q[key]);
       if (id !== null) { request.input(key, sql.Int, id); conds.push(`${column} = @${key}`); }
     }
@@ -143,7 +143,12 @@ function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
     const money = (key, cond) => { const n = Number(text(q[key])); if (text(q[key]) && Number.isFinite(n)) { request.input(key, sql.Decimal(18, 2), n); conds.push(cond); } };
     money("budgetFrom", "ISNULL(l.BudgetMax, l.BudgetMin) > @budgetFrom");
     money("budgetTo", "ISNULL(l.BudgetMin, l.BudgetMax) <= @budgetTo");
-    for (const cond of [own(figures, q.figure), own(LEAD_IN_CRM, q.crm)]) if (cond) conds.push(`(${cond})`);
+    // The day the lead came, both ends counted.
+    for (const [key, cond] of [["from", "l.CreatedAt >= @from"], ["to", "l.CreatedAt < DATEADD(DAY, 1, @to)"]]) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text(q[key]))) { request.input(key, sql.Date, text(q[key])); conds.push(cond); }
+    }
+    // `result` is how far the lead got: what the figures on Campaigns, Reports and the Dashboard open.
+    for (const cond of [own(figures, q.figure), own(LEAD_IN_CRM, q.crm), own(LEAD_RESULTS, q.result)]) if (cond) conds.push(`(${cond})`);
     return conds;
   };
   return { conditions, ofWhom };

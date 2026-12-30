@@ -258,7 +258,7 @@ const SaSocialMediaMaster: React.FC = () => {
               </Link>
             ),
             activeAdCount: (value, row) => (
-              <Link to={`/sales-automation/ads?platformId=${row._id}`} className="text-primary hover:underline">
+              <Link to={`/sales-automation/campaigns?tab=ads&platformId=${row._id}`} className="text-primary hover:underline">
                 {String(value)} ad{value === 1 ? "" : "s"} →
               </Link>
             ),

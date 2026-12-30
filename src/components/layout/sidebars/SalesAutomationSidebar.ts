@@ -1,4 +1,4 @@
-import { ArrowSwapHorizontal, Activity, Call, CalendarTick, Category2, Chart2, Element3, Gallery, Hierarchy, Layer, Location, Profile2User, TaskSquare, VolumeHigh } from "iconsax-react";
+import { ArrowSwapHorizontal, Activity, Call, CalendarTick, Category2, Chart2, Element3, Hierarchy, Location, Profile2User, TaskSquare, VolumeHigh } from "iconsax-react";
 import { NavItem } from "./SidebarPrimitives";
 
 // Every page is listed openly under what it is for: the day's work first, then the leads, then the advertising that
@@ -20,9 +20,8 @@ export const salesAutomationNavItems: NavItem[] = [
   { heading: "Leads", label: "Distribution", icon: Hierarchy, path: "/sales-automation/distribution", pageKey: "sa-lead-distribution" },
   { heading: "Leads", label: "Transfers", icon: ArrowSwapHorizontal, path: "/sales-automation/lead-transfers", pageKey: "sa-lead-transfers" },
 
-  { heading: "Marketing", label: "Campaigns", icon: VolumeHigh, path: "/sales-automation/campaigns", pageKey: "sa-campaigns" },
-  { heading: "Marketing", label: "Ad Sets", icon: Layer, path: "/sales-automation/ad-sets", pageKey: "sa-ads" },
-  { heading: "Marketing", label: "Ads", icon: Gallery, path: "/sales-automation/ads", pageKey: "sa-ads" },
+  // Ad sets and ads open inside Campaigns.
+  { heading: "Marketing", label: "Campaigns", icon: VolumeHigh, path: "/sales-automation/campaigns", pageKey: "sa-campaigns", pageKeys: ["sa-campaigns", "sa-ads"] },
 ];
 
 // Which waiting count (GET /api/sa/dashboard/attention) each page shows, and what it counts.

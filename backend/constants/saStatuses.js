@@ -5,6 +5,8 @@
 // itself to avoid a circular require (saLeads.js requires saHandoff.js,
 // which needs this too).
 
+const { DEAD_BOOKING_SQL, bookingReceivedSql } = require("./crmStatuses");
+
 // Allowed transitions per status. Mostly forward; a cancelled visit goes back to follow-up, and a Lost
 // lead can be picked up again when the customer comes back.
 const STATUS_TRANSITIONS = {
@@ -86,7 +88,9 @@ const STUCK_DAYS = 14;
 const MISSED_CALLS_SQL = "('Not Answered', 'Busy', 'Switched Off')";
 
 // Why a lead was lost. The one list: the server checks it and sends it to the lead page.
-const LOST_REASONS = ["Price too high", "Bought elsewhere", "Location", "Loan refused", "Not reachable", "Plan postponed", "Other"];
+const LOST_REASONS = ["Price too high", "Bought elsewhere", "Location", "Loan refused", "Budget too low", "Not reachable", "Wrong number", "Only browsing", "Plan postponed", "Other"];
+// Lost for one of these, the lead counts as poor: the advertising reached the wrong person.
+const POOR_LEAD_REASONS = ["Wrong number", "Budget too low", "Only browsing", "Not reachable"];
 
 // What a customer thought of a unit they were shown (dbo.SaLeadUnit.Reaction).
 const UNIT_REACTIONS = ["Liked", "Thinking", "NotLiked"];
@@ -137,15 +141,52 @@ const undatedLeadSql = (l = "l.", last = "last.") => `(${last}NextFollowupDate I
           AND ISNULL(${l}Classification, '') <> 'NotInterested'
           AND NOT EXISTS (SELECT 1 FROM dbo.SaSiteVisit uv WHERE uv.LeadId = ${l}Id AND ${openVisitSql("uv.")} AND uv.PreferredDate >= CAST(SYSDATETIME() AS DATE)))`;
 
+// How far a lead got, each as a condition on `l` (dbo.SaLead). The one definition for the campaign list, the reports, the
+// dashboard and the lead list those figures open. Reached: somebody spoke to the customer. Booked: a live CRM booking.
+// Cancelled: it had one, which was cancelled, and has none now.
+const LIVE_BOOKING_SQL = "bk.IsActive = 1 AND bk.Status NOT IN " + DEAD_BOOKING_SQL;
+const HAS_BOOKING_SQL = `EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.Id = l.CrmBookingId AND ${LIVE_BOOKING_SQL})`;
+const VISITED_SQL = `(l.Status IN ('Visited', '${SA_LEAD_CONVERTED}', '${SA_LEAD_BOOKED}')
+    OR EXISTS (SELECT 1 FROM dbo.SaSiteVisit rv WHERE rv.LeadId = l.Id AND rv.IsActive = 1 AND rv.Status = 'Completed'))`;
+const LEAD_RESULTS = {
+  Reached: `(l.Status = 'VisitScheduled' OR ${VISITED_SQL}
+    OR EXISTS (SELECT 1 FROM dbo.SaLeadActivity ra WHERE ra.LeadId = l.Id AND ra.${TALKED_SQL} AND ISNULL(ra.Outcome, '') NOT IN ${MISSED_CALLS_SQL}))`,
+  Visited: VISITED_SQL,
+  Booked: HAS_BOOKING_SQL,
+  Cancelled: `(l.CrmApplicationId IS NOT NULL AND NOT ${HAS_BOOKING_SQL}
+    AND EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.ApplicationId = l.CrmApplicationId AND bk.Status IN ${DEAD_BOOKING_SQL}))`,
+  Lost: "l.Status = 'Lost'",
+  Poor: `(l.Status = 'Lost' AND l.LostReason IN ('${POOR_LEAD_REASONS.join("', '")}'))`,
+};
+// Every lead with its results as 0/1, the value of its live booking and the money received on it.
+const LEAD_RESULT_SQL = `
+  SELECT l.Id, l.CampaignId, l.AdSetId, l.AdId, l.PlatformId, l.SourceType, l.ChannelPartnerId, l.AssignedSalespersonId, l.AssignedTeamLeadId,
+    l.BhkPreference, l.PropertyType, l.LostReason, l.Status, l.CreatedAt, b.BookingDate,
+    ${Object.entries(LEAD_RESULTS).map(([k, cond]) => `CASE WHEN ${cond} THEN 1 ELSE 0 END AS ${k}`).join(",\n    ")},
+    ISNULL(b.BookingValue, 0) AS BookingValue, ISNULL(b.Received, 0) AS Received
+  FROM dbo.SaLead l
+  OUTER APPLY (SELECT bk.BookingDate, COALESCE(NULLIF(bk.TotalValue, 0), bk.BookingAmount, 0) AS BookingValue, ${bookingReceivedSql("bk.")} AS Received
+    FROM dbo.CrmBooking bk WHERE bk.Id = l.CrmBookingId AND ${LIVE_BOOKING_SQL}) b
+  WHERE l.IsActive = 1`;
+
+// The limits the campaign advice works with, changed in Setup (dbo.SaSetting); these values until then.
+const SA_LIMITS = {
+  minLeads: { label: "Leads needed before advice", unit: "leads", value: 20, min: 1, max: 10000 },
+  quietDays: { label: "Days without a lead", unit: "days", value: 7, min: 1, max: 365 },
+  bookingDays: { label: "Days to wait for the first booking", unit: "days", value: 60, min: 1, max: 1000 },
+  poorPercent: { label: "Poor leads", unit: "%", value: 40, min: 1, max: 100 },
+};
+
 // Spend per campaign: every campaign with its ad count and CostSpent. The Finance bills that name the campaign (all but
 // drafts, rejected and deleted ones, GST included); with no bill, what was typed as "Manual Spend" on its ads. The one
 // definition for the campaign list, the reports and the dashboard.
+const CAMPAIGN_BILL_SQL = "ISNULL(e.EStatus, '') NOT IN ('Draft', 'Rejected', 'Deleted', 'Cancelled')";
 const CAMPAIGN_SPEND_SQL = `
   SELECT c.Id AS CampaignId, ISNULL(ads.TotalAds, 0) AS TotalAds, COALESCE(bills.Spend, ads.Typed, 0) AS CostSpent
   FROM dbo.SaCampaign c
-  OUTER APPLY (SELECT COUNT(*) AS TotalAds, SUM(a.Spent) AS Typed FROM dbo.SaAd a WHERE a.CampaignId = c.Id) ads
+  OUTER APPLY (SELECT SUM(CASE WHEN a.IsActive = 1 THEN 1 ELSE 0 END) AS TotalAds, SUM(a.Spent) AS Typed FROM dbo.SaAd a WHERE a.CampaignId = c.Id) ads
   OUTER APPLY (SELECT SUM(ISNULL(e.ENetAmount, e.EAmount)) AS Spend FROM dbo.ExpenseBooking e
-    WHERE e.SaCampaignId = c.Id AND ISNULL(e.EStatus, '') NOT IN ('Draft', 'Rejected', 'Deleted', 'Cancelled')) bills
+    WHERE e.SaCampaignId = c.Id AND ${CAMPAIGN_BILL_SQL}) bills
 `;
 
-module.exports = { MISSED_CALLS_SQL, LOST_REASONS, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

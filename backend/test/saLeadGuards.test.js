@@ -407,6 +407,32 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       for (const f of ["saCampaigns.js", "saReports.js", "saDashboard.js"]) expect(read(`routes/${f}`)).toContain("AS (${CAMPAIGN_SPEND_SQL})");
     });
 
+    test("a campaign is judged on enough leads and enough time, by the limits of Setup", () => {
+      const { campaignAdvice } = require("../routes/saCampaigns");
+      const { SA_LIMITS } = require("../constants/saStatuses");
+      const limits = Object.fromEntries(Object.entries(SA_LIMITS).map(([k, l]) => [k, l.value]));
+      const now = Date.parse("2026-12-29T00:00:00Z");
+      const ago = (n) => new Date(now - n * 86400000);
+      const c = (x) => campaignAdvice({ Status: "Active", StartDate: ago(90), LastLeadAt: ago(1), Leads: 30, Poor: 0, Visited: 0, Booked: 0, Spent: 1000, ...x }, limits, 500, now).Advice;
+      expect(c({ Leads: 19 })).toBe("early");
+      expect(c({ Leads: 0, LastLeadAt: null })).toBe("review");
+      expect(c({ LastLeadAt: ago(7), Booked: 9 })).toBe("review");
+      expect(c({ Poor: 12 })).toBe("audience");
+      expect(c({ Booked: 2 })).toBe("more");
+      expect(c({ Booked: 1 })).toBe("promising");
+      expect(c({ Booked: 1, Spent: 0 })).toBe("promising");
+      expect(c({})).toBe("review");
+      expect(c({ StartDate: ago(59) })).toBe("early");
+      expect(c({ StartDate: ago(59), Visited: 3 })).toBe("promising");
+      expect(c({ StartDate: ago(-3), LastLeadAt: null, Leads: 0 })).toBe("early");
+      expect(c({ Status: "Paused" })).toBeNull();
+    });
+
+    test("poor leads are counted from reasons people can choose", () => {
+      const { LOST_REASONS, POOR_LEAD_REASONS } = require("../constants/saStatuses");
+      for (const r of POOR_LEAD_REASONS) expect(LOST_REASONS).toContain(r);
+    });
+
     test("a Finance bill keeps its campaign when an edit leaves it out, and null clears it", () => {
       const { expenseBookingUpdateSchema: schema } = require("../validation/expenseBookingSchemas");
       const bill = { EName: "Meta", EAmount: 10 };

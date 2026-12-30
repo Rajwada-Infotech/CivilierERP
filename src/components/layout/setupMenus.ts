@@ -520,6 +520,13 @@ export const salesAutomationSetupItems: SetupItem[] = [
     pageKey: "sa-teams",
   },
   {
+    icon: Target,
+    label: "Targets and Limits",
+    path: "/sales-automation/teams?tab=targets",
+    color: "text-rose-500",
+    pageKey: "sa-teams",
+  },
+  {
     icon: Handshake,
     label: "Channel Partners",
     path: "/sales-automation/channel-partners",

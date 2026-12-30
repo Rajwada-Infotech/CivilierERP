@@ -7,7 +7,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { isSaAdmin, actorId } = require("../services/saAccess");
-const { CLOSED_LEAD_SQL, distributableStatus } = require("../constants/saStatuses");
+const { CLOSED_LEAD_SQL, distributableStatus, LEAD_RESULT_SQL, SA_LIMITS } = require("../constants/saStatuses");
 
 router.use(authMiddleware);
 
@@ -163,6 +163,122 @@ const fail = (res, tag, e) => {
   res.status(500).json({ error: e.message });
 };
 
+// ─── Limits ──────────────────────────────────────────────────────────────────
+// What the campaign advice works with (SA_LIMITS), as changed here.
+async function readLimits(pool) {
+  const r = await pool.request().query("SELECT SettingKey, Value FROM dbo.SaSetting");
+  const saved = Object.fromEntries(r.recordset.map((x) => [x.SettingKey, Number(x.Value)]));
+  return Object.fromEntries(Object.entries(SA_LIMITS).map(([k, l]) => [k, saved[k] ?? l.value]));
+}
+
+router.get("/limits", requirePageRight("sa-teams", "view"), async (_req, res) => {
+  try {
+    const now = await readLimits(getPool());
+    res.json(Object.entries(SA_LIMITS).map(([key, l]) => ({ key, label: l.label, unit: l.unit, min: l.min, max: l.max, usual: l.value, value: now[key] })));
+  } catch (e) { fail(res, "GET /limits", e); }
+});
+
+router.put("/limits", requirePageRight("sa-teams", "edit"), async (req, res) => {
+  try {
+    if (!isSaAdmin(req)) return res.status(403).json({ error: "Only an SA admin can change the limits" });
+    const changes = Object.entries(SA_LIMITS).filter(([k]) => req.body?.[k] !== undefined).map(([k, l]) => ({ k, l, v: Number(req.body[k]) }));
+    const bad = changes.find(({ l, v }) => !Number.isInteger(v) || v < l.min || v > l.max);
+    if (bad) return res.status(400).json({ error: `${bad.l.label}: give a whole number from ${bad.l.min} to ${bad.l.max}` });
+    await inTransaction(getPool(), async (tx) => {
+      for (const { k, v } of changes) {
+        await tx.request().input("k", sql.NVarChar(50), k).input("v", sql.Decimal(18, 2), v).input("ub", sql.Int, actorId(req) || null).query(`
+          UPDATE dbo.SaSetting WITH (UPDLOCK, HOLDLOCK) SET Value = @v, UpdatedBy = @ub, UpdatedAt = SYSDATETIME() WHERE SettingKey = @k;
+          IF @@ROWCOUNT = 0 INSERT INTO dbo.SaSetting (SettingKey, Value, UpdatedBy) VALUES (@k, @v, @ub);`);
+      }
+    });
+    res.json({ success: true });
+  } catch (e) { fail(res, "PUT /limits", e); }
+});
+
+// ─── Targets ─────────────────────────────────────────────────────────────────
+// A target applies from its month until a later one replaces it (dbo.SaTarget). A team with no target of its own works
+// to its people's, added up. Booked: the live bookings of that month, by the salesperson and team lead of the lead.
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const add = (list, k) => (list.some((x) => x?.[k] != null) ? list.reduce((n, x) => n + Number(x?.[k] || 0), 0) : null);
+
+/** Every team with its people, their targets for the month ("2026-12") and what they booked in it. */
+async function monthTargets(pool, month) {
+  const ask = (q) => pool.request().input("m", sql.Date, `${month}-01`).query(q).then((r) => r.recordset);
+  const [targets, teams, people, booked] = await Promise.all([
+    ask(`SELECT t.UserId, t.TeamId, t.Bookings, t.Value, t.FromMonth FROM dbo.SaTarget t
+      WHERE t.FromMonth = (SELECT MAX(x.FromMonth) FROM dbo.SaTarget x WHERE x.FromMonth <= @m AND ISNULL(x.UserId, 0) = ISNULL(t.UserId, 0) AND ISNULL(x.TeamId, 0) = ISNULL(t.TeamId, 0))`),
+    ask("SELECT t.Id, t.Name, t.TeamLeadUserId, u.name AS TeamLeadName FROM dbo.SaTeam t JOIN dbo.Users u ON u.id = t.TeamLeadUserId WHERE t.IsActive = 1 ORDER BY t.Name"),
+    ask(`SELECT u.id AS Id, u.name AS Name, u.email AS Email, st.TeamId FROM dbo.Users u JOIN dbo.Role r ON r.RId = u.RoleId
+      LEFT JOIN dbo.SaSalesTeam st ON st.MemberUserId = u.id AND st.IsActive = 1
+      WHERE LOWER(r.RName) = 'sales_person' AND u.discontinue = 0 ORDER BY u.name, u.email`),
+    ask(`WITH r AS (${LEAD_RESULT_SQL})
+      SELECT r.AssignedSalespersonId AS UserId, r.AssignedTeamLeadId AS LeadId,
+        SUM(CASE WHEN r.BookingDate >= @m THEN 1 ELSE 0 END) AS Bookings, SUM(CASE WHEN r.BookingDate >= @m THEN r.BookingValue ELSE 0 END) AS Value,
+        SUM(CASE WHEN r.BookingDate < @m THEN 1 ELSE 0 END) AS Earlier
+      FROM r WHERE r.Booked = 1 AND r.BookingDate >= DATEADD(MONTH, -3, @m) AND r.BookingDate < DATEADD(MONTH, 1, @m)
+      GROUP BY r.AssignedSalespersonId, r.AssignedTeamLeadId`),
+  ]);
+  const targetOf = (key, id) => {
+    const t = targets.find((x) => x[key] === id);
+    return t && (t.Bookings != null || t.Value != null) ? { Bookings: t.Bookings, Value: t.Value, FromMonth: t.FromMonth } : null;
+  };
+  // Last three months' bookings, so a target can be set against what was really done.
+  const did = (match) => {
+    const rows = booked.filter(match);
+    return { Booked: add(rows, "Bookings") || 0, BookedValue: add(rows, "Value") || 0, LastThree: add(rows, "Earlier") || 0 };
+  };
+  const all = people.map((p) => ({ ...p, Target: targetOf("UserId", p.Id), ...did((b) => b.UserId === p.Id) }));
+  return {
+    month,
+    teams: teams.map((t) => {
+      const members = all.filter((p) => p.TeamId === t.Id);
+      const own = targetOf("TeamId", t.Id);
+      const sum = { Bookings: add(members.map((m) => m.Target), "Bookings"), Value: add(members.map((m) => m.Target), "Value") };
+      return { ...t, Own: own, Target: own || (sum.Bookings != null || sum.Value != null ? sum : null), ...did((b) => b.LeadId === t.TeamLeadUserId), members };
+    }),
+    noTeam: all.filter((p) => !p.TeamId),
+  };
+}
+const thisMonth = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7); // India
+
+router.get("/targets", requirePageRight("sa-teams", "view"), async (req, res) => {
+  try {
+    const month = MONTH.test(req.query.month) ? req.query.month : thisMonth();
+    const data = await monthTargets(getPool(), month);
+    if (isSaAdmin(req)) return res.json(data);
+    // A team lead sees their own team, a salesperson themselves.
+    const me = actorId(req);
+    const mine = data.teams.filter((t) => t.TeamLeadUserId === me || t.members.some((m) => m.Id === me));
+    res.json({ month, noTeam: data.noTeam.filter((p) => p.Id === me), teams: mine.map((t) => (t.TeamLeadUserId === me ? t : { ...t, members: t.members.filter((m) => m.Id === me) })) });
+  } catch (e) { fail(res, "GET /targets", e); }
+});
+
+// PUT /targets { month, rows: [{ UserId | TeamId, Bookings, Value }] } — empty figures end the target from that month.
+router.put("/targets", requirePageRight("sa-teams", "edit"), async (req, res) => {
+  try {
+    if (!isSaAdmin(req)) return res.status(403).json({ error: "Only an SA admin can set targets" });
+    const { month, rows } = req.body || {};
+    if (!MONTH.test(month)) return res.status(400).json({ error: "Choose the month" });
+    if (!Array.isArray(rows) || rows.length > 1000) return res.status(400).json({ error: "Nothing to save" });
+    const num = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
+    const clean = rows.map((r) => ({ user: parseId(r.UserId), team: parseId(r.TeamId), b: num(r.Bookings), v: num(r.Value) }));
+    if (clean.some((r) => (r.user === null) === (r.team === null))) return res.status(400).json({ error: "Each target is for one person or one team" });
+    if (clean.some((r) => (r.b !== null && !(Number.isInteger(r.b) && r.b >= 0 && r.b <= 100000)) || (r.v !== null && !(r.v >= 0 && r.v < 1e15)))) {
+      return res.status(400).json({ error: "Give a target as a number, 0 or more" });
+    }
+    await inTransaction(getPool(), async (tx) => {
+      for (const r of clean) {
+        await tx.request().input("u", sql.Int, r.user).input("t", sql.Int, r.team).input("m", sql.Date, `${month}-01`)
+          .input("b", sql.Int, r.b).input("v", sql.Decimal(18, 2), r.v).input("ub", sql.Int, actorId(req) || null).query(`
+          UPDATE dbo.SaTarget WITH (UPDLOCK, HOLDLOCK) SET Bookings = @b, Value = @v, UpdatedBy = @ub, UpdatedAt = SYSDATETIME()
+          WHERE FromMonth = @m AND (UserId = @u OR TeamId = @t);
+          IF @@ROWCOUNT = 0 INSERT INTO dbo.SaTarget (UserId, TeamId, FromMonth, Bookings, Value, UpdatedBy) VALUES (@u, @t, @m, @b, @v, @ub);`);
+      }
+    });
+    res.json({ success: true, message: "Targets saved" });
+  } catch (e) { fail(res, "PUT /targets", e); }
+});
+
 // ─── GET /me ─────────────────────────────────────────────────────────────────
 // What the current user may do, so the page only offers what the server accepts.
 router.get("/me", requirePageRight("sa-teams", "view"), (req, res) => {
@@ -303,4 +419,4 @@ router.delete("/:id", requirePageRight("sa-teams", "delete"), async (req, res) =
   } catch (e) { fail(res, "DELETE", e); }
 });
 
-module.exports = router;
+module.exports = Object.assign(router, { readLimits, monthTargets, thisMonth });

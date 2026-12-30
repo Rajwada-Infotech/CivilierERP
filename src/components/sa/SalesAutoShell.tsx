@@ -6,7 +6,7 @@ import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
 export const ACCENT = "#e6195d"; // sales-automation — see the module palette in index.css
 
 interface SalesAutoShellProps {
-  title: string;
+  title: React.ReactNode;
   subtitle?: string;
   breadcrumbs?: string[];
   action?: React.ReactNode;

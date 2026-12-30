@@ -3,11 +3,11 @@ import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
-import { Copy, Layers, Link2, RefreshCw, Users } from "lucide-react";
-import { SalesAutoShell, SalesAutoGlassCard } from "@/components/sa/SalesAutoShell";
-import { CodeCell, CountCell, MoneyCell, StatusCell, TitleCell } from "@/components/sa/saCells";
+import { Copy, Link2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ago, DeleteDialog, Fig, FormDialog, GridBar, GridSelect, plural, RecordGrid, RecordName, RowMenu, StatusCell, type GridCol } from "@/components/sa/saCells";
+import { ExportMenu } from "@/components/ExportMenu";
+import { translateError } from "@/lib/translateError";
 import { useAuth } from "@/contexts/AuthContext";
-import { usePageRights } from "@/hooks/usePageRights";
 import { MasterPage, type DataChangeEvent, type FieldDef, type RecordWithId } from "@/components/MasterPage";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { ExportColumn } from "@/lib/export";
@@ -24,12 +24,12 @@ type AdSetRow = {
 type ReportRow = {
   AdSetId: number; AdSetName: string; ExternalAdSetId: string | null; ExternalCampaignId: string | null; AdSetStatus: string;
   CampaignId: number; CampaignName: string; PlatformName: string | null;
-  Leads: number; NewLeads: number; Booked: number; FirstLeadAt: string | null; LastLeadAt: string | null;
+  Leads: number; NewLeads: number; Poor: number; Reached: number; Visited: number; Booked: number; FirstLeadAt: string | null; LastLeadAt: string | null;
 };
 type Report = { rows: ReportRow[]; noAdSetLeads: number };
 
-async function fetchAdSets(): Promise<AdSetRow[]> {
-  const res = await fetchWithAuth(API);
+async function fetchAdSets(campaignId?: string): Promise<AdSetRow[]> {
+  const res = await fetchWithAuth(campaignId ? `${API}?campaignId=${campaignId}` : API);
   if (!res.ok) throw await failure(res, "Couldn't load the ad sets.");
   return res.json().catch(() => []);
 }
@@ -51,8 +51,8 @@ async function fetchCampaignOptions(): Promise<{ value: string; label: string }[
   } catch { return []; }
 }
 
-const fields: FieldDef[] = [
-  { name: "campaignId", label: "Campaign", type: "select", required: true, asyncOptions: fetchCampaignOptions },
+const fieldsFor = (campaignId?: string): FieldDef[] => [
+  { name: "campaignId", label: "Campaign", type: "select", required: true, asyncOptions: fetchCampaignOptions, defaultValue: campaignId },
   { name: "name", label: "Ad Set Name", type: "text", required: true, placeholder: "e.g. Pune 28–45 · Lookalike" },
   { name: "externalCampaignId", label: "Meta Campaign ID", type: "text", placeholder: "Campaign ID in Meta Ads Manager" },
   { name: "externalAdSetId", label: "Meta Ad Set ID", type: "text", placeholder: "Ad Set ID in Meta Ads Manager" },
@@ -60,15 +60,7 @@ const fields: FieldDef[] = [
   { name: "status", label: "Status", type: "select", options: ["Active", "Paused", "Completed"], defaultValue: "Active" },
 ];
 
-const columns = [
-  { key: "name", label: "Ad Set" },
-  { key: "campaignName", label: "Campaign", hideOnMobile: true },
-  { key: "externalAdSetId", label: "Meta Ad Set ID", hideOnMobile: true },
-  { key: "totalAds", label: "Ads", hideOnMobile: true },
-  { key: "totalLeads", label: "Leads" },
-  { key: "lastLeadAt", label: "Last Lead", hideOnMobile: true },
-  { key: "status", label: "Status" },
-];
+const COUNTS = { Leads: 0, NewLeads: 0, Poor: 0, Reached: 0, Visited: 0, Booked: 0 };
 
 const exportColumns: ExportColumn[] = [
   { header: "Ad Set", accessor: "name" },
@@ -78,7 +70,8 @@ const exportColumns: ExportColumn[] = [
   { header: "Meta Ad Set ID", accessor: "externalAdSetId" },
   { header: "Budget", accessor: "budget" },
   { header: "Ads", accessor: "totalAds" },
-  { header: "Leads", accessor: "totalLeads" },
+  { header: "Leads", accessor: "Leads" }, { header: "New", accessor: "NewLeads" }, { header: "Poor Leads", accessor: "Poor" },
+  { header: "Reached", accessor: "Reached" }, { header: "Visited", accessor: "Visited" }, { header: "Booked", accessor: "Booked" }, { header: "Last Lead", accessor: "lastLeadAt" },
   { header: "Status", accessor: "status" },
 ];
 
@@ -160,92 +153,23 @@ const WebhookDialog: React.FC<{ adSet: { id: string; name: string } | null; onCl
   );
 };
 
-const dt = (v: string | null) => (v ? fmtDate(v, { time: true }) : "—");
-
-/** Leads per ad set, for a date range. */
-const LeadReport: React.FC<{ campaigns: { value: string; label: string }[] }> = ({ campaigns }) => {
-  const [from, setFrom] = React.useState("");
-  const [to, setTo] = React.useState("");
-  const [campaignId, setCampaignId] = React.useState("");
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["sa-ad-set-report", from, to, campaignId],
-    queryFn: () => fetchReport(from, to, campaignId),
-    staleTime: 60 * 1000,
-  });
-  const rows = data?.rows ?? [];
-  const total = rows.reduce((s, r) => s + r.Leads, 0) + (data?.noAdSetLeads ?? 0);
-  const input = "rounded-md border border-border bg-background px-2.5 py-1.5 text-sm";
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-xs text-muted-foreground">From<input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={`${input} block mt-1`} /></label>
-        <label className="text-xs text-muted-foreground">To<input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={`${input} block mt-1`} /></label>
-        <label className="text-xs text-muted-foreground">Campaign
-          <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)} className={`${input} block mt-1 min-w-[12rem]`}>
-            <option value="">All campaigns</option>
-            {campaigns.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
-        </label>
-        {(from || to || campaignId) && (
-          <button type="button" onClick={() => { setFrom(""); setTo(""); setCampaignId(""); }} className="text-xs text-primary hover:underline pb-2">Clear</button>
-        )}
-        <p className="ml-auto text-sm text-muted-foreground pb-1.5"><span className="font-semibold text-foreground tabular-nums">{total}</span> lead{total === 1 ? "" : "s"} in this view</p>
-      </div>
-      {error ? <p className="text-sm text-red-500">Couldn't load the report. Refresh to try again.</p> : (
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
-              <tr>
-                {["Ad Set", "Campaign", "Meta Ad Set ID", "Leads", "Share", "New", "Booked", "Last Lead"].map((h, i) => (
-                  <th key={h} className={`px-3 py-2.5 font-semibold whitespace-nowrap ${i >= 3 && i <= 6 ? "text-right" : "text-left"}`}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? <tr><td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">Loading…</td></tr>
-                : !rows.length && !data?.noAdSetLeads ? <tr><td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">No ad sets yet. Add one on the Ad Sets tab.</td></tr>
-                : <>
-                  {rows.map((r) => (
-                    <tr key={r.AdSetId} className="border-t border-border">
-                      <td className="px-3 py-2.5 font-medium">{r.AdSetName}{r.AdSetStatus !== "Active" && <span className="ml-2 text-xs text-muted-foreground">{r.AdSetStatus}</span>}</td>
-                      <td className="px-3 py-2.5 text-muted-foreground">{r.CampaignName}</td>
-                      <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground">{r.ExternalAdSetId || "—"}</td>
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{r.Leads}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{total ? `${((r.Leads / total) * 100).toFixed(0)}%` : "—"}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{r.NewLeads}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">{r.Booked}</td>
-                      <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">{dt(r.LastLeadAt)}</td>
-                    </tr>
-                  ))}
-                  {!!data?.noAdSetLeads && (
-                    <tr className="border-t border-border bg-muted/30">
-                      <td className="px-3 py-2.5 italic text-muted-foreground" colSpan={3}>Ad leads with no ad set (older leads, or sent without an ad set)</td>
-                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{data.noAdSetLeads}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{total ? `${((data.noAdSetLeads / total) * 100).toFixed(0)}%` : "—"}</td>
-                      <td colSpan={3} />
-                    </tr>
-                  )}
-                </>}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-  );
-};
-
-const SaAdSetMaster: React.FC = () => {
-  usePageRights("sa-ads");
+/** Ad sets, inside Campaigns: of one campaign, or of every campaign. */
+const AdSetsPanel: React.FC<{ campaignId?: string; from?: string; to?: string }> = ({ campaignId, from = "", to = "" }) => {
   const { canDoAction } = useAuth();
   const queryClient = useQueryClient();
-  const [tab, setTab] = React.useState<"sets" | "report">("sets");
+  const [form, setForm] = React.useState<{ id?: string } | null>(null);
+  const [removing, setRemoving] = React.useState<RecordWithId | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [q, setQ] = React.useState(""); const [status, setStatus] = React.useState(""); const [campaign, setCampaign] = React.useState("");
+  const [sort, setSort] = React.useState("-leads"); const [page, setPage] = React.useState(1);
   const [webhookFor, setWebhookFor] = React.useState<{ id: string; name: string } | null>(null);
 
-  const { data, isLoading, error } = useQuery({ queryKey: ["sa-ad-sets"], queryFn: fetchAdSets, staleTime: 60 * 1000 });
-  const { data: campaignOptions = [] } = useQuery({ queryKey: ["sa-ad-set-campaigns"], queryFn: fetchCampaignOptions, staleTime: 5 * 60 * 1000 });
+  const { data, isLoading, error } = useQuery({ queryKey: ["sa-ad-sets", campaignId ?? ""], queryFn: () => fetchAdSets(campaignId), staleTime: 60 * 1000 });
+  // The leads of the chosen dates, by ad set.
+  const { data: report, error: reportError } = useQuery({ queryKey: ["sa-ad-set-report", from, to, campaignId ?? ""], queryFn: () => fetchReport(from, to, campaignId ?? ""), staleTime: 60 * 1000 });
 
   const mapped: RecordWithId[] = React.useMemo(() => (Array.isArray(data) ? data : []).map((s) => ({
+    ...COUNTS, ...report?.rows.find((r) => r.AdSetId === s.Id),
     _id: String(s.Id),
     name: s.Name,
     campaignId: String(s.CampaignId),
@@ -256,9 +180,9 @@ const SaAdSetMaster: React.FC = () => {
     budget: s.Budget ?? 0,
     status: s.Status,
     totalAds: s.TotalAds ?? 0,
-    totalLeads: s.TotalLeads ?? 0,
-    lastLeadAt: s.LastLeadAt ? fmtDate(s.LastLeadAt, { time: true }) : "—",
-  })), [data]);
+    lastAt: s.LastLeadAt ?? "",
+    lastLeadAt: s.LastLeadAt ? fmtDate(s.LastLeadAt, { time: true }) : "",
+  })), [data, report]);
 
   const toPayload = (r: Record<string, any>) => ({
     CampaignId: r.campaignId ? parseInt(r.campaignId) : null,
@@ -274,86 +198,67 @@ const SaAdSetMaster: React.FC = () => {
       const res = await fetchWithAuth(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || fallback);
     };
-    if (event.action === "add") { await send(API, "POST", toPayload(event.record), "Couldn't add the ad set."); toast.success("Ad set added — open its lead address to connect it to Meta"); }
-    if (event.action === "update") { await send(`${API}/${event.id}`, "PUT", toPayload(event.record), "Couldn't update the ad set."); toast.success("Ad set updated"); }
+    if (event.action === "add") { await send(API, "POST", toPayload(event.record), "Couldn't add the ad set."); toast.info("Open its lead address to connect it to Meta"); }
+    if (event.action === "update") { await send(`${API}/${event.id}`, "PUT", toPayload(event.record), "Couldn't update the ad set."); }
     if (event.action === "delete") { await send(`${API}/${event.id}`, "DELETE", null, "Couldn't delete the ad set."); toast.success("Ad set deleted"); }
     await refreshSa(queryClient);
   };
 
-  const totalLeads = mapped.reduce((s, r) => s + Number(r.totalLeads ?? 0), 0);
-  const live = mapped.filter((r) => r.status === "Active").length;
-  const tabBtn = (key: "sets" | "report", label: string) => (
-    <button type="button" onClick={() => setTab(key)}
-      className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === key ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-      {label}
-    </button>
-  );
+  const fields = React.useMemo(() => fieldsFor(campaignId), [campaignId]);
+  const remove = async () => {
+    setBusy(true);
+    try { await handleDataEvent({ action: "delete", id: removing!._id } as DataChangeEvent); } catch (e) { toast.error(translateError((e as Error).message)); }
+    setBusy(false); setRemoving(null);
+  };
+  const reset = (set: (v: string) => void) => (v: string) => { set(v); setPage(1); };
+  const n = (r: RecordWithId, k: keyof typeof COUNTS) => Number(r[k] ?? 0);
+  const list = mapped.filter((r) => (!status || r.status === status) && (!campaign || r.campaignId === campaign) && (!q.trim() || `${r.name} ${r.campaignName} ${r.externalAdSetId}`.toLowerCase().includes(q.trim().toLowerCase())));
+  const total = (k: keyof typeof COUNTS) => list.reduce((t, r) => t + n(r, k), 0);
+  const dates = `${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`;
+  const count = (k: keyof typeof COUNTS, key: string, label: string, result: string, width = "4.5rem"): GridCol<RecordWithId> => ({
+    key, label, num: true, width, sort: (r) => n(r, k), total: total(k),
+    cell: (r) => (n(r, k) && canDoAction("sa-leads", "view") ? <Link title="Open these leads" onClick={(e) => e.stopPropagation()} to={`/sales-automation/leads?adset=${r._id}${result && `&result=${result}`}${dates}`} className="hover:text-primary hover:underline">{n(r, k)}</Link> : <span className={n(r, k) ? "" : "text-muted-foreground"}>{n(r, k)}</span>),
+  });
+  const leadCol = count("Leads", "leads", "Leads", "");
+  const canEdit = canDoAction("sa-ads", "edit");
+  const address = (r: RecordWithId) => setWebhookFor({ id: String(r._id), name: String(r.name) });
+  const cols: GridCol<RecordWithId>[] = [
+    { key: "name", label: "Ad set", sort: (r) => String(r.name), total: plural(list.length, "ad set"), cell: (r) => <RecordName name={String(r.name)} sub={campaignId ? (r.externalAdSetId ? `Meta ID ${r.externalAdSetId}` : "No Meta ID") : `${r.campaignName}${r.externalAdSetId ? ` · ${r.externalAdSetId}` : ""}`} onOpen={canEdit ? () => setForm({ id: String(r._id) }) : undefined} /> },
+    { key: "status", label: "Status", width: "6rem", cell: (r) => StatusCell(r.status) },
+    { key: "ads", label: "Ads", num: true, width: "4rem", sort: (r) => Number(r.totalAds), cell: (r) => <Link to={`/sales-automation/campaigns?tab=ads&open=${r.campaignId}`} onClick={(e) => e.stopPropagation()} className="hover:text-primary hover:underline">{String(r.totalAds)}</Link> },
+    { ...leadCol, cell: (r) => <Fig sub={n(r, "NewLeads") > 0 && `${n(r, "NewLeads")} new`}><b>{leadCol.cell(r)}</b></Fig> },
+    { key: "share", label: "Share", num: true, width: "4.5rem", sort: (r) => n(r, "Leads"), cell: (r) => (total("Leads") ? `${Math.round((n(r, "Leads") / total("Leads")) * 100)}%` : "—") },
+    count("Poor", "poor", "Poor", "Poor", "3.5rem"), count("Reached", "reached", "Reached", "Reached"), count("Visited", "visited", "Visited", "Visited"), count("Booked", "booked", "Booked", "Booked"),
+    { key: "last", label: "Last lead", width: "6rem", sort: (r) => String(r.lastAt) || null, cell: (r) => <span title={String(r.lastLeadAt)} className={r.lastAt ? "" : "text-muted-foreground"}>{r.lastAt ? ago(r.lastAt) : "None yet"}</span> },
+  ];
+  const wrong = error ?? reportError;
 
   return (
-    <SalesAutoShell
-      breadcrumbs={["Sales Automation", "Ad Sets"]}
-      title="Ad Sets"
-      subtitle="Each ad set has its own lead address — paste it into the matching ad set in Meta and its leads arrive here on their own, tagged with the campaign, ad set and ad."
-    >
-      <div className="space-y-6">
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-          <SalesAutoGlassCard label="Ad sets" value={mapped.length} sub={`${live} active`} icon={Layers} accentColor="#2563eb" />
-          <SalesAutoGlassCard label="Leads from ad sets" value={totalLeads} icon={Users} accentColor="#7c3aed" />
-          <SalesAutoGlassCard label="Campaigns" value={new Set(mapped.map((r) => r.campaignId)).size} icon={Link2} accentColor="#0891b2" />
-        </div>
-        <div className="flex gap-1 border-b border-border">{tabBtn("sets", "Ad Sets")}{tabBtn("report", "Lead Report")}</div>
-        {tab === "report" ? <LeadReport campaigns={campaignOptions} /> : isLoading || error ? (
-          <div className={`p-6 text-sm ${error ? "text-red-500" : "text-muted-foreground"}`}>{error ? "Couldn't load ad sets. Refresh the page to try again." : "Loading ad sets…"}</div>
-        ) : (
-          <MasterPage
-            title="Ad Set"
-            fields={fields}
-            columns={columns}
-            collapsibleAddForm
-            gridCols={3}
-            columnRenderers={{
-              name: (v, row) => TitleCell(v, row.platformName),
-              externalAdSetId: (v) => CodeCell(v),
-              totalLeads: CountCell,
-              budget: MoneyCell,
-              status: StatusCell,
-              totalAds: (v, row) => (
-                <Link to={`/sales-automation/ads?campaignId=${row.campaignId}`} className="text-primary hover:underline whitespace-nowrap">{String(v)} →</Link>
-              ),
-            }}
-            canCreate={canDoAction("sa-ads", "create")}
-            canEdit={canDoAction("sa-ads", "edit")}
-            canDelete={canDoAction("sa-ads", "delete")}
-            initialData={mapped}
-            onDataEvent={handleDataEvent}
-            rowActions={canDoAction("sa-ads", "edit") ? (row) => (
-              <button type="button" onClick={() => setWebhookFor({ id: String(row._id), name: String(row.name) })}
-                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                title="Show this ad set's lead address for Meta">
-                <Link2 size={13} /> Lead address
-              </button>
-            ) : undefined}
-            exportConfig={{ title: "Ad Sets", filename: "ad-sets", columns: exportColumns }}
-            viewConfig={{
-              title: "Ad Set Details",
-              fields: [
-                { key: "name", label: "Ad Set" },
-                { key: "campaignName", label: "Campaign" },
-                { key: "platformName", label: "Platform" },
-                { key: "externalCampaignId", label: "Meta Campaign ID" },
-                { key: "externalAdSetId", label: "Meta Ad Set ID" },
-                { key: "totalAds", label: "Ads" },
-                { key: "totalLeads", label: "Leads" },
-                { key: "lastLeadAt", label: "Last Lead" },
-                { key: "status", label: "Status", render: (v) => StatusCell(v) },
-              ],
-            }}
-          />
-        )}
-      </div>
-      <WebhookDialog adSet={webhookFor} onClose={() => setWebhookFor(null)} canRegenerate={canDoAction("sa-ads", "edit")} />
-    </SalesAutoShell>
+    <section className="overflow-hidden rounded-lg border border-border bg-card">
+      <GridBar search={q} onSearch={reset(setQ)} placeholder="Search ad sets" actions={<>
+        <ExportMenu data={list} columns={exportColumns} title="Ad Sets" filename="ad-sets" disabled={!list.length} />
+        {canDoAction("sa-ads", "create") && <button type="button" onClick={() => setForm({})} className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-semibold btn-module text-white"><Plus size={14} /> New ad set</button>}
+      </>}>
+        <GridSelect label="Any status" value={status} onChange={reset(setStatus)} options={["Active", "Paused", "Completed"].map((x) => [x, x] as const)} />
+        {!campaignId && <GridSelect label="Any campaign" value={campaign} onChange={reset(setCampaign)} options={[...new Map(mapped.map((r) => [String(r.campaignId), String(r.campaignName)] as const))]} />}
+      </GridBar>
+      {wrong ? <p className="p-6 text-sm text-red-600">{(wrong as Error).message}</p> : isLoading ? <p className="p-6 text-sm text-muted-foreground">Loading ad sets…</p> : (
+        <RecordGrid rows={list} cols={cols} id={(r) => r._id} sort={sort} onSort={setSort} page={page} onPage={setPage} onOpen={canEdit ? (r) => setForm({ id: String(r._id) }) : undefined}
+          empty={mapped.length ? "No ad sets match these filters." : "No ad sets yet. Add one, then paste its lead address into Meta so its leads arrive here on their own."}
+          menu={(r) => <RowMenu name={String(r.name)} actions={[
+            canEdit && { label: "Lead address", icon: Link2, onClick: () => address(r) },
+            canEdit && { label: "Edit", icon: Pencil, onClick: () => setForm({ id: String(r._id) }) },
+            canDoAction("sa-ads", "delete") && { label: "Delete", icon: Trash2, danger: true, onClick: () => setRemoving(r) },
+          ]} />} />
+      )}
+      {!!report?.noAdSetLeads && <p className="border-t border-border bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground"><b className="text-foreground tabular-nums">{report.noAdSetLeads}</b> more ad {report.noAdSetLeads === 1 ? "lead" : "leads"} came with no ad set (older leads, or sent without one).</p>}
+      {form && <FormDialog title={form.id ? "Edit ad set" : "New ad set"} onClose={() => setForm(null)}>
+        <MasterPage title="Ad Set" addWord="New" fields={fields} columns={[]} gridCols={3} hideTable initialData={mapped} onDataEvent={handleDataEvent} onFormClose={() => setForm(null)} requestEditId={form.id ?? null} requestEditKey={form.id ? Number(form.id) : null} />
+      </FormDialog>}
+      <DeleteDialog name={removing ? String(removing.name) : undefined} busy={busy} onClose={() => setRemoving(null)} onDelete={remove} note="It leaves this list and its lead address stops working. Its leads stay." />
+      <WebhookDialog adSet={webhookFor} onClose={() => setWebhookFor(null)} canRegenerate={canEdit} />
+    </section>
   );
 };
 
-export default SaAdSetMaster;
+export default AdSetsPanel;
