@@ -245,39 +245,6 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
   );
 }
 
-export function MovementLog({ items }: { items: AttendanceMovement[] }) {
-  return (
-    <div className="bg-card p-4" style={{ border: HR_RULE }}>
-      <p className={`${HR_HEAD} mb-3`}>Movement while on duty <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— from the app's location</span></p>
-      {!items.length && <p className="text-sm text-muted-foreground">No movement recorded yet. Trips outside the office, visits to other offices and location-off times appear here when the employee uses the Employee Portal App 1.1.0 or newer.</p>}
-      {items.length > 0 && (
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead><tr className={`${HR_LBL} text-left`}><th className="py-1.5 pr-3">What</th><th className="py-1.5 pr-3">From</th><th className="py-1.5 pr-3">To</th><th className="py-1.5 pr-3">Time</th><th className="py-1.5">Reason</th></tr></thead>
-          <tbody>
-            {items.map((m) => (
-              <tr key={m.movementId} className={`border-t border-foreground/10 align-top ${m.alert ? "bg-amber-500/10" : ""} ${m.autoDismissed ? "opacity-60" : ""}`}>
-                <td className="py-2 pr-3">{m.kind === "TrackingLost" ? <span className="text-destructive font-semibold">Tracking stopped (app closed)</span> : m.kind === "LocationOff" ? <span className="text-destructive font-semibold">Location turned off</span> : m.kind === "Visit" ? <span><b>{m.locationName ?? "Other office"}</b> <span className="text-xs text-muted-foreground">visit</span></span> : m.kind === "Travel" ? <span className="text-sky-700 dark:text-sky-400 font-semibold">{m.legLabel}{m.fromPlace ? <span className="block text-[0.6875rem] font-normal text-muted-foreground">from {m.fromPlace}</span> : null}</span> : <span className="text-amber-700 dark:text-amber-400 font-semibold">Outside office</span>}
-                  {m.confirmNote && m.kind !== "Travel" && <span className="block max-w-[22rem] text-[0.6875rem] font-normal text-muted-foreground">Confirmed: {m.confirmNote}</span>}</td>
-                <td className="py-2 pr-3 tabular-nums">{fmtTimeIst(m.start)}</td>
-                <td className="py-2 pr-3 tabular-nums">{m.end ? fmtTimeIst(m.end) : <span className="text-muted-foreground">{m.kind === "LocationOff" || m.kind === "TrackingLost" ? "still off" : "still there"}</span>}</td>
-                <td className="py-2 pr-3 tabular-nums">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</td>
-                <td className="py-2">{m.autoDismissed ? <span className="text-muted-foreground">Ignored — {m.dismissNote ?? "GPS drift"}</span>
-                  : m.kind === "Visit" ? <span className="text-muted-foreground">Office visit</span>
-                  : m.kind === "Travel" ? <span className="text-muted-foreground">{m.reason ?? "Travel between offices"}</span>
-                  : m.reason ?? (m.hasVisit ? <span className="text-muted-foreground">Went to another office</span>
-                  : m.skipped ? <span className="text-destructive font-semibold">Skipped — no reason given</span>
-                  : m.end || m.kind === "LocationOff" || m.kind === "TrackingLost" ? <span className="text-destructive">Reason not given yet</span> : "—")}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      )}
-    </div>
-  );
-}
-
 const POINT_TONE: Record<string, string> = { Inside: "text-emerald-700 dark:text-emerald-400", Outside: "text-amber-700 dark:text-amber-400", Office: "text-sky-700 dark:text-sky-400",
   Uncertain: "text-muted-foreground", LowAccuracy: "text-destructive", Jump: "text-destructive", Ignored: "text-muted-foreground" };
 /** Every GPS point of the day with its accuracy, distance and how it was judged (why a trip was or was not confirmed). */
@@ -406,7 +373,6 @@ export function RecordDetail({ id, canEdit }: { id: number; canEdit: boolean }) 
             <PunchEvidence rec={rec} />
 
             <TrackingReview items={data?.movements ?? []} attendanceId={id} canEdit={canEdit} />
-            <MovementLog items={data?.movements ?? []} />
             <LocationPointsLog points={data?.points ?? []} />
 
             {canEdit && (
@@ -1014,5 +980,5 @@ export function DayMovement({ employeeId, date }: { employeeId: number; date: st
     return /permission|forbidden|access|403/i.test(msg) ? <p className="text-sm text-muted-foreground">Movement is visible to users with the Punch details right.</p> : <p className="text-sm text-destructive">{msg}</p>;
   }
   if (id == null) return <p className="text-sm text-muted-foreground">No punch on this day, so no movement.</p>;
-  return <MovementLog items={recQ.data?.movements ?? []} />;
+  return recQ.data?.record ? <DayTimeline rec={recQ.data.record} movements={recQ.data.movements ?? []} /> : null;
 }
