@@ -113,6 +113,18 @@ router.get("/hr/not-marked", requirePageRight(HR, "view"), async (req, res) => {
   } catch (e) { fail(res, e, "GET /hr/not-marked"); }
 });
 
+// Employee-days without a punch in a period, with what HR marked (services/dayRoll.js).
+router.get("/hr/no-punch", requirePageRight(HR, "view"), async (req, res) => {
+  try {
+    const f = filtersOf(req.query);
+    if (!f.from || !f.to) return res.status(400).json({ error: "from and to are required" });
+    res.json(await require("../services/dayRoll").noPunchDays(getPool(), f));
+  } catch (e) {
+    if (e.status === 400) return res.status(400).json({ error: e.message });
+    fail(res, e, "GET /hr/no-punch");
+  }
+});
+
 // Every active employee on one day: present, absent, on leave, week off or holiday (services/dayRoll.js).
 router.get("/hr/day-roll", requirePageRight(HR, "view"), async (req, res) => {
   try {
