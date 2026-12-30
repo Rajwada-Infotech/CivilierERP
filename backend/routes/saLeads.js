@@ -19,7 +19,7 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
+const { LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_SQL, STUCK_SQL, SA_LIMITS, limitSql, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
 const { bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate } = require("../services/projectScope");
 const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
@@ -140,7 +140,7 @@ function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
     }
     if (text(q.interest) === "none") conds.push("l.Classification IS NULL");
     else if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
-    for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["team", "l.AssignedTeamLeadId"], ["campaign", "l.CampaignId"], ["adset", "l.AdSetId"], ["ad", "l.AdId"], ["lead", "l.Id"]]) {
+    for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["team", "l.AssignedTeamLeadId"], ["campaign", "l.CampaignId"], ["adset", "l.AdSetId"], ["ad", "l.AdId"], ["partner", "l.ChannelPartnerId"], ["lead", "l.Id"]]) {
       const id = parseId(q[key]);
       if (id !== null) { request.input(key, sql.Int, id); conds.push(`${column} = @${key}`); }
     }
@@ -149,11 +149,19 @@ function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
     money("budgetFrom", "ISNULL(l.BudgetMax, l.BudgetMin) > @budgetFrom");
     money("budgetTo", "ISNULL(l.BudgetMin, l.BudgetMax) <= @budgetTo");
     if (text(q.reason)) { request.input("reason", sql.NVarChar(100), text(q.reason)); conds.push(text(q.reason) === "none" ? "l.LostReason IS NULL" : "l.LostReason = @reason"); }
+    // "none": the leads that have none.
+    for (const [key, column] of [["source", LEAD_SOURCE_SQL], ["home", LEAD_HOME_SQL]]) {
+      if (text(q[key])) { request.input(key, sql.NVarChar(100), text(q[key]) === "none" ? "" : text(q[key])); conds.push(`${column} = @${key}`); }
+    }
+    for (const [key, column] of [["campaign", "l.CampaignId"], ["ad", "l.AdId"], ["partner", "l.ChannelPartnerId"]]) if (text(q[key]) === "none") conds.push(`${column} IS NULL`);
+    if (parseId(q.project) !== null) { request.input("project", sql.Int, parseId(q.project)); conds.push(LEAD_PROJECT_SQL); }
+    if (text(q.firstCall)) { request.input("firstCall", sql.NVarChar(10), text(q.firstCall)); conds.push(`EXISTS (SELECT 1 FROM (SELECT 1 AS One) z ${FIRST_CALL_SQL} WHERE called.Band = @firstCall)`); }
     // The day the lead came, was booked (its live booking) or was lost; both ends counted.
     const booking = (cond) => `EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.Id = l.CrmBookingId AND ${LIVE_BOOKING_SQL} AND bk.BookingDate ${cond})`;
+    const lost = (cond) => `l.Status = 'Lost' AND EXISTS (SELECT 1 FROM (SELECT 1 AS One) z ${STAGE_SINCE_SQL} WHERE stage.Since ${cond})`;
     for (const [key, cond] of [["from", "l.CreatedAt >= @from"], ["to", "l.CreatedAt < DATEADD(DAY, 1, @to)"],
       ["bookedFrom", booking(">= @bookedFrom")], ["bookedTo", booking("< DATEADD(DAY, 1, @bookedTo)")],
-      ["lostFrom", `l.Status = 'Lost' AND EXISTS (SELECT 1 FROM (SELECT 1 AS One) z ${STAGE_SINCE_SQL} WHERE stage.Since >= @lostFrom)`]]) {
+      ["lostFrom", lost(">= @lostFrom")], ["lostTo", lost("< DATEADD(DAY, 1, @lostTo)")]]) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(text(q[key]))) { request.input(key, sql.Date, text(q[key])); conds.push(cond); }
     }
     // `result` is how far the lead got: what the figures on Campaigns, Reports and the Dashboard open.
@@ -230,8 +238,8 @@ router.get("/list", readLeads, async (req, res) => {
 const CARDS = 10;
 const BOARD_FIGURES = {
   ...LEAD_FIGURES,
-  Quiet: `${OPEN} AND ISNULL(said.CreatedAt, l.CreatedAt) < DATEADD(DAY, -${QUIET_DAYS}, SYSDATETIME())`,
-  Stuck: `${OPEN} AND stage.Since < DATEADD(DAY, -${STUCK_DAYS}, SYSDATETIME())`,
+  Quiet: `${OPEN} AND ${QUIET_SQL}`,
+  Stuck: `${OPEN} AND ${STUCK_SQL}`,
 };
 const BOARD_COUNTS = Object.fromEntries(["Quiet", "Overdue", "NotGiven", "Stuck"].map((k) => [k, BOARD_FIGURES[k]]));
 router.get("/board", requirePageRight("sa-leads", "view"), async (req, res) => {
@@ -258,15 +266,16 @@ router.get("/board", requirePageRight("sa-leads", "view"), async (req, res) => {
         FROM (SELECT l.Status, ISNULL(l.BudgetMax, l.BudgetMin) AS Budget, DATEDIFF(DAY, stage.Since, SYSDATETIME()) AS Days ${FROM} WHERE ${conditions(stageReq).join(" AND ")}) x
         GROUP BY x.Status`),
       sumReq.query(`
-        SELECT COUNT(*) AS AllLeads, ISNULL(SUM(x.IsOpen), 0) AS OpenLeads, SUM(CASE WHEN x.IsOpen = 1 THEN x.Budget END) AS OpenBudget, ISNULL(SUM(x.Booked), 0) AS Booked,
+        SELECT ${limitSql("coldDays")} AS quietDays, ${limitSql("stuckDays")} AS stuckDays, COUNT(*) AS AllLeads, ISNULL(SUM(x.IsOpen), 0) AS OpenLeads, SUM(CASE WHEN x.IsOpen = 1 THEN x.Budget END) AS OpenBudget, ISNULL(SUM(x.Booked), 0) AS Booked,
           ${Object.keys(BOARD_COUNTS).map((k) => `ISNULL(SUM(x.${k}), 0) AS ${k}`).join(", ")}
         FROM (SELECT ISNULL(l.BudgetMax, l.BudgetMin) AS Budget, CASE WHEN ${OPEN} THEN 1 ELSE 0 END AS IsOpen, CASE WHEN l.Status = 'Booking' THEN 1 ELSE 0 END AS Booked,
             ${Object.entries(BOARD_COUNTS).map(([k, cond]) => `CASE WHEN ${cond} THEN 1 ELSE 0 END AS ${k}`).join(", ")}
           ${FROM} WHERE ${unflagged(sumReq).join(" AND ")}) x`),
     ]);
+    const { quietDays = SA_LIMITS.coldDays.value, stuckDays = SA_LIMITS.stuckDays.value, ...figures } = sums.recordset[0] ?? {};
     res.json({
-      stages: Object.fromEntries(stages.recordset.map(({ Status, ...s }) => [Status, s])), figures: sums.recordset[0], cards: await leadRows(pool, cards.recordset),
-      moves: STATUS_TRANSITIONS, lostReasons: LOST_REASONS, quietDays: QUIET_DAYS, stuckDays: STUCK_DAYS,
+      stages: Object.fromEntries(stages.recordset.map(({ Status, ...s }) => [Status, s])), figures, cards: await leadRows(pool, cards.recordset),
+      moves: STATUS_TRANSITIONS, lostReasons: LOST_REASONS, quietDays, stuckDays,
     });
   } catch (e) {
     console.error("[sa-leads] GET /board error:", e.message);

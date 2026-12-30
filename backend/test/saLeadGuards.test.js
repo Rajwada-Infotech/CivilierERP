@@ -404,7 +404,8 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       const { CAMPAIGN_SPEND_SQL } = require("../constants/saStatuses");
       expect(CAMPAIGN_SPEND_SQL).toContain("COALESCE(bills.Spend, ads.Typed, 0) AS CostSpent");
       expect(CAMPAIGN_SPEND_SQL).toContain("e.SaCampaignId = c.Id AND ISNULL(e.EStatus, '') NOT IN ('Draft', 'Rejected', 'Deleted', 'Cancelled')");
-      for (const f of ["saCampaigns.js", "saReports.js", "saDashboard.js"]) expect(read(`routes/${f}`)).toContain("AS (${CAMPAIGN_SPEND_SQL})");
+      for (const f of ["saCampaigns.js", "saDashboard.js"]) expect(read(`routes/${f}`)).toContain("AS (${CAMPAIGN_SPEND_SQL})");
+      expect(read("routes/saReports.js")).toContain("campaignFigures(pool, { from, to, all: true })");
     });
 
     test("the dashboard compares the same days of last month, and the whole of it on a month's last day", () => {
@@ -455,7 +456,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     });
 
     test("a report's date range includes the whole last day", () => {
-      expect(read("routes/saReports.js")).toContain("< DATEADD(DAY, 1, '${req.query.to}')");
+      expect(read("routes/saReports.js")).toContain("< DATEADD(DAY, 1, @to))");
     });
 
     test("spend reports give a salesperson or team lead no company figures; others see them", () => {
@@ -463,8 +464,19 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       const { ownFiguresOnly } = require("../services/saAccess");
       const as = (role) => ownFiguresOnly({ user: { userId: 5, role } });
       expect(["sales_person", "sales_team_lead", "super_admin"].map(as)).toEqual([true, true, false]);
-      for (const r of ["campaign-performance", "ad-performance", "daily-ad-performance", "cost-per-lead", "marketing-roi"])
-        expect(read("routes/saReports.js")).toMatch(new RegExp(`"/${r}".*spendReport`));
+      expect(read("routes/saReports.js")).toContain("const seesSpend = !ownFiguresOnly(req) &&");
+    });
+
+    test("every limit is in Setup's one list with a usual value inside its range, and a query reads it from there", () => {
+      const { SA_LIMITS, limitSql, STUCK_SQL, QUIET_SQL, NOT_CALLED_SQL } = require("../constants/saStatuses");
+      for (const l of Object.values(SA_LIMITS)) {
+        expect(l.value).toBeGreaterThanOrEqual(l.min);
+        expect(l.value).toBeLessThanOrEqual(l.max);
+        expect(l.group && l.label && l.note && l.unit).toBeTruthy();
+      }
+      expect(STUCK_SQL).toContain(limitSql("stuckDays"));
+      expect(QUIET_SQL).toContain(limitSql("coldDays"));
+      expect(NOT_CALLED_SQL).toContain(limitSql("notCalledDays"));
     });
 
     test("the partner list carries bank details, so editing a partner keeps them", () => {

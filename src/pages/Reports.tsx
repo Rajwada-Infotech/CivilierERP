@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell } from "@/components/sheet/Sheet";
@@ -11,6 +11,7 @@ import { ReportTable } from "@/pages/reports/ReportTable";
 import { ReportTile } from "@/pages/reports/ReportTile";
 import { SectionFilters } from "@/pages/reports/SectionFilters";
 import { MODULE_SECTIONS, REPORT_MAP } from "@/pages/reports/registry";
+import { salesReportDef, useSalesReports } from "@/pages/reports/defs/salesCrm";
 import type { ActiveFilter, CompanyOption, FilterState, FinYearOption, ReportDef } from "@/pages/reports/types";
 
 // ── Main page ─────────────────────────────────────────────────────────────────
@@ -23,11 +24,17 @@ const Reports: React.FC = () => {
   usePageRights("reports");
   const navigate = useNavigate();
   const { currentUser, canAccessPage } = useAuth();
+  // The sales reports are listed by the server: those this person may open.
+  const { data: sales } = useSalesReports();
+  const salesDefs = useMemo(() => (sales?.reports ?? []).map(salesReportDef), [sales]);
+  const reportOf = (id: string) => REPORT_MAP.get(id) ?? salesDefs.find((r) => r.id === id);
   const visibleSections = (
     currentUser?.role === "marketing_head"
       ? MODULE_SECTIONS.filter((s) => MARKETING_HEAD_SECTION_IDS.has(s.id))
       : MODULE_SECTIONS
-  ).filter((s) => !s.pageKey || canAccessPage(s.pageKey as never));
+  ).filter((s) => !s.pageKey || canAccessPage(s.pageKey as never))
+    .map((s) => (s.id === "sales-automation" ? { ...s, reportIds: salesDefs.map((r) => r.id) } : s))
+    .filter((s) => s.reportIds.length > 0);
 
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [projects, setProjects] = useState<{ id: number; name: string }[]>([]);
@@ -145,7 +152,7 @@ const Reports: React.FC = () => {
 
   const handleTileClick = (reportId: string) => {
     // Launcher tiles (Follow-Up performance reports) open their own page.
-    const routeTo = REPORT_MAP.get(reportId)?.route;
+    const routeTo = reportOf(reportId)?.route;
     if (routeTo) {
       navigate(routeTo);
       return;
@@ -199,10 +206,10 @@ const Reports: React.FC = () => {
           {visibleSections.map((section, si) => {
             const isOpen = openSection === section.id;
             const reports = section.reportIds
-              .map((id) => REPORT_MAP.get(id))
+              .map(reportOf)
               .filter(Boolean) as ReportDef[];
             const activeReportDef = activeReport
-              ? REPORT_MAP.get(activeReport)
+              ? reportOf(activeReport)
               : undefined;
             const reportHere =
               !!activeReport && section.reportIds.includes(activeReport);

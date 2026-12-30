@@ -80,21 +80,37 @@ const STAGE_SINCE_SQL = `OUTER APPLY (
             WHEN 'VisitScheduled' THEN (SELECT MIN(v.CreatedAt) FROM dbo.SaSiteVisit v WHERE v.LeadId = l.Id AND v.IsActive = 1)
             WHEN 'Visited' THEN (SELECT MIN(ISNULL(v.UpdatedAt, v.CreatedAt)) FROM dbo.SaSiteVisit v WHERE v.LeadId = l.Id AND v.IsActive = 1 AND v.Status = 'Completed') END,
           l.CreatedAt) AS Since) stage`;
-// The Stage Board's flags: nobody has spoken to an open lead for this many days, or it has stayed this long at one stage.
-const QUIET_DAYS = 7;
-const STUCK_DAYS = 14;
-// Interested, and nobody has spoken to them for that many days. For open leads; `said` as above.
-const GOING_COLD_SQL = `(l.Classification IN ('Hot', 'Warm') AND ISNULL(said.CreatedAt, l.CreatedAt) < DATEADD(DAY, -${QUIET_DAYS}, SYSDATETIME()))`;
-// With a salesperson for over a day and still never called.
-const NOT_CALLED_SQL = "(l.Status = 'Assigned' AND l.AssignedSalespersonId IS NOT NULL AND l.LastActivityAt IS NULL AND l.UpdatedAt < DATEADD(DAY, -1, SYSDATETIME()))";
-
-// Call outcomes where nobody was spoken to.
-const MISSED_CALLS_SQL = "('Not Answered', 'Busy', 'Switched Off')";
-
 // Why a lead was lost. The one list: the server checks it and sends it to the lead page.
 const LOST_REASONS = ["Price too high", "Bought elsewhere", "Location", "Loan refused", "Budget too low", "Not reachable", "Wrong number", "Only browsing", "Plan postponed", "Other"];
 // Lost for one of these, the lead counts as poor: the advertising reached the wrong person.
 const POOR_LEAD_REASONS = ["Wrong number", "Budget too low", "Only browsing", "Not reachable"];
+
+// The limits Sales Automation works with, changed in Setup (dbo.SaSetting); these values until then. The one list: Setup shows
+// it as it is, with the group each belongs to. `note` says what a limit changes.
+const SA_LIMITS = {
+  minLeads: { group: "Campaign advice", label: "Leads needed before advice", unit: "leads", value: 20, min: 1, max: 10000, note: "A campaign with fewer leads says “Too early to judge”." },
+  quietDays: { group: "Campaign advice", label: "Days without a lead", unit: "days", value: 7, min: 1, max: 365, note: "A running campaign with no lead for this long says “Review or stop”." },
+  bookingDays: { group: "Campaign advice", label: "Days to wait for the first booking", unit: "days", value: 60, min: 1, max: 1000, note: "A campaign with leads but no booking after this long says “Review or stop”." },
+  poorPercent: { group: "Campaign advice", label: "Poor leads", unit: "%", value: 40, min: 1, max: 100, note: `When this share of its leads is poor, a campaign says “Fix the audience”. Poor: lost for ${POOR_LEAD_REASONS.slice(0, -1).join(", ")} or ${POOR_LEAD_REASONS.at(-1)}.` },
+  notCalledDays: { group: "Leads", label: "Never called", unit: "days", value: 1, min: 1, max: 60, note: "A lead with a salesperson for longer than this, and still no call, counts as never called." },
+  coldDays: { group: "Leads", label: "Going cold", unit: "days", value: 7, min: 1, max: 365, note: "A lead nobody has spoken to for this long has gone quiet; a Hot or Warm one is going cold." },
+  stuckDays: { group: "Leads", label: "Stuck in a stage", unit: "days", value: 14, min: 1, max: 365, note: "A lead longer than this in one stage counts as stuck." },
+  dashboardDays: { group: "Dashboard and reports", label: "Days the Dashboard looks back", unit: "days", value: 90, min: 7, max: 1000, note: "Used for “From lead to booking” and “Why leads were lost”." },
+  callHours: { group: "Dashboard and reports", label: "Quick first call", unit: "hours", value: 1, min: 1, max: 72, note: "The first group of the First call report." },
+  callDays: { group: "Dashboard and reports", label: "Late first call", unit: "days", value: 3, min: 1, max: 60, note: "A first call after this many days counts as later." },
+};
+/** A limit as SQL, so a query always works with what Setup says. A subquery: it can't stand inside SUM or GROUP BY. */
+const limitSql = (key) => `CAST(ISNULL((SELECT Value FROM dbo.SaSetting WHERE SettingKey = '${key}'), ${SA_LIMITS[key].value}) AS INT)`;
+
+// A lead's flags. Quiet: nobody has spoken to it for so many days. Going cold: that, and it is interested. Stuck: too long at
+// one stage. Not called: with a salesperson too long without a call. For open leads; `said` and `stage` as above.
+const QUIET_SQL = `ISNULL(said.CreatedAt, l.CreatedAt) < DATEADD(DAY, -${limitSql("coldDays")}, SYSDATETIME())`;
+const GOING_COLD_SQL = `(l.Classification IN ('Hot', 'Warm') AND ${QUIET_SQL})`;
+const STUCK_SQL = `stage.Since < DATEADD(DAY, -${limitSql("stuckDays")}, SYSDATETIME())`;
+const NOT_CALLED_SQL = `(l.Status = 'Assigned' AND l.AssignedSalespersonId IS NOT NULL AND l.LastActivityAt IS NULL AND l.UpdatedAt < DATEADD(DAY, -${limitSql("notCalledDays")}, SYSDATETIME()))`;
+
+// Call outcomes where nobody was spoken to.
+const MISSED_CALLS_SQL = "('Not Answered', 'Busy', 'Switched Off')";
 
 // What a customer thought of a unit they were shown (dbo.SaLeadUnit.Reaction).
 const UNIT_REACTIONS = ["Liked", "Thinking", "NotLiked"];
@@ -173,13 +189,19 @@ const LEAD_RESULT_SQL = `
     FROM dbo.CrmBooking bk WHERE bk.Id = l.CrmBookingId AND ${LIVE_BOOKING_SQL}) b
   WHERE l.IsActive = 1`;
 
-// The limits the campaign advice works with, changed in Setup (dbo.SaSetting); these values until then.
-const SA_LIMITS = {
-  minLeads: { label: "Leads needed before advice", unit: "leads", value: 20, min: 1, max: 10000 },
-  quietDays: { label: "Days without a lead", unit: "days", value: 7, min: 1, max: 365 },
-  bookingDays: { label: "Days to wait for the first booking", unit: "days", value: 60, min: 1, max: 1000 },
-  poorPercent: { label: "Poor leads", unit: "%", value: 40, min: 1, max: 100 },
-};
+// Where a lead came from: its platform, else how it came (walk-in, referral …), else ''. And the home it wants.
+const LEAD_SOURCE_SQL = "COALESCE((SELECT sp.Name FROM dbo.SaSocialMediaPlatform sp WHERE sp.Id = l.PlatformId), NULLIF(l.SourceType, ''), '')";
+const LEAD_HOME_SQL = "COALESCE(NULLIF(l.BhkPreference, ''), NULLIF(l.PropertyType, ''), '')";
+/** A lead of one project (@project, its id): booked in it, brought by its campaign, or shown it. */
+const LEAD_PROJECT_SQL = `(EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.Id = l.CrmBookingId AND bk.ProjectId = @project)
+    OR EXISTS (SELECT 1 FROM dbo.SaCampaign pc WHERE pc.Id = l.CampaignId AND pc.ProjectId = @project)
+    OR EXISTS (SELECT 1 FROM dbo.SaSiteVisit pv JOIN dbo.enterprise pe ON pe.id = @project AND pe.name = pv.ProjectName WHERE pv.LeadId = l.Id AND pv.IsActive = 1))`;
+// How soon a lead got its first call (called.Band), by the limits of Setup. A meeting or visit counts as a call.
+const FIRST_CALL_SQL = `OUTER APPLY (SELECT CASE WHEN f.At IS NULL THEN 'never'
+          WHEN DATEDIFF(MINUTE, l.CreatedAt, f.At) <= 60 * ${limitSql("callHours")} THEN 'quick'
+          WHEN CAST(f.At AS DATE) = CAST(l.CreatedAt AS DATE) THEN 'day'
+          WHEN DATEDIFF(DAY, l.CreatedAt, f.At) <= ${limitSql("callDays")} THEN 'days' ELSE 'later' END AS Band
+        FROM (SELECT MIN(a.CreatedAt) AS At FROM dbo.SaLeadActivity a WHERE a.LeadId = l.Id AND a.${TALKED_SQL}) f) called`;
 
 // Spend per campaign: every campaign with its ad count and CostSpent. The Finance bills that name the campaign (all but
 // drafts, rejected and deleted ones, GST included); with no bill, what was typed as "Manual Spend" on its ads. The one
@@ -193,4 +215,4 @@ const CAMPAIGN_SPEND_SQL = `
     WHERE e.SaCampaignId = c.Id AND ${CAMPAIGN_BILL_SQL}) bills
 `;
 
-module.exports = { LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_DAYS, STUCK_DAYS, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { limitSql, QUIET_SQL, STUCK_SQL, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, nextFollowupSql, taskDueAt, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

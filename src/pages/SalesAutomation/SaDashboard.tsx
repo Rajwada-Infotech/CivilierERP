@@ -33,10 +33,12 @@ const leadsPath = (o: Record<string, string | number>) => `${SA}/leads?${new URL
 
 // What "Waiting on someone" checks — counts from GET /api/sa/dashboard/attention.
 // Hot items are the ones costing leads right now. A null count (approvals, for non-admins) leaves the item out entirely.
-const ATTENTION = [
+// The days are Setup's.
+type Limits = { notCalledDays: number; coldDays: number };
+const ATTENTION: { key: string; label: string; note: string | ((a: Limits) => string); path: string; hot: boolean }[] = [
   { key: "followupsOverdue", label: "Follow-ups overdue", note: "Promised call date has passed", path: `${SA}/calls?figure=Overdue`, hot: true },
-  { key: "notCalled", label: "Leads never called", note: "With a salesperson over a day, no call yet", path: leadsPath({ figure: "NotCalled" }), hot: true },
-  { key: "goingCold", label: "Interested, going cold", note: "Hot or warm, not spoken to for 7 days", path: leadsPath({ figure: "GoingCold" }), hot: true },
+  { key: "notCalled", label: "Leads never called", note: (a: Limits) => `With a salesperson over ${plural(a.notCalledDays, "day")}, no call yet`, path: leadsPath({ figure: "NotCalled" }), hot: true },
+  { key: "goingCold", label: "Interested, going cold", note: (a: Limits) => `Hot or warm, not spoken to for ${plural(a.coldDays, "day")}`, path: leadsPath({ figure: "GoingCold" }), hot: true },
   { key: "visitsToday", label: "Site visits today", note: "Scheduled for today, not yet completed", path: `${SA}/site-visits`, hot: false },
   { key: "toDistribute", label: "Waiting to be distributed", note: "No team lead or no salesperson yet", path: `${SA}/distribution`, hot: false },
   { key: "tasksOverdue", label: "Tasks overdue", note: "Past their due date, not done", path: `${SA}/lead-tasks`, hot: false },
@@ -57,7 +59,7 @@ const CSS = `
 .crm-sheet .bar { display: grid; align-items: center; gap: 12px; padding: 6px 0; font-size: 13px; }
 .crm-sheet .track { height: 10px; background: var(--rule-soft); display: block; }
 .crm-sheet .track > span { display: block; height: 10px; background: var(--blue); }
-.crm-sheet .months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
+.crm-sheet .months { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 @media (min-width: 1024px) { .crm-sheet .even { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1023px) { .crm-sheet .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .crm-sheet .months { gap: 3px; } }
@@ -99,7 +101,7 @@ const SaDashboard: React.FC = () => {
 
   const attention = useMemo(() => {
     const a = waiting.data ?? {};
-    const items = ATTENTION.filter((i) => a[i.key] != null).map((i) => ({ ...i, count: n0(a[i.key]) }));
+    const items = ATTENTION.filter((i) => a[i.key] != null).map((i) => ({ ...i, note: typeof i.note === "function" ? i.note(a) : i.note, count: n0(a[i.key]) }));
     const open = items.filter((i) => i.count > 0).sort((x, y) => Number(y.hot) - Number(x.hot) || y.count - x.count);
     return { open, clear: items.filter((i) => i.count === 0), max: Math.max(1, ...open.map((i) => i.count)) };
   }, [waiting.data]);
@@ -350,7 +352,7 @@ const SaDashboard: React.FC = () => {
         {shown.includes("team") && <Detail tag={tag("team")} title="Team this month" note={o?.team ? `${plural(o.team.teams.length, "team")} · ${plural(people, "salesperson", "salespeople")}` : undefined}>{part(team)}</Detail>}
 
         <div className="grid2">
-          <Detail tag={tag("trend")} title="Leads and bookings" note="Last 12 months">{part(trend, 160)}</Detail>
+          <Detail tag={tag("trend")} title="Leads and bookings" note={o ? `Last ${o.trend.length} months` : undefined}>{part(trend, 160)}</Detail>
           <Detail tag={tag("lost")} title="Why leads were lost" note={o ? `Last ${o.backDays} days · ${fmtInt(o.lost.reduce((n, l) => n + l.Leads, 0))} lost` : undefined}>{part(lost)}</Detail>
         </div>
       </div>

@@ -317,15 +317,9 @@ const TargetsTab: React.FC<{ canSet: boolean }> = ({ canSet }) => {
   );
 };
 
-// ─── Limits of the campaign advice ───────────────────────────────────────────
+// ─── Limits of the advice, flags and reports ───────────────────────────────────────────
 
-interface Limit { key: string; label: string; unit: string; min: number; max: number; usual: number; value: number }
-const LIMIT_NOTES: Record<string, string> = {
-  minLeads: "A campaign with fewer leads says “Too early to judge”.",
-  quietDays: "A running campaign with no lead for this long says “Review or stop”.",
-  bookingDays: "A campaign with leads but no booking after this long says “Review or stop”.",
-  poorPercent: "When this share of its leads is poor, a campaign says “Fix the audience”. Poor: lost for Wrong number, Budget too low, Only browsing or Not reachable.",
-};
+interface Limit { key: string; group: string; label: string; note: string; unit: string; min: number; max: number; usual: number; value: number }
 const LimitsTab: React.FC<{ canSet: boolean }> = ({ canSet }) => {
   const qc = useQueryClient();
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -345,13 +339,14 @@ const LimitsTab: React.FC<{ canSet: boolean }> = ({ canSet }) => {
   };
   return (
     <form onSubmit={save} className="space-y-4">
-      <p className="text-sm text-muted-foreground">Campaigns uses these to say what each campaign needs. They only change the advice: nothing is stopped or blocked by them.</p>
-      <section className="divide-y divide-border rounded-xl border border-border bg-card">
-        {data.map((l) => (
+      <p className="text-sm text-muted-foreground">These decide what the advice, flags and reports say. Nothing is stopped or blocked by them.</p>
+      {[...new Set(data.map((l) => l.group))].map((group) => <section key={group} className="divide-y divide-border rounded-xl border border-border bg-card">
+        <h2 className="bg-muted/40 px-4 py-2 text-sm font-semibold text-foreground">{group}</h2>
+        {data.filter((l) => l.group === group).map((l) => (
           <label key={l.key} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
             <span className="min-w-0 flex-1 basis-64">
               <span className="block text-sm font-medium text-foreground">{l.label}</span>
-              <span className="block text-xs text-muted-foreground">{LIMIT_NOTES[l.key]} Usual: {l.usual}{l.unit === "%" ? "%" : ` ${l.unit}`}.</span>
+              <span className="block text-xs text-muted-foreground">{l.note} Usual: {l.usual}{l.unit === "%" ? "%" : ` ${l.unit}`}.</span>
             </span>
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               <input type="number" min={l.min} max={l.max} step="1" required disabled={!canSet} value={edits[l.key] ?? String(l.value)}
@@ -360,13 +355,13 @@ const LimitsTab: React.FC<{ canSet: boolean }> = ({ canSet }) => {
             </span>
           </label>
         ))}
-      </section>
+      </section>)}
       {canSet && <button type="submit" disabled={saving || !Object.keys(edits).length} className="min-h-9 px-4 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">{saving ? "Saving…" : "Save limits"}</button>}
     </form>
   );
 };
 
-const TABS = [{ key: "teams", label: "Teams" }, { key: "targets", label: "Monthly Targets" }, { key: "limits", label: "Advice Limits" }] as const;
+const TABS = [{ key: "teams", label: "Teams" }, { key: "targets", label: "Monthly Targets" }, { key: "limits", label: "Limits" }] as const;
 
 const SaTeamManagement: React.FC = () => {
   usePageRights("sa-teams");

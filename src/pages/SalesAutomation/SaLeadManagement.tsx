@@ -343,9 +343,10 @@ const BUDGETS = [[0, 50], [50, 100], [100, 200], [200, 0]].map(([from, to]) => (
   label: !from ? `Up to ${rupees(to * LAKH)}` : !to ? `Above ${rupees(from * LAKH)}` : `${rupees(from * LAKH)} – ${rupees(to * LAKH)}`,
 }));
 // Filters that come with a link from Campaigns, a report or the dashboard: how far the lead got, its ad, the days it came.
-const LINKED = ["result", "ad", "adset", "team", "reason", "from", "to", "bookedFrom", "bookedTo", "lostFrom"];
+const LINKED = ["result", "ad", "adset", "team", "reason", "from", "to", "bookedFrom", "bookedTo", "lostFrom", "lostTo", "source", "home", "partner", "project", "firstCall"];
 // Figures only the Dashboard opens: they have no button above the list.
 const LINKED_FIGURES: Record<string, string> = { OpenLeads: "Open leads", GoingCold: "Interested, going cold", NotCalled: "Never called" };
+const FIRST_CALLS: Record<string, string> = { quick: "Called quickly", day: "Called the same day", days: "Called in the next days", later: "Called late", never: "Never called" };
 const RESULTS: Record<string, string> = { Reached: "Spoken to", Visited: "Visited", Booked: "Booked", Cancelled: "Booking cancelled", Lost: "Lost", Poor: "Poor leads" };
 const FILTER_KEYS = ["q", "stage", "crm", "figure", "interest", "salesperson", "campaign", "budget", ...LINKED];
 
@@ -672,13 +673,16 @@ const SaLeadManagement: React.FC = () => {
             </div>
             {anyFilter && <button type="button" onClick={() => only({})} className="inline-flex items-center gap-1 min-h-9 px-2 text-xs text-primary hover:underline"><X size={13} /> Clear</button>}
           </div>
-          {(LINKED.some((k) => get(k)) || LINKED_FIGURES[get("figure")] || get("interest") === "none") && (
+          {(LINKED.some((k) => get(k)) || LINKED_FIGURES[get("figure")] || get("interest") === "none" || get("campaign") === "none") && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span className="text-muted-foreground">Showing</span>
               {([
-                ["result", RESULTS[get("result")]], ["ad", get("ad") && "Leads of one ad"], ["adset", get("adset") && "Leads of one ad set"],
+                ["result", RESULTS[get("result")]], ["ad", get("ad") && (get("ad") === "none" ? "No ad" : "Leads of one ad")], ["adset", get("adset") && "Leads of one ad set"],
                 ["figure", LINKED_FIGURES[get("figure")]], ["interest", get("interest") === "none" && "Not rated"], ["team", get("team") && "Leads of one team"],
-                ["reason", get("reason") && (get("reason") === "none" ? "No reason given" : get("reason"))], ["lostFrom", get("lostFrom") && `Lost from ${fmtDay(get("lostFrom"))}`],
+                ["reason", get("reason") && (get("reason") === "none" ? "No reason given" : get("reason"))], ["lostFrom", get("lostFrom") && `Lost from ${fmtDay(get("lostFrom"))}`], ["lostTo", get("lostTo") && `Lost up to ${fmtDay(get("lostTo"))}`],
+                ["source", get("source") && (get("source") === "none" ? "Source not noted" : sourceLabel(get("source")))], ["home", get("home") && (get("home") === "none" ? "Home not noted" : get("home"))],
+                ["partner", get("partner") && (get("partner") === "none" ? "No channel partner" : "Leads of one channel partner")], ["campaign", get("campaign") === "none" && "No campaign"],
+                ["project", get("project") && "Leads of one project"], ["firstCall", FIRST_CALLS[get("firstCall")]],
                 ["bookedFrom", get("bookedFrom") && `Booked from ${fmtDay(get("bookedFrom"))}`], ["bookedTo", get("bookedTo") && `Booked up to ${fmtDay(get("bookedTo"))}`],
                 ["from", get("from") && `Came from ${fmtDay(get("from"))}`], ["to", get("to") && `Came up to ${fmtDay(get("to"))}`],
               ] as const).map(([k, text]) => text && (

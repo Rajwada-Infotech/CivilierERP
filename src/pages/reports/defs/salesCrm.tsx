@@ -1,212 +1,53 @@
-import { TrendingUp, BarChart3, ArrowDownToLine, BookOpen, ClipboardList, FileBarChart2, Users, Clock, GitPullRequest, Banknote, Wrench, Receipt, AlertCircle, FileText, IndianRupee, Boxes, Warehouse, XCircle, Wallet, Megaphone, Target, PhoneCall, MapPinned, Percent } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { BarChart3, ArrowDownToLine, BookOpen, ClipboardList, FileBarChart2, Users, Clock, GitPullRequest, Banknote, Wrench, Receipt, AlertCircle, FileText, IndianRupee, Boxes, Warehouse, XCircle, Megaphone, PhoneCall, MapPinned, Percent } from "lucide-react";
+import { cost, fmtPct } from "@/components/sa/saCells";
+import { sourceLabel } from "@/components/sa/leadStages";
+import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
+import { formatINR } from "@/utils/formatCurrency";
 import { fmt } from "@/pages/reports/format";
 import type { ReportDef } from "@/pages/reports/types";
 
-// Sales Automation and CRM reports. Part of the one report list assembled in ../registry.ts.
-export const SALES_CRM_REPORTS: ReportDef[] = [
-  // ── Sales Automation / CRM reports ──────────────────────────────────────────
-  {
-    id: "sa-lead-source",
-    label: "Lead Source Report",
-    description: "Leads by platform, bookings & losses",
-    icon: Target,
-    color: "#ec4899",
-    apiPath: "/api/sa/reports/lead-source",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Platform", accessor: "Platform" },
-      { header: "Total Leads", accessor: "TotalLeads" },
-      { header: "Bookings", accessor: "Bookings" },
-      { header: "Lost", accessor: "Lost" },
-    ],
-  },
-  {
-    id: "sa-campaign-performance",
-    label: "Campaign Performance",
-    description: "Ad campaigns, spend, leads & conversion",
-    icon: Megaphone,
-    color: "#f472b6",
-    apiPath: "/api/sa/reports/campaign-performance",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Code", accessor: "CampaignCode" },
-      { header: "Name", accessor: "Name" },
-      { header: "Budget", accessor: (r) => fmt(r.Budget as number) },
-      { header: "Status", accessor: "Status" },
-      { header: "Total Ads", accessor: "TotalAds" },
-      { header: "Total Leads", accessor: "TotalLeads" },
-      { header: "Cost Spent", accessor: (r) => fmt(r.CostSpent as number) },
-      { header: "Bookings", accessor: "Bookings" },
-      { header: "Conversion %", accessor: (r) => (r.ConversionPct != null ? `${r.ConversionPct}%` : "—") },
-    ],
-  },
-  {
-    id: "sa-ad-performance",
-    label: "Advertisement Performance",
-    description: "Per-ad spend, leads, ROI & conversion",
-    icon: BarChart3,
-    color: "#db2777",
-    apiPath: "/api/sa/reports/ad-performance",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Ad Name", accessor: "Name" },
-      { header: "Campaign", accessor: "CampaignName" },
-      { header: "Status", accessor: "Status" },
-      { header: "Budget", accessor: (r) => fmt(r.Budget as number) },
-      { header: "Spent", accessor: (r) => fmt(r.Spent as number) },
-      { header: "Leads Generated", accessor: "LeadsGenerated" },
-      { header: "Bookings", accessor: "Bookings" },
-      { header: "Cost / Lead", accessor: (r) => fmt(r.CostPerLead as number) },
-      { header: "Conversion Rate", accessor: (r) => (r.ConversionRate != null ? `${r.ConversionRate}%` : "—") },
-      { header: "ROI %", accessor: (r) => (r.RoiPercent != null ? `${r.RoiPercent}%` : "—") },
-    ],
-  },
-  {
-    id: "sa-daily-ad-performance",
-    label: "Daily Reach & Cost",
-    description: "Day-wise reach, spend & cost per lead",
-    icon: TrendingUp,
-    color: "#c026d3",
-    apiPath: "/api/sa/reports/daily-ad-performance",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Date", accessor: (r) => (r.ReportDate ? String(r.ReportDate).slice(0, 10) : "—") },
-      { header: "Ad Name", accessor: "AdName" },
-      { header: "Campaign", accessor: "CampaignName" },
-      { header: "Daily Reach", accessor: "DailyReach" },
-      { header: "Daily Cost", accessor: (r) => fmt(r.DailyCost as number) },
-      { header: "Cost / Lead", accessor: (r) => fmt(r.CostPerLead as number) },
-    ],
-  },
-  {
-    id: "sa-cost-per-lead",
-    label: "Cost Per Lead",
-    description: "Campaign spend vs leads generated",
-    icon: Percent,
-    color: "#a21caf",
-    apiPath: "/api/sa/reports/cost-per-lead",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Campaign", accessor: "CampaignName" },
-      { header: "Code", accessor: "CampaignCode" },
-      { header: "Total Spent", accessor: (r) => fmt(r.TotalSpent as number) },
-      { header: "Total Leads", accessor: "TotalLeads" },
-      { header: "Cost / Lead", accessor: (r) => fmt(r.CostPerLead as number) },
-    ],
-  },
-  {
-    id: "sa-sales-performance",
-    label: "Sales Performance",
-    description: "Per-salesperson leads, calls, visits & bookings",
-    icon: Users,
-    color: "#7c3aed",
-    apiPath: "/api/sa/reports/sales-performance",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Salesperson", accessor: "SalespersonName" },
-      { header: "Leads Handled", accessor: "LeadsHandled" },
-      { header: "Calls Made", accessor: "CallsMade" },
-      { header: "Site Visits", accessor: "SiteVisits" },
-      { header: "Bookings", accessor: "Bookings" },
-    ],
-  },
-  {
-    id: "sa-team-leader-performance",
-    label: "Team Leader Performance",
-    description: "Lead distribution & team bookings by team lead",
-    icon: Users,
-    color: "#6d28d9",
-    apiPath: "/api/sa/reports/team-leader-performance",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Team Lead", accessor: "TeamLeadName" },
-      { header: "Leads Received", accessor: "LeadsReceived" },
-      { header: "Leads Distributed", accessor: "LeadsDistributed" },
-      { header: "Pending Distribution", accessor: "PendingDistribution" },
-      { header: "Team Bookings", accessor: "TeamBookings" },
-    ],
-  },
-  {
-    id: "sa-executive-performance",
-    label: "Executive Performance",
-    description: "Site-visit assignment & completion by executive",
-    icon: PhoneCall,
-    color: "#9333ea",
-    apiPath: "/api/sa/reports/executive-performance",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Executive", accessor: "ExecutiveName" },
-      { header: "Visits Assigned", accessor: "VisitsAssigned" },
-      { header: "Visits Completed", accessor: "VisitsCompleted" },
-      { header: "Visits No Show", accessor: "VisitsNoShow" },
-      { header: "Visits Cancelled", accessor: "VisitsCancelled" },
-    ],
-  },
-  {
-    id: "sa-inquiry-status",
-    label: "Inquiry Status",
-    description: "Lead count by current status",
-    icon: ClipboardList,
-    color: "#8b5cf6",
-    apiPath: "/api/sa/reports/inquiry-status",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Status", accessor: "Status" },
-      { header: "Count", accessor: "Cnt" },
-    ],
-  },
-  {
-    id: "sa-site-visit",
-    label: "Site Visit Report",
-    description: "Scheduled & completed site visits",
-    icon: MapPinned,
-    color: "#a855f7",
-    apiPath: "/api/sa/reports/site-visit",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Customer", accessor: "CustomerName" },
-      { header: "Mobile", accessor: "Mobile" },
-      { header: "Project", accessor: "ProjectName" },
-      { header: "Executive", accessor: "ExecutiveName" },
-      { header: "Preferred Date", accessor: (r) => (r.PreferredDate ? String(r.PreferredDate).slice(0, 10) : "—") },
-      { header: "Status", accessor: "Status" },
-    ],
-  },
-  {
-    id: "sa-booking-conversion",
-    label: "Booking Conversion",
-    description: "Campaign funnel: leads → visits → bookings",
-    icon: GitPullRequest,
-    color: "#d946ef",
-    apiPath: "/api/sa/reports/booking-conversion",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Campaign", accessor: "CampaignName" },
-      { header: "Code", accessor: "CampaignCode" },
-      { header: "Total Leads", accessor: "TotalLeads" },
-      { header: "Visited", accessor: "Visited" },
-      { header: "Booked", accessor: "Booked" },
-      { header: "Conversion Rate", accessor: (r) => (r.ConversionRate != null ? `${r.ConversionRate}%` : "—") },
-    ],
-  },
-  {
-    id: "sa-marketing-roi",
-    label: "Marketing ROI",
-    description: "Campaign spend vs revenue generated",
-    icon: Wallet,
-    color: "#e879f9",
-    apiPath: "/api/sa/reports/marketing-roi",
-    filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
-    columns: [
-      { header: "Campaign", accessor: "CampaignName" },
-      { header: "Code", accessor: "CampaignCode" },
-      { header: "Total Spent", accessor: (r) => fmt(r.TotalSpent as number) },
-      { header: "Total Revenue", accessor: (r) => fmt(r.TotalRevenue as number) },
-      { header: "ROI", accessor: (r) => (r.ROI != null ? `${r.ROI}%` : "—") },
-    ],
-  },
+// ── Sales Automation: the list, names and columns come from the server (backend/routes/saReports.js), for the Sales Reports
+// page and the main Reports section alike.
+export interface SalesColumn { key: string; label: string; type: "text" | "int" | "money" | "cost" | "pct"; words?: "source"; top?: boolean; open?: { page: "leads" | "visits"; at: Record<string, string>; dates: [string, string] } }
+export interface SalesReport { key: string; label: string; note: string; person: boolean; project: boolean; groups: { key: string; label: string }[]; columns: SalesColumn[] }
+interface SalesReportList {
+  reports: SalesReport[]; people: { Id: number; Name: string }[]; projects: { Id: number; Name: string }[];
+  periods: { key: string; label: string; from: string; to: string; usual?: boolean }[];
+}
+export const SALES_REPORTS_API = "/api/sa/reports";
 
-  // ── CRM reports ──────────────────────────────────────────────────────────────
+export const useSalesReports = () =>
+  useQuery<SalesReportList>({
+    queryKey: ["sa-reports"],
+    queryFn: async () => {
+      const res = await fetchWithAuth(`${SALES_REPORTS_API}/`);
+      if (!res.ok) throw await failure(res, "Couldn't load the reports.");
+      return res.json();
+    },
+    staleTime: 5 * 60_000,
+  });
+
+/** One figure as it is shown; `exact` for a file: the whole amount. */
+export const salesCell = (c: SalesColumn, row: Record<string, unknown>, exact = false): string => {
+  const v = row[c.key];
+  if (v === null || v === undefined || v === "") return "—";
+  if (c.type === "text") return c.words === "source" ? sourceLabel(v) : String(v);
+  const n = Number(v);
+  if (c.type === "pct") return fmtPct(n);
+  if (c.type === "int") return n.toLocaleString("en-IN");
+  return n > 0 ? (exact ? formatINR(n) : cost(n)) : "—";
+};
+
+/** A sales report as an entry of the main Reports section. */
+export const salesReportDef = (r: SalesReport): ReportDef => ({
+  id: `sa-${r.key}`, label: r.label, description: r.note, icon: Megaphone, color: "#d946ef", apiPath: `${SALES_REPORTS_API}/${r.key}`,
+  filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to", projectParam: r.project ? "project" : null, dataKey: "rows" },
+  columns: r.columns.map((c) => ({ header: c.label, accessor: (row) => salesCell(c, row, true) })),
+});
+
+// CRM reports. Part of the one report list assembled in ../registry.ts.
+export const SALES_CRM_REPORTS: ReportDef[] = [
   {
     id: "crm-booking-register",
     label: "Booking Register",

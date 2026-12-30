@@ -164,7 +164,7 @@ const fail = (res, tag, e) => {
 };
 
 // ─── Limits ──────────────────────────────────────────────────────────────────
-// What the campaign advice works with (SA_LIMITS), as changed here.
+// The limits Sales Automation works with (SA_LIMITS), as changed here.
 async function readLimits(pool) {
   const r = await pool.request().query("SELECT SettingKey, Value FROM dbo.SaSetting");
   const saved = Object.fromEntries(r.recordset.map((x) => [x.SettingKey, Number(x.Value)]));
@@ -174,7 +174,7 @@ async function readLimits(pool) {
 router.get("/limits", requirePageRight("sa-teams", "view"), async (_req, res) => {
   try {
     const now = await readLimits(getPool());
-    res.json(Object.entries(SA_LIMITS).map(([key, l]) => ({ key, label: l.label, unit: l.unit, min: l.min, max: l.max, usual: l.value, value: now[key] })));
+    res.json(Object.entries(SA_LIMITS).map(([key, l]) => ({ key, group: l.group, label: l.label, note: l.note, unit: l.unit, min: l.min, max: l.max, usual: l.value, value: now[key] })));
   } catch (e) { fail(res, "GET /limits", e); }
 });
 
@@ -201,12 +201,17 @@ router.put("/limits", requirePageRight("sa-teams", "edit"), async (req, res) => 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const add = (list, k) => (list.some((x) => x?.[k] != null) ? list.reduce((n, x) => n + Number(x?.[k] || 0), 0) : null);
 
-/** Every team with its people, their targets for the month ("2026-12") and what they booked in it. */
-async function monthTargets(pool, month) {
+const sumTargets = (list) => {
+  const t = { Bookings: add(list, "Bookings"), Value: add(list, "Value") };
+  return t.Bookings != null || t.Value != null ? t : null;
+};
+
+/** Every team with its people, their targets for the month ("2026-12") and what they booked in it. With `months`, the
+ *  targets of all those months added up (the reports). */
+async function monthTargets(pool, month, months = [month]) {
   const ask = (q) => pool.request().input("m", sql.Date, `${month}-01`).query(q).then((r) => r.recordset);
   const [targets, teams, people, booked] = await Promise.all([
-    ask(`SELECT t.UserId, t.TeamId, t.Bookings, t.Value, t.FromMonth FROM dbo.SaTarget t
-      WHERE t.FromMonth = (SELECT MAX(x.FromMonth) FROM dbo.SaTarget x WHERE x.FromMonth <= @m AND ISNULL(x.UserId, 0) = ISNULL(t.UserId, 0) AND ISNULL(x.TeamId, 0) = ISNULL(t.TeamId, 0))`),
+    ask("SELECT UserId, TeamId, Bookings, Value, FromMonth, CONVERT(CHAR(7), FromMonth, 126) AS Month FROM dbo.SaTarget WHERE FromMonth <= @m ORDER BY FromMonth DESC"),
     ask("SELECT t.Id, t.Name, t.TeamLeadUserId, u.name AS TeamLeadName FROM dbo.SaTeam t JOIN dbo.Users u ON u.id = t.TeamLeadUserId WHERE t.IsActive = 1 ORDER BY t.Name"),
     ask(`SELECT u.id AS Id, u.name AS Name, u.email AS Email, st.TeamId FROM dbo.Users u JOIN dbo.Role r ON r.RId = u.RoleId
       LEFT JOIN dbo.SaSalesTeam st ON st.MemberUserId = u.id AND st.IsActive = 1
@@ -218,23 +223,25 @@ async function monthTargets(pool, month) {
       FROM r WHERE r.Booked = 1 AND r.BookingDate >= DATEADD(MONTH, -3, @m) AND r.BookingDate < DATEADD(MONTH, 1, @m)
       GROUP BY r.AssignedSalespersonId, r.AssignedTeamLeadId`),
   ]);
-  const targetOf = (key, id) => {
-    const t = targets.find((x) => x[key] === id);
+  // The latest target set by that month.
+  const targetOf = (key, id, by = month) => {
+    const t = targets.find((x) => x[key] === id && x.Month <= by);
     return t && (t.Bookings != null || t.Value != null) ? { Bookings: t.Bookings, Value: t.Value, FromMonth: t.FromMonth } : null;
   };
+  const over = (at) => (months.length === 1 ? at(months[0]) : sumTargets(months.map(at)));
   // Last three months' bookings, so a target can be set against what was really done.
   const did = (match) => {
     const rows = booked.filter(match);
     return { Booked: add(rows, "Bookings") || 0, BookedValue: add(rows, "Value") || 0, LastThree: add(rows, "Earlier") || 0 };
   };
-  const all = people.map((p) => ({ ...p, Target: targetOf("UserId", p.Id), ...did((b) => b.UserId === p.Id) }));
+  const all = people.map((p) => ({ ...p, Target: over((m) => targetOf("UserId", p.Id, m)), ...did((b) => b.UserId === p.Id) }));
   return {
     month,
     teams: teams.map((t) => {
       const members = all.filter((p) => p.TeamId === t.Id);
       const own = targetOf("TeamId", t.Id);
-      const sum = { Bookings: add(members.map((m) => m.Target), "Bookings"), Value: add(members.map((m) => m.Target), "Value") };
-      return { ...t, Own: own, Target: own || (sum.Bookings != null || sum.Value != null ? sum : null), ...did((b) => b.LeadId === t.TeamLeadUserId), members };
+      const Target = over((m) => targetOf("TeamId", t.Id, m) || sumTargets(members.map((p) => targetOf("UserId", p.Id, m))));
+      return { ...t, Own: own, Target, ...did((b) => b.LeadId === t.TeamLeadUserId), members };
     }),
     noTeam: all.filter((p) => !p.TeamId),
   };
