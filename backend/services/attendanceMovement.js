@@ -191,7 +191,20 @@ async function closeTrip(pool, trip, at, c) {
 const trackingLostMin = () => require("./hrSettings").get("trackingGapMinutes");
 const seen = new Map(); // employeeId → { platform, at: Date, flagged }
 
-async function recordPoints(pool, employeeId, points, platform) {
+// One employee's uploads are handled one after another. The phone often sends several at once (after a gap it empties
+// its queue); side by side, each would find no open trip and open its own copy of the same trip and visit.
+// In memory is enough: the backend runs as one process.
+const queues = new Map(); // employeeId → the last queued piece of work
+function inTurn(employeeId, work) {
+  const run = (queues.get(employeeId) || Promise.resolve()).then(work);
+  const tail = run.catch(() => {});
+  queues.set(employeeId, tail);
+  tail.then(() => { if (queues.get(employeeId) === tail) queues.delete(employeeId); });
+  return run;
+}
+
+const recordPoints = (pool, employeeId, points, platform) => inTurn(employeeId, () => recordPointsNow(pool, employeeId, points, platform));
+async function recordPointsNow(pool, employeeId, points, platform) {
   const res = await recordPoints_(pool, employeeId, points, platform);
   if (res && res.__lostAttendance) { const id = res.__lostAttendance; delete res.__lostAttendance; await autoReview(pool, id).catch(() => {}); }
   return res;
@@ -342,7 +355,8 @@ async function pending(pool, employeeId) {
 }
 
 /** The phone's location was switched off (enabled=false) or on again while the employee is punched in. */
-async function locationStatus(pool, employeeId, { enabled, at }) {
+const locationStatus = (pool, employeeId, status) => inTurn(employeeId, () => locationStatusNow(pool, employeeId, status));
+async function locationStatusNow(pool, employeeId, { enabled, at }) {
   const when = at ? new Date(at) : new Date();
   if (Number.isNaN(+when) || +when > Date.now() + 60_000) throw new MovementError("Invalid time.");
   const a = await openAttendance(pool, employeeId);
@@ -476,7 +490,31 @@ async function list(pool, attendanceId) {
  * Each leg is kind "Travel" with from / to places; the visits stay as they are. Display only — nothing is stored.
  */
 const GAP_TOUCH_MS = 2 * 60_000;
-function splitTrips(rows) {
+const COPY_MS = 2 * 60_000;
+/**
+ * Days saved before uploads were handled in turn can hold the same trip or visit two or three times: same kind and
+ * place, started within two minutes of each other and overlapping. One is shown, ending at the earliest end (the first
+ * reading that ended it; the copies were closed by later readings). Trips outside with no office visit are left alone:
+ * each of those is counted, explained and reviewed on its own.
+ */
+function dropCopies(rows) {
+  const from = (m) => Date.parse(m.start), to = (m) => (m.end ? Date.parse(m.end) : Infinity);
+  const visits = rows.filter((m) => m.kind === "Visit");
+  const tookInVisit = (m) => visits.some((v) => from(v) >= from(m) && from(v) <= to(m));
+  const out = [];
+  for (const m of rows) {
+    const can = m.kind === "Visit" || (m.kind === "Outside" && tookInVisit(m));
+    const i = can ? out.findIndex((o) => o.kind === m.kind && (o.locationId ?? o.locationName ?? null) === (m.locationId ?? m.locationName ?? null)
+      && Math.abs(from(o) - from(m)) <= COPY_MS && from(m) < to(o) && from(o) < to(m) && (o.kind === "Visit" || tookInVisit(o))) : -1;
+    if (i < 0) { out.push(m); continue; }
+    const first = to(m) < to(out[i]) ? m : out[i];
+    out[i] = { ...out[i], end: first.end, seconds: first.end ? Math.max(0, Math.round((to(first) - from(out[i])) / 1000)) : null, firstAfter: first.firstAfter, reason: out[i].reason ?? m.reason ?? null };
+  }
+  return out;
+}
+
+function splitTrips(all) {
+  const rows = dropCopies(all);
   const visits = rows.filter((m) => m.kind === "Visit");
   const gaps = rows.filter((m) => m.kind === "TrackingLost" || m.kind === "LocationOff");
   const out = [];
@@ -502,6 +540,7 @@ function splitTrips(rows) {
     inside.forEach((v, i) => {
       const next = inside[i + 1];
       if (!v.end) return; // still at this office
+      if (next && Date.parse(next.start) < Date.parse(v.end)) return; // offices overlap: no travel in between
       if (next) out.push(leg(i + 1, v.end, next.start, v.locationName, next.locationName, `Travel to ${next.locationName ?? "another office"}`));
       else if (m.end) out.push(leg(i + 1, v.end, m.end, v.locationName, m.firstAfter?.place || home, `Travel back to ${m.firstAfter?.place || home}`));
       else out.push(leg(i + 1, v.end, null, v.locationName, null, "Outside — not at an office"));
@@ -687,4 +726,4 @@ async function trackingEvent(pool, employeeId, event) {
     .query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = @C WHERE AttendanceId = @A AND Kind IN (N'TrackingLost', N'LocationOff') AND EndAt IS NULL");
 }
 
-module.exports = { splitTrips, reasonList, loadReasons, forgetReasons, autoReview, autoDecision, trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
+module.exports = { splitTrips, inTurn, reasonList, loadReasons, forgetReasons, autoReview, autoDecision, trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
