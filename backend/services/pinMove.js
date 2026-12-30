@@ -1,8 +1,8 @@
 "use strict";
 /**
- * What moving a Work Location's pin (or shrinking its radius, or making it inactive) would do to the people who punch
- * there: their accepted punches of the last 30 days, measured against the new circle. Punching and location tracking use a
- * new pin at once, so a pin put in the wrong place stops everyone there from punching in and out.
+ * A changed Work Location, for the user to confirm: the pin and radius as they were and as they would be, and what that
+ * does to the people who punch there (their accepted punches of the last 30 days, measured against the new circle).
+ * Punching and location tracking use a new pin at once, so a pin moved by a stray touch stops everyone there from punching.
  */
 const { sql } = require("../db");
 const { haversine } = require("./face/geofence");
@@ -10,15 +10,17 @@ const { hasAccessType, kindSql } = require("./workLocationAccess");
 
 const DAYS = 30;
 
-/** `next` = { lat, lng, radius, active }. → null when nobody is affected, else the figures for the warning. */
+/** `next` = { lat, lng, radius, active }. → null when neither pin nor radius changes and it isn't being made inactive.
+ *  `risk`: more punches would be refused than today. */
 async function moveImpact(pool, id, next) {
   const rq = () => pool.request().input("Id", sql.Int, id);
   const was = (await rq().query(`
     SELECT LocationName AS name, CAST(Latitude AS FLOAT) AS lat, CAST(Longitude AS FLOAT) AS lng, RadiusMeters AS radius, IsActive AS active
     FROM dbo.WorkLocationMaster WHERE LocationId = @Id`)).recordset[0];
-  if (!was || !was.active) return null;
+  if (!was) return null;
+  const closing = !!was.active && !next.active;
+  if (was.lat === next.lat && was.lng === next.lng && was.radius === next.radius && !closing) return null;
   const moved = haversine(was.lat, was.lng, next.lat, next.lng);
-  if (moved < 1 && next.radius >= was.radius && next.active) return null;
 
   // Only people still assigned here: a punch by somebody who has left this office says nothing about tomorrow.
   const punches = (await rq().input("Days", sql.Int, DAYS).query(`
@@ -47,12 +49,23 @@ async function moveImpact(pool, id, next) {
         AND a.AttendanceDate = CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE)) AS punchedIn`)).recordset[0];
   // Worse than today, or (no punches to go by) a pin that lands outside its present circle, or an office closed to people.
   const blind = !punches.length && n.assigned > 0 && (!next.active || moved > was.radius);
-  if (outside <= before && !blind) return null;
   return {
-    name: was.name, moved: Math.round(moved), radiusFrom: was.radius, radiusTo: next.radius, closing: !next.active, days: DAYS,
+    risk: !!was.active && (outside > before || blind), name: was.name, closing, days: DAYS,
+    from: { lat: was.lat, lng: was.lng }, to: { lat: next.lat, lng: next.lng }, moved: Math.round(moved * 10) / 10, radiusFrom: was.radius, radiusTo: next.radius,
     punches: punches.length, outside, assigned: n.assigned, punchedIn: n.punchedIn,
     people: [...by.values()].filter((p) => p.outside).sort((a, b) => b.outside - a.outside || a.name.localeCompare(b.name)),
   };
 }
 
-module.exports = { moveImpact, DAYS };
+/** The change in words, for the activity log. */
+function describe(m) {
+  const at = (p) => `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}`;
+  return [
+    m.moved > 0 && `pin moved ${m.moved} m (${at(m.from)} to ${at(m.to)})`,
+    m.radiusFrom !== m.radiusTo && `radius ${m.radiusFrom} m to ${m.radiusTo} m`,
+    m.closing && "made inactive",
+    m.risk && `saved after a warning that ${m.outside} of ${m.punches} recent punches would be refused`,
+  ].filter(Boolean).join("; ");
+}
+
+module.exports = { moveImpact, describe, DAYS };

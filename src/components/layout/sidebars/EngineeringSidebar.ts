@@ -1,4 +1,4 @@
-import { Chart2, Receipt21, ClipboardText, Edit2 } from "iconsax-react";
+import { Chart2, Receipt21, ClipboardText, Edit2, TrendUp } from "iconsax-react";
 import { NavItem } from "./SidebarPrimitives";
 
 export const engineeringNavItems: NavItem[] = [
@@ -12,6 +12,8 @@ export const engineeringNavItems: NavItem[] = [
       { label: "Work Done",  path: "/engineering/work-done",  pageKey: "work-done" },
     ],
   },
+  // Progress: the quality checks on approved BOQ lines, pile by pile (the Checking page).
+  { label: "Progress",  icon: TrendUp,       path: "/engineering/checking",         pageKey: "engineering-checking" },
   { label: "DPR",       icon: ClipboardText, path: "/engineering/dpr",              pageKey: "dpr" },
   { label: "Amendment", icon: Edit2,         path: "/engineering/amendment",        pageKey: "engineering-amendment" },
 ];

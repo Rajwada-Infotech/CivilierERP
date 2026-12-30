@@ -1054,6 +1054,53 @@ function buildInboxQueries(module, projectScope = null) {
       `);
     }
 
+    // Engineering checks on a BOQ line's units (routes/engChecks.js): "BOQ-12 · Pile 3 · Cage Length".
+    if (!module || module === "eng-check") {
+      queries.push(`
+        SELECT
+          'eng-check'                          AS Module,
+          -- The row reads "Cage Length · Pile 3" over "DEMO-BOQ-01 · PILING01 · Pile 600 mm dia, 17 m".
+          CAST(CONCAT(t.Name, ' · ',
+            CASE WHEN u.UnitType IS NULL THEN u.UnitLabel ELSE CONCAT(COALESCE(cs.UnitName, 'No.'), ' ', u.TypeNo) END
+          ) AS NVARCHAR(255))                  AS ModuleLabel,
+          CAST(c.Id AS NVARCHAR)               AS RecordId,
+          CAST(CONCAT(COALESCE(b.DocNo, b.BoqNo, CONCAT('BOQ#', b.BoqID)), ' · ', COALESCE(am.activity_name, 'Activity'),
+            CASE WHEN u.UnitType IS NOT NULL THEN CONCAT(' · ', u.UnitType) ELSE '' END) AS NVARCHAR(255)) AS Reference,
+          c.CheckDate                          AS RecordDate,
+          c.Status                             AS Status,
+          CAST(pr.name AS NVARCHAR(255))       AS ContractorName,
+          CAST(CONCAT(
+            COALESCE(pr.name, ''),
+            CASE WHEN pr.name IS NOT NULL AND co.name IS NOT NULL THEN ' / ' ELSE '' END,
+            COALESCE(co.name, '')
+          ) AS NVARCHAR(512))                  AS SupplierName,
+          CAST(NULL AS DECIMAL(18,2))          AS Amount,
+          ${withProjectName(NULL_EXTRA, "pr.name")}
+          CAST(c.CreatedBy AS NVARCHAR(255))   AS CreatedBy,
+          ''                                   AS ApprovedBy,
+          ''                                   AS ApprovedAt,
+          ISNULL((
+            SELECT TOP 1 ApproverEmail FROM dbo.ApprovalAuditLog
+            WHERE TableName = 'EngCheck' AND RecordId = c.Id AND ActionStatus = 'Rejected' ORDER BY ActionAt DESC
+          ), '')                               AS RejectedBy,
+          -- The last send-back's reason (a resubmitted check), not the check's own remarks.
+          ISNULL((
+            SELECT TOP 1 CAST(Note AS NVARCHAR(MAX)) FROM dbo.ApprovalAuditLog
+            WHERE TableName = 'EngCheck' AND RecordId = c.Id AND ActionStatus = 'Rejected' ORDER BY ActionAt DESC
+          ), '')                               AS RejectionNote,
+          ISNULL(c.UpdatedAt, c.CreatedAt)     AS LastModified
+        FROM dbo.EngCheck c
+        JOIN dbo.EngCheckUnit u ON u.Id = c.UnitId
+        JOIN dbo.EngCheckType t ON t.Id = c.CheckTypeId
+        JOIN dbo.BOQ b ON b.BoqID = u.BoqID
+        LEFT JOIN dbo.EngActivityCheckSetup cs ON cs.ActivityId = u.ActivityId
+        LEFT JOIN dbo.EngineeringActivityMaster am ON am.id = u.ActivityId
+        LEFT JOIN dbo.enterprise co ON co.id = b.CompanyId
+        LEFT JOIN dbo.enterprise pr ON pr.id = b.ProjectId
+        WHERE c.Status = 'Pending'${pp("b.ProjectId")}
+      `);
+    }
+
     if (!module || module === "material-requests") {
       queries.push(`
         SELECT

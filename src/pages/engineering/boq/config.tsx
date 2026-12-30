@@ -53,8 +53,16 @@ export interface EquipmentOption {
   isActive: boolean;
 }
 
+/** One row of an activity line's breakdown: a Work Type and how many of it. */
+export interface BreakdownRow {
+  type: string;
+  count: string;
+}
+
 export interface BoqActivity {
   Id?: number;
+  /** What the line is made of, by Work Type ("Pile 600 mm dia" × 17). Checking makes one unit per number. */
+  breakdown: BreakdownRow[];
   _key: string;
   /** Total area of the activity (optional) — with Qty it is the basis for per-unit figures. */
   area: string;
@@ -210,6 +218,7 @@ export const blankItem = (): BoqItem => ({
 
 export const blankActivity = (): BoqActivity => ({
   _key: uid(),
+  breakdown: [],
   area: "",
   groupId: "",
   groupName: "",
@@ -272,9 +281,19 @@ export const rowToEquipment = (r: any): BoqEquipmentLine => ({
   amount: parseFloat(r.LineAmount) || 0,
 });
 
+const parseBreakdown = (raw: unknown): BreakdownRow[] => {
+  try {
+    const v = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return Array.isArray(v) ? v.map((b: any) => ({ type: String(b?.type ?? ""), count: b?.count != null ? String(b.count) : "" })) : [];
+  } catch {
+    return [];
+  }
+};
+
 export const rowToActivity = (r: any): BoqActivity => ({
   Id: r.Id,
   _key: uid(),
+  breakdown: parseBreakdown(r.Breakdown),
   // Total Qty is gone from activities — the area is the quantity. Older rows that
   // only had a Qty keep their amount by showing that Qty as the area.
   area: r.Area != null ? String(r.Area) : r.Quantity ? String(r.Quantity) : "",
@@ -360,6 +379,9 @@ export const buildPayload = (
       )?.name ||
       null,
     area: ac.area,
+    breakdown: (ac.breakdown ?? [])
+      .filter((b) => b.type.trim() && parseInt(b.count, 10) > 0)
+      .map((b) => ({ type: b.type.trim(), count: parseInt(b.count, 10) })),
     activityId: ac.activityId,
     activityName: ac.activityName,
     activityCode: ac.activityCode,

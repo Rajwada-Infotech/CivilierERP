@@ -18,6 +18,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
+import { personName, titleName } from "@/lib/nameCase";
 import { ExportMenu } from "@/components/ExportMenu";
 import type { ExportColumn } from "@/lib/export";
 import {
@@ -63,6 +64,8 @@ export interface FieldDef {
   defaultToFirstOption?: boolean;
   prefix?: string;
   uppercase?: boolean;
+  /** Names in Title Case when the user leaves the field: "person" for people, "title" for places, banks and masters. */
+  nameCase?: "person" | "title";
   fullWidth?: boolean;
   defaultValue?: string | boolean | string[];
   placeholder?: string;
@@ -960,6 +963,10 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                         onChange={(e) =>
                           updateField(field.name, e.target.value, field)
                         }
+                        onBlur={field.nameCase ? (e) => {
+                          const v = (field.nameCase === "person" ? personName : titleName)(e.target.value);
+                          if (v !== e.target.value) updateField(field.name, v, field);
+                        } : undefined}
                         placeholder={field.placeholder}
                         disabled={field.disabledWhen?.(form) ?? false}
                         className={`${inputBase} ${field.prefix ? "pl-7" : ""} ${bd(!!errors[field.name])} disabled:opacity-50 disabled:cursor-not-allowed`}

@@ -87,6 +87,7 @@ interface NavItem {
   count?: number;
   disabled?: boolean;
   pageKey?: string;
+  pageKeys?: string[];
   heading?: string;
 }
 
@@ -312,7 +313,7 @@ export const MobileNav: React.FC = () => {
         if (visibleChildren.length > 0) {
           acc.push({ ...item, children: visibleChildren });
         }
-      } else if (!item.pageKey || canAccessPage(item.pageKey)) {
+      } else if (item.pageKeys?.length ? item.pageKeys.some((k) => canAccessPage(k)) : !item.pageKey || canAccessPage(item.pageKey)) {
         acc.push(item);
       }
       return acc;

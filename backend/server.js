@@ -380,6 +380,7 @@ const ALL_ROUTES = [
   { path: "/api/menu-types", file: "./routes/menuType" },
   { path: "/api/typeofdoc", file: "./routes/typeofdoc" },
   { path: "/api/boq", file: "./routes/boq" },
+  { path: "/api/eng-checks", file: "./routes/engChecks" },
   { path: "/api/engineering/dpr", file: "./routes/dpr" },
   { path: "/api/godowns", file: "./routes/godowns" },
   { path: "/api/stock-transfers", file: "./routes/stockTransfers" },
@@ -697,6 +698,8 @@ async function createApp() {
   app.use("/api", attachProjectScope);
   // The Marketing Head switch (Approval Setup), read once per request: req.marketingHead.
   app.use("/api", require("./services/saAccess").attachMarketingHead);
+  // HR & Payroll and Legal: names saved and shown in Title Case.
+  { const names = require("./middleware/titleCaseNames"); app.use(names.PATHS, names.middleware); }
 
   // CRM paged lists: served from Redis on repeat (per user + scope), dropped on any successful write.
   {

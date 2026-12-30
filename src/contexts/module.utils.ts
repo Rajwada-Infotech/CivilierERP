@@ -112,7 +112,7 @@ export const MODULE_SAMPLE_PAGES: Record<string, string[]> = {
   material:    ["material-dashboard", "purchase-orders", "grn-master", "material-request", "material-issues", "stock-ledger"],
   "fixed-asset": ["fixed-asset-dashboard", "fixed-asset-record", "fixed-asset-tagging", "asset-transfer", "depreciation-setup", "id-template-master"],
   followup:    ["followup-dashboard", "followup-applications", "followup-bookings", "followup-agreements", "followup-demands"],
-  engineering: ["engineering-dashboard", "boq", "engineering-work-order", "work-done", "dpr"],
+  engineering: ["engineering-dashboard", "boq", "engineering-checking", "engineering-work-order", "work-done", "dpr"],
   ticket:      ["ticket-dashboard", "tickets"],
   sales:       ["sale-order", "sale-invoice", "sales-payment"],
   // Every page of the module, so a user granted only e.g. Quality Check still sees (and can reach) it.

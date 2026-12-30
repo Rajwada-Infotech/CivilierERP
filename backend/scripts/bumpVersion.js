@@ -2,7 +2,8 @@
 // Adds one dbo.Version row per deploy; the sidebar, login page and landing page show the newest row (GET /api/app-version).
 //
 //   app version  bumps the patch on every deploy (0.6.9 → 0.6.10). BUMP=minor or BUMP=major bumps that part
-//                instead and zeroes the parts below it.
+//                instead and zeroes the parts below it. A part that would pass 100 rolls over into the one above
+//                (0.6.100 → 0.7.0, 0.100.100 → 1.0.0).
 //   db version   bumps the patch only when this deploy applied migrations the previous row hadn't seen
 //                (the newest name in dbo.__Migrations, compared by its number). DB_BUMP=minor|major works the same.
 //
@@ -33,11 +34,17 @@ function parseVersion(v) {
   return [0, 1, 2].map((i) => (Number.isFinite(parts[i]) ? parts[i] : 0));
 }
 
+// A part never goes past MAX_PART: 2.4.100 → 2.5.0, and 2.100.100 → 3.0.0.
+const MAX_PART = 100;
+
 function bump(v, part = "patch") {
-  const [maj, min, pat] = parseVersion(v);
+  let [maj, min, pat] = parseVersion(v);
   if (part === "major") return `${maj + 1}.0.0`;
-  if (part === "minor") return `${maj}.${min + 1}.0`;
-  return `${maj}.${min}.${pat + 1}`;
+  if (part === "minor") [min, pat] = [min + 1, 0];
+  else pat += 1;
+  if (pat > MAX_PART) [min, pat] = [min + 1, 0];
+  if (min > MAX_PART) [maj, min, pat] = [maj + 1, 0, 0];
+  return `${maj}.${min}.${pat}`;
 }
 
 // Numeric order, so 1.10.0 sorts after 1.9.0 (a plain string sort puts it first).

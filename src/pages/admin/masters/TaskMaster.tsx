@@ -1,7 +1,7 @@
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { PauseCircle, PlayCircle, XCircle, Download, Upload, ListPlus, CornerDownRight, ChevronRight, ChevronDown, AlarmClock, ChevronsUpDown, Check, Loader2, Lock } from "lucide-react";
+import { PauseCircle, PlayCircle, XCircle, Download, Upload, ListPlus, CornerDownRight, ChevronRight, ChevronDown, AlarmClock, ChevronsUpDown, Check, Loader2, Lock, History, MessagesSquare, Send, PenSquare, CalendarX } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { FollowupShell } from "@/components/followup/FollowupShell";
@@ -29,6 +29,8 @@ import {
 } from "@/components/ui/command";
 import { DateInput, DateTimeInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
+import { FREQUENCIES, createRecurringTask, getRecurringTasks, type Frequency, type RecurringTask } from "@/api/followupRecurringApi";
+import { RecurringTools, type RecurringAction } from "@/pages/followup/recurring/RecurringTools";
 
 const API = "/api/task-master";
 const PRIORITIES = ["Very Important", "Important", "Normal"];
@@ -757,7 +759,7 @@ const fields: FieldDef[] = [
     type: "select",
     optionsProvider: (data, currentId) =>
       data
-        .filter((r) => r._id !== currentId)
+        .filter((r) => r._id !== currentId && !r.__recurring)
         .map((r) => ({ value: r._id, label: `${r.taskNo} — ${r.subject}` })),
   },
   {
@@ -780,8 +782,54 @@ const fields: FieldDef[] = [
   },
 ];
 
+// ── Frequency ──────────────────────────────────────────────────────────────────
+// "One-time" keeps the task one-off (this form's usual save). Daily / Weekly / Monthly saves it as a recurring
+// task instead (Follow-Up › Appraisal: one update with a live photo each period), from the subject, details and
+// assignee, over the dates chosen here; the document, company, project, due date and priority don't apply to it.
+interface RepeatValue { frequency: Frequency | ""; start: string; end: string }
+const istToday = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+const repeatOf = (v: unknown): RepeatValue | null => {
+  const r = v as RepeatValue | undefined;
+  return r && r.frequency ? r : null;
+};
+
+function RepeatField({ value, onChange, formData }: { value: unknown; onChange: (v: unknown) => void; formData: Record<string, unknown> }) {
+  const editing = !!formData._id;
+  const r = (value as RepeatValue | undefined) ?? { frequency: "", start: istToday(), end: "" };
+  const set = (patch: Partial<RepeatValue>) => onChange({ ...r, start: r.start || istToday(), ...patch });
+  if (editing) return <p className="text-xs text-muted-foreground py-2">One-time (a one-time task stays one-time)</p>;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={r.frequency} onChange={(e) => set({ frequency: e.target.value as RepeatValue["frequency"] })}
+          className="h-9 border border-input bg-background px-2 text-sm min-w-[160px]">
+          <option value="">One-time</option>
+          {FREQUENCIES.map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
+        {r.frequency && (
+          <>
+            <span className="text-xs text-muted-foreground">from</span>
+            <div className="w-40"><DateInput value={r.start} onChange={(e) => set({ start: e.target.value })} /></div>
+            <span className="text-xs text-muted-foreground">until</span>
+            <div className="w-40"><DateInput value={r.end} onChange={(e) => set({ end: e.target.value })} /></div>
+          </>
+        )}
+      </div>
+      {r.frequency && (
+        <p className="text-[0.6875rem] text-muted-foreground">
+          Saved as a recurring task: the assignee posts one update with a live photo every {r.frequency === "Daily" ? "day" : r.frequency === "Weekly" ? "week" : "month"} (leave "until" empty for no end).
+          The subject, details and assignee are used; the document, company, project, due date, reminder and priority are not.
+        </p>
+      )}
+    </div>
+  );
+}
+
+const REPEAT_FIELD: FieldDef = { name: "repeat", label: "Frequency", type: "custom", fullWidth: true, render: (props) => <RepeatField {...props} /> };
+
 const columns = [
   { key: "taskNo", label: "Task No." },
+  { key: "repeats", label: "Frequency" },
   { key: "subject", label: "Subject" },
   { key: "department", label: "Department" },
   { key: "assigneeName", label: "Assignee" },
@@ -793,6 +841,7 @@ const columns = [
 
 const exportColumns: ExportColumn[] = [
   { header: "Task No.", accessor: "taskNo" },
+  { header: "Frequency", accessor: "repeats" },
   { header: "Subject", accessor: "subject" },
   { header: "Department", accessor: "department" },
   { header: "Due Date", accessor: "dueDate" },
@@ -816,7 +865,22 @@ const IMPORT_TEMPLATE_COLUMNS: ExportColumn[] = [
 
 const TaskMaster: React.FC = () => {
   const rights = usePageRights("task-master");
+  const recurringRights = usePageRights("followup-recurring-tasks");
   const queryClient = useQueryClient();
+  const [recurringAction, setRecurringAction] = React.useState<RecurringAction>(null);
+  // The recurring tasks, in the same list (and the same tree) as the one-off ones.
+  const { data: recurringTasks = [] } = useQuery({
+    queryKey: ["followup-recurring-tasks", "all"],
+    queryFn: () => getRecurringTasks({}),
+    staleTime: 30_000,
+    enabled: recurringRights.canView,
+  });
+  const recurringById = React.useMemo(() => new Map(recurringTasks.map((t) => [`rt-${t.id}`, t])), [recurringTasks]);
+  const formFields = React.useMemo(() => {
+    if (!recurringRights.canCreate) return fields;
+    const i = fields.findIndex((f) => f.name === "subject");
+    return [...fields.slice(0, i + 1), REPEAT_FIELD, ...fields.slice(i + 1)];
+  }, [recurringRights.canCreate]);
 
   // Which parent tasks currently have their subtasks expanded — collapsed
   // (i.e. absent from this set) by default, so the grid opens showing only
@@ -888,7 +952,7 @@ const TaskMaster: React.FC = () => {
 
   const flatMapped: RecordWithId[] = React.useMemo(() => {
     if (!Array.isArray(tasks)) return [];
-    return tasks.map((t) => ({
+    return tasks.map((t): RecordWithId => ({
       _id: String(t.Id),
       taskNo: t.TaskNo ?? "",
       subject: t.Subject ?? "",
@@ -924,8 +988,27 @@ const TaskMaster: React.FC = () => {
           : "",
       linkedDocId: t.LinkedDocRecordId != null ? String(t.LinkedDocRecordId) : "",
       linkedDocNo: t.LinkedDocNo ?? "",
-    }));
-  }, [tasks]);
+      repeats: "One-time",
+    })).concat(recurringTasks.map((t: RecurringTask) => ({
+      _id: `rt-${t.id}`,
+      __recurring: true,
+      taskNo: "",
+      subject: t.title,
+      details: t.description ?? "",
+      department: "",
+      dueDate: "",
+      caseNumber: "",
+      assignedTo: String(t.assigneeId),
+      assigneeName: t.assigneeName ?? "",
+      priority: "",
+      status: t.isActive ? "Active" : "Stopped",
+      parentTaskId: t.parentTaskId != null ? `rt-${t.parentTaskId}` : "",
+      parentTaskNo: t.parentTitle ?? "",
+      createdByName: t.createdByName ?? "",
+      createdAt: t.createdAt ?? "",
+      repeats: t.frequency,
+    } as RecordWithId)));
+  }, [tasks, recurringTasks]);
 
   const mappedData: RecordWithId[] = React.useMemo(
     () => toTreeOrder(flatMapped, expandedIds),
@@ -1003,7 +1086,25 @@ const TaskMaster: React.FC = () => {
     LinkedDocNo: r.linkedDocNo?.trim() || null,
   });
 
+  // The form shows "Task saved / updated / deleted" itself; this only saves (and throws the reason when it can't).
   const handleDataEvent = async (event: DataChangeEvent) => {
+    const repeat = event.action === "add" ? repeatOf(event.record.repeat) : null;
+    if (event.action === "add" && repeat) {
+      const r = event.record as Record<string, any>;
+      if (!r.assignedTo) throw new Error("Choose the assignee: a repeating task needs someone to post its updates.");
+      if (repeat.end && repeat.end < repeat.start) throw new Error("The end date can't be before the start.");
+      await createRecurringTask({
+        title: String(r.subject ?? "").trim(),
+        description: String(r.details ?? "").trim(),
+        frequency: repeat.frequency as Frequency,
+        assigneeId: parseInt(r.assignedTo, 10),
+        parentTaskId: null,
+        startDate: repeat.start || istToday(),
+        endDate: repeat.end || null,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["followup-recurring-tasks"] });
+      return;
+    }
     if (event.action === "add") {
       const res = await fetchWithAuth(API, {
         method: "POST",
@@ -1011,7 +1112,6 @@ const TaskMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't add the task.");
-      toast.success("Task added");
     }
     if (event.action === "update") {
       const res = await fetchWithAuth(`${API}/${event.id}`, {
@@ -1020,12 +1120,10 @@ const TaskMaster: React.FC = () => {
         body: JSON.stringify(toPayload(event.record)),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't update the task.");
-      toast.success("Task updated");
     }
     if (event.action === "delete") {
       const res = await fetchWithAuth(`${API}/${event.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the task.");
-      toast.success("Task deleted");
     }
     await queryClient.invalidateQueries({ queryKey: ["task-master"] });
   };
@@ -1179,9 +1277,10 @@ const TaskMaster: React.FC = () => {
 
   return (
     <>
-      <Breadcrumbs items={["Dashboard", "Follow-Up", "Task Master"]} />
+      <Breadcrumbs items={["Dashboard", "Follow-Up", "Tasks"]} />
       <FollowupShell
-        title="Task Master"
+        title="Tasks"
+        subtitle="One-time tasks and the ones that repeat daily, weekly or monthly, in one list. Choose the Frequency on a new task."
         action={
           <div className="flex items-center gap-2">
             <input
@@ -1207,16 +1306,27 @@ const TaskMaster: React.FC = () => {
             >
               <Upload size={13} /> {importing ? "Importing…" : "Import CSV"}
             </button>
+            {recurringRights.canView && (
+              <button
+                type="button"
+                onClick={() => setRecurringAction({ kind: "missed" })}
+                className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border border-border text-muted-foreground hover:bg-muted transition-colors"
+                title="Recurring task periods that ended without an update"
+              >
+                <CalendarX size={13} /> Missed log
+              </button>
+            )}
           </div>
         }
       >
         <MasterPage
           title="Task"
-          canCreate={rights.canCreate}
+          canCreate={rights.canCreate || recurringRights.canCreate}
           canEdit={rights.canEdit}
           canDelete={rights.canDelete}
           gridCols={3}
-          fields={fields}
+          fields={formFields}
+          isRowLocked={(row) => (row.__recurring ? "A repeating task: use the buttons on its row" : null)}
           columns={columns}
           columnRenderers={{
             subject: (value, row) => {
@@ -1252,8 +1362,19 @@ const TaskMaster: React.FC = () => {
                 </span>
               );
             },
-            priority: (value) => <StatusBadge status={value as string} />,
+            priority: (value, row) => (row.__recurring ? <span className="text-xs text-muted-foreground">—</span> : <StatusBadge status={value as string} />),
             status: (value) => <StatusBadge status={value as string} />,
+            repeats: (value, row) => {
+              if (!row.__recurring) return <span className="text-xs text-muted-foreground">One-time</span>;
+              const t = recurringById.get(row._id);
+              return (
+                <span className="text-xs">
+                  <span className="font-semibold">{value as string}</span>
+                  {t?.current && <span className="block text-[0.6875rem] text-muted-foreground">{t.current.label}: {t.current.status === "NotUpdated" ? "not updated" : t.current.status.toLowerCase()}</span>}
+                </span>
+              );
+            },
+            taskNo: (value, row) => (row.__recurring ? <span className="text-xs text-muted-foreground">—</span> : <span>{value as string}</span>),
             parentTaskNo: (value, row) => {
               const subtaskCount = subtaskCounts.get(String(row._id)) ?? 0;
               if (value) {
@@ -1270,6 +1391,23 @@ const TaskMaster: React.FC = () => {
           externalFormPatch={formPatch}
           externalFormPatchKey={`${allProjects.length}-${taskDocTypes.length}-${allDocTypes.length}`}
           rowActions={(row) => {
+            if (row.__recurring) {
+              const t = recurringById.get(row._id);
+              if (!t) return null;
+              const btn = "p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-foreground/10 transition-colors";
+              return (
+                <>
+                  {recurringRights.canEdit && (
+                    <button type="button" className={btn} title="Edit the repeating task" onClick={() => setRecurringAction({ kind: "edit", task: t })}><PenSquare size={14} /></button>
+                  )}
+                  <button type="button" className={btn} title="Periods: updates, photos, missed" onClick={() => setRecurringAction({ kind: "periods", task: t })}><History size={14} /></button>
+                  <button type="button" className={btn} title="Transfers and follow-ups" onClick={() => setRecurringAction({ kind: "story", taskId: t.id })}><MessagesSquare size={14} /></button>
+                  {recurringRights.canEdit && t.isActive && (
+                    <button type="button" className={btn} title="Transfer to someone else" onClick={() => setRecurringAction({ kind: "transfer", task: t })}><Send size={14} /></button>
+                  )}
+                </>
+              );
+            }
             const status = row.status as string;
             const lifecycleActionsDisabled = status === "Cancel" || status === "Closed";
             return (
@@ -1381,6 +1519,8 @@ const TaskMaster: React.FC = () => {
           }}
         />
       </FollowupShell>
+
+      <RecurringTools action={recurringAction} canEdit={recurringRights.canEdit} onClose={() => setRecurringAction(null)} />
 
       <Dialog open={!!subtaskParent} onOpenChange={(open) => !open && setSubtaskParent(null)}>
         <DialogContent>

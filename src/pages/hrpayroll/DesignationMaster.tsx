@@ -64,7 +64,7 @@ const DesignationMaster: React.FC = () => {
   // outer query's `data` risks a race where that query hasn't resolved yet
   // and an empty options list gets cached for the rest of the page's life.
   const fields: FieldDef[] = [
-    { name: "designationName", label: "Designation Name", type: "text", required: true },
+    { name: "designationName", label: "Designation Name", type: "text", nameCase: "title", required: true },
     { name: "designationCode", label: "DG Code", type: "text", required: true, uppercase: true },
     {
       name: "departmentId",

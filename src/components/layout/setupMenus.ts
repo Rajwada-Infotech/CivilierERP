@@ -35,6 +35,7 @@ import {
   ReceiptIndianRupee,
   RotateCcw,
   Ruler,
+  ShieldCheck,
   SlidersHorizontal,
   Tag,
   Target,
@@ -421,6 +422,20 @@ export const engineeringSetupItems: SetupItem[] = [
     path: "/masters/engineering-activity",
     color: "text-orange-400",
     pageKey: "engineering-activity-master",
+  },
+  {
+    icon: ShieldCheck,
+    label: "Check Master",
+    path: "/engineering/check-master",
+    color: "text-orange-400",
+    pageKey: "engineering-check-master",
+  },
+  {
+    icon: Layers,
+    label: "Work Types",
+    path: "/engineering/work-types",
+    color: "text-orange-400",
+    pageKey: "engineering-work-types",
   },
   {
     icon: Truck,

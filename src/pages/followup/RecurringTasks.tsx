@@ -43,7 +43,7 @@ function selfAndBelow(all: RecurringTask[], id: number): Set<number> {
   return out;
 }
 
-function TaskDialog({ open, task, onClose, onSaved }: { open: boolean; task: RecurringTask | null; onClose: () => void; onSaved: () => void }) {
+export function TaskDialog({ open, task, onClose, onSaved }: { open: boolean; task: RecurringTask | null; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState<Form>(emptyForm());
   const [busy, setBusy] = useState(false);
   const { data: users = [] } = useQuery({ queryKey: ["task-master-assignable-users"], queryFn: fetchUsers, staleTime: 5 * 60_000, enabled: open });
@@ -147,7 +147,7 @@ function TaskDialog({ open, task, onClose, onSaved }: { open: boolean; task: Rec
 }
 
 // ── Correct a Missing entry ──────────────────────────────────────────────────
-function CorrectDialog({ entry, onClose, onDone }: { entry: RecurringEntry | null; onClose: () => void; onDone: () => void }) {
+export function CorrectDialog({ entry, onClose, onDone }: { entry: RecurringEntry | null; onClose: () => void; onDone: () => void }) {
   const [note, setNote] = useState("");
   const [markUpdated, setMarkUpdated] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -191,7 +191,7 @@ function CorrectDialog({ entry, onClose, onDone }: { entry: RecurringEntry | nul
 }
 
 // ── An entry list (history / missed log) ─────────────────────────────────────
-function EntryTable({ entries, showTask, canEdit, onPhoto, onCorrect }: {
+export function EntryTable({ entries, showTask, canEdit, onPhoto, onCorrect }: {
   entries: RecurringEntry[]; showTask: boolean; canEdit: boolean; onPhoto: (e: RecurringEntry) => void; onCorrect: (e: RecurringEntry) => void;
 }) {
   return (
@@ -230,7 +230,7 @@ function EntryTable({ entries, showTask, canEdit, onPhoto, onCorrect }: {
   );
 }
 
-function HistoryDialog({ task, canEdit, onClose, onPhoto, onCorrect }: {
+export function HistoryDialog({ task, canEdit, onClose, onPhoto, onCorrect }: {
   task: RecurringTask | null; canEdit: boolean; onClose: () => void; onPhoto: (e: RecurringEntry) => void; onCorrect: (e: RecurringEntry) => void;
 }) {
   const { data = [], isLoading } = useQuery({
@@ -255,6 +255,7 @@ function HistoryDialog({ task, canEdit, onClose, onPhoto, onCorrect }: {
 }
 
 // ── The page ─────────────────────────────────────────────────────────────────
+/** Shown as Follow-Up › Tasks to someone with the Recurring Tasks right but not Task Master's. */
 export default function RecurringTasks() {
   const qc = useQueryClient();
   const rights = usePageRights("followup-recurring-tasks");
@@ -327,7 +328,7 @@ export default function RecurringTasks() {
 
   return (
     <>
-      <Breadcrumbs items={["Dashboard", "Follow-Up", "Recurring Tasks"]} />
+      <Breadcrumbs items={["Dashboard", "Follow-Up", "Tasks"]} />
       <FollowupShell
         title="Recurring Tasks"
         subtitle="Tasks that recur daily, weekly or monthly: one update with a live photo each period (or the reason it wasn't done), a missed period logged."

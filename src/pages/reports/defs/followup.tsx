@@ -14,7 +14,7 @@ export const FOLLOWUP_REPORTS: ReportDef[] = [
     description: "Recurring tasks period by period, and one-off tasks' completion rates & delays by assignee / department",
     icon: BarChart3,
     color: "#0d9488",
-    route: "/followup/recurring-report?tab=tasks",
+    route: "/followup/recurring-report?frequency=One-time",
     apiPath: "",
     columns: [],
   },

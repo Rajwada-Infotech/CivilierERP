@@ -3,13 +3,14 @@
 // as its own colour (solid, half, cross, dashed, hatched, dot), so the legend reads without colour. Hover a cell for
 // the date, state, progress, follow-ups and the last note; click one of the holder's own cells to read its follow-ups.
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { RecurringTransfer } from "@/api/followupRecurringApi";
-import { KIND_TEXT, fmtDay, monthShort, weekStart, type Cell, type CellKind } from "./grid";
+import { KIND_TEXT, TRANSFER, fmtDay, monthShort, weekStart, type Cell, type CellKind } from "./grid";
 
 const INK = "hsl(var(--foreground))";
 const RED = "hsl(var(--destructive))";
 const MUTED = "hsl(var(--muted-foreground))";
-const MARK = "hsl(var(--primary))";
+const MARK = TRANSFER;
 
 /** One cell's shape for its state. */
 function Shape({ kind, x, y, w, h }: { kind: CellKind; x: number; y: number; w: number; h: number }) {
@@ -52,8 +53,8 @@ export function PerfLegend() {
         </span>
       ))}
       <span className="inline-flex items-center gap-1.5" role="listitem">
-        <svg width={12} height={12} aria-hidden><line x1={2} y1={0} x2={2} y2={12} stroke={MARK} strokeWidth={2} /><polygon points="3,0 11,3.5 3,7" fill={MARK} /></svg>
-        Transfer
+        <svg width={12} height={12} aria-hidden><line x1={2} y1={0} x2={2} y2={12} stroke={MARK} strokeWidth={3} /><polygon points="3,0 11,3.5 3,7" fill={MARK} /></svg>
+        <span style={{ color: MARK, fontWeight: 600 }}>Transfer</span>
       </span>
     </div>
   );
@@ -67,7 +68,8 @@ const Hatch = () => (
   </defs>
 );
 
-interface Hover { cell: Cell; x: number; y: number }
+/** The hovered cell and its place on screen (the tip sits just under it). */
+interface Hover { cell: Cell; left: number; top: number; bottom: number }
 
 export function OccurrenceGrid({ cells, frequency, from, holderName, transfers, onOpen }: {
   cells: Cell[]; frequency: string; from: string; holderName: string | null; transfers: RecurringTransfer[];
@@ -79,7 +81,10 @@ export function OccurrenceGrid({ cells, frequency, from, holderName, transfers, 
   const C = daily ? 11 : monthly ? 20 : 13;
   const G = 3;
   const LEFT = daily ? 26 : 0;
-  const TOP = 14;
+  // Transfer names get their own band above the month names: hand-overs in on the first line, out on the second.
+  const hasMarks = cells.some((c) => c.marker);
+  const BAND = hasMarks ? 26 : 0;
+  const TOP = 14 + BAND;
   const origin = daily ? weekStart(from) : null;
 
   // Where each cell sits: a daily one by week column and weekday row, the others along one row.
@@ -91,7 +96,7 @@ export function OccurrenceGrid({ cells, frequency, from, holderName, transfers, 
   });
   const cols = placed.reduce((m, p) => Math.max(m, p.col + 1), 0);
   const rows = daily ? 7 : 1;
-  const width = LEFT + cols * (C + G);
+  const width = LEFT + cols * (C + G) + (hasMarks ? 90 : 0);
   const height = TOP + rows * (C + G) + (monthly ? 12 : 0);
 
   // Month names over the first column that holds a month's 1st (or, for a strip, where the month changes).
@@ -114,7 +119,7 @@ export function OccurrenceGrid({ cells, frequency, from, holderName, transfers, 
         aria-label={`${holderName ?? "—"}: ${cells.filter((c) => c.kind === "completed").length} completed, ${cells.filter((c) => c.kind === "partial").length} partially completed, ${cells.filter((c) => c.kind === "notWorked").length} not worked`}
         onMouseLeave={() => setHover(null)}>
         <Hatch />
-        {!monthly && months.map((m) => <text key={m.x} x={m.x} y={9} fontSize={9} fill={MUTED}>{m.text}</text>)}
+        {!monthly && months.map((m) => <text key={m.x} x={m.x} y={BAND + 9} fontSize={9} fill={MUTED}>{m.text}</text>)}
         {daily && (["Mon", "Wed", "Fri"] as const).map((d, i) => (
           <text key={d} x={0} y={TOP + (i * 2) * (C + G) + C - 2} fontSize={9} fill={MUTED}>{d}</text>
         ))}
@@ -122,7 +127,8 @@ export function OccurrenceGrid({ cells, frequency, from, holderName, transfers, 
           const x = LEFT + col * (C + G);
           const y = TOP + row * (C + G);
           return (
-            <g key={c.start} onMouseMove={(e) => setHover({ cell: c, x: e.clientX, y: e.clientY })}
+            <g key={c.start}
+              onMouseEnter={(e) => { const r = (e.currentTarget as SVGGElement).getBoundingClientRect(); setHover({ cell: c, left: r.left, top: r.top, bottom: r.bottom }); }}
               onClick={() => c.entry && c.kind !== "other" && c.kind !== "none" && onOpen(c)}
               style={{ cursor: c.entry && c.kind !== "other" ? "pointer" : "default" }}>
               <rect x={x - 1} y={y - 1} width={C + 2} height={C + 2} fill="transparent" />
@@ -131,20 +137,39 @@ export function OccurrenceGrid({ cells, frequency, from, holderName, transfers, 
             </g>
           );
         })}
-        {/* A transfer: a bar on the left of the period it took effect in, with a flag on top. */}
-        {placed.filter((p) => p.c.marker).map(({ c, col }) => {
-          const x = LEFT + col * (C + G) - 2;
-          return (
-            <g key={`m${c.start}`} pointerEvents="none">
-              <line x1={x} y1={TOP - 3} x2={x} y2={TOP + rows * (C + G) - G} stroke={MARK} strokeWidth={2} />
-              <polygon points={c.marker === "in" ? `${x},${TOP - 7} ${x + 7},${TOP - 4} ${x},${TOP - 1}` : `${x},${TOP - 7} ${x - 7},${TOP - 4} ${x},${TOP - 1}`} fill={MARK} />
-            </g>
-          );
-        })}
+        {/* A transfer: a bar on the left of the period it took effect in, topped by a tag with the other person's name
+            ("to …" where it left this person, "from …" where it came to them). Tags share the top line unless they'd
+            overlap; then the later one drops to the second. */}
+        {(() => {
+          const lanes: number[] = [];
+          return placed.filter((p) => p.c.marker).map(({ c, col }) => {
+            const x = LEFT + col * (C + G) - 2;
+            const t = transferAt(c);
+            const label = c.marker === "in" ? `from ${t?.fromName ?? "—"}` : `to ${t?.toName ?? "—"}`;
+            const w = label.length * 5.4 + 10;
+            let lane = lanes.findIndex((end) => end + 4 < x);
+            if (lane < 0) lane = lanes.length < 2 ? lanes.length : 1;
+            lanes[lane] = x + w;
+            const y = lane * 13;
+            return (
+              <g key={`m${c.start}`} pointerEvents="none">
+                <line x1={x} y1={y + 11} x2={x} y2={TOP + rows * (C + G) - G} stroke={MARK} strokeWidth={3} />
+                <rect x={x - 1.5} y={y} width={w} height={12} fill={MARK} />
+                <text x={x + 3} y={y + 9} fontSize={9} fontWeight={700} fill="#fff">{label}</text>
+              </g>
+            );
+          });
+        })()}
       </svg>
-      {hover && (
-        <div className="fixed z-50 pointer-events-none max-w-[280px] bg-card text-foreground px-2.5 py-2 text-[0.6875rem] leading-snug shadow-md"
-          style={{ left: hover.x + 14, top: hover.y + 14, border: "1px solid hsl(var(--foreground))" }}>
+      {/* On the page root, not inside the sheet (whose animation would move a fixed box); under the cell, above it
+          near the bottom of the window, kept inside the window's width. */}
+      {hover && createPortal(
+        <div className="fixed z-[100] pointer-events-none w-max max-w-[280px] bg-card text-foreground px-2.5 py-2 text-[0.6875rem] leading-snug shadow-md"
+          style={{
+            left: Math.max(8, Math.min(hover.left, window.innerWidth - 290)),
+            ...(hover.bottom + 120 > window.innerHeight ? { bottom: window.innerHeight - hover.top + 6 } : { top: hover.bottom + 6 }),
+            border: "1px solid hsl(var(--foreground))",
+          }}>
           <p className="font-semibold">{hover.cell.entry?.label ?? (hover.cell.start === hover.cell.end ? fmtDay(hover.cell.start) : `${fmtDay(hover.cell.start)} – ${fmtDay(hover.cell.end)}`)}</p>
           <p>{hover.cell.kind === "other" ? `Held by ${hover.cell.entry?.assigneeName ?? "someone else"}` : KIND_TEXT[hover.cell.kind]}</p>
           {hover.cell.entry && hover.cell.kind !== "other" && (
@@ -155,9 +180,10 @@ export function OccurrenceGrid({ cells, frequency, from, holderName, transfers, 
           )}
           {hover.cell.marker && (() => {
             const t = transferAt(hover.cell);
-            return t ? <p className="mt-1 font-semibold">{hover.cell.marker === "in" ? `Transferred from ${t.fromName}` : `Transferred to ${t.toName}`}{t.reason ? ` · ${t.reason}` : ""}</p> : null;
+            return t ? <p className="mt-1 font-semibold" style={{ color: MARK }}>{hover.cell.marker === "in" ? `Transferred from ${t.fromName}` : `Transferred to ${t.toName}`}{t.reason ? ` · ${t.reason}` : ""}</p> : null;
           })()}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

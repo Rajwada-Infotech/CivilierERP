@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowRight, Send } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, Send } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
@@ -13,6 +13,7 @@ import {
 } from "@/api/followupRecurringApi";
 import { EntryMark } from "./parts";
 import { DIALOG, INP, KEY_INK, KEY_LINE, LBL, MAX_REASON_WORDS, RULE, RULE_SOFT, TH, fmtDay, fmtWhen, wordCount } from "./sheet";
+import { TRANSFER } from "../performance/grid";
 
 const TEXTAREA = "w-full border border-foreground/40 focus:border-foreground bg-card px-2.5 py-2 text-sm text-foreground outline-none resize-none";
 
@@ -203,11 +204,11 @@ export function TransferDialog({ task, onClose, onDone }: { task: { id: number; 
 /** "A → B" with the date, the reason, and who did it when it wasn't the person handing over. */
 export function TransferLine({ t }: { t: RecurringTransfer }) {
   return (
-    <div className="py-2.5" style={{ borderBottom: RULE_SOFT }}>
+    <div className="my-2 pl-2.5 pr-3 py-2" style={{ borderLeft: `3px solid ${TRANSFER}`, background: `${TRANSFER}14` }}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        <span className="font-semibold">{t.fromName ?? "—"}</span>
-        <ArrowRight size={12} className="text-muted-foreground" />
-        <span className="font-semibold">{t.toName ?? "—"}</span>
+        <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: TRANSFER }}>
+          <ArrowRightLeft size={13} />{t.fromName ?? "—"} <ArrowRight size={12} /> {t.toName ?? "—"}
+        </span>
         <span className="text-[0.6875rem] text-muted-foreground">
           {fmtWhen(t.at)} · from {fmtDay(t.effectiveFrom)}
           {t.kind === "Reassign" ? ` · reassigned by ${t.byName ?? "a manager"}` : t.byName && t.byName !== t.fromName ? ` · by ${t.byName}` : ""}

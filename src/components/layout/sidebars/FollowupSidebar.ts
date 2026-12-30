@@ -6,12 +6,12 @@ export const followupNavItems: NavItem[] = [
   { label: "Dashboard", icon: Category2, path: "/followup", pageKey: "followup-dashboard", isDashboard: true },
 
   // ── Operational Workflow ───────────────────────────────────────────────────
-  { label: "Task Master", icon: TaskSquare, path: "/followup/setup/task-master", pageKey: "task-master" },
+  // One list of one-off and repeating tasks (Task Master and Recurring Tasks).
+  { label: "Tasks", icon: TaskSquare, path: "/followup/setup/task-master", pageKeys: ["task-master", "followup-recurring-tasks"] },
   {
     label: "Appraisal",
     icon: Award,
     children: [
-      { label: "Recurring Tasks", path: "/followup/recurring-tasks", pageKey: "followup-recurring-tasks" },
       // Everyone's own updates for the recurring tasks given to them: no page right needed.
       { label: "My Updates", path: "/followup/my-updates" },
       { label: "Performance Report", path: "/followup/recurring-report", pageKey: "followup-recurring-report" },

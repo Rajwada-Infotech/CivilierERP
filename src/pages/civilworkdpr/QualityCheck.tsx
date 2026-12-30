@@ -20,6 +20,7 @@ import {
   type QcRating,
 } from "@/api/dependencyActivityAssignmentApi";
 import { fmtDate } from "@/lib/format";
+import { EngChecksPanel } from "@/components/civilworkdpr/EngChecksPanel";
 
 
 type Verdict = { rating: QcRating | null; note: string };
@@ -469,6 +470,8 @@ export default function QualityCheck() {
             </table>
           </div>
         </div>
+
+        <EngChecksPanel projectId={projectId ? Number(projectId) : null} projectName={projects.find((p) => String(p.id) === projectId)?.name} />
       </SheetShell>
 
       {inspecting && <InspectDialog row={inspecting} canEdit={rights.canEdit} onClose={() => setInspecting(null)} />}

@@ -1,5 +1,7 @@
 // The Approval Inbox's module catalogue (what each approval type is, where it lives, who approves it)
 // and the small helpers the inbox and the review panel share.
+import { bookingSendBackChoices } from "@/constants/crmStatuses";
+import type { SendBackChoice } from "@/components/ApprovalActions";
 import React from "react";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { computeGrnNetWithTerms } from "@/pages/material/ExpenseBooking/helpers";
@@ -167,6 +169,13 @@ export const MODULE_CONFIG: Record<
     navPath: "/engineering/boq",
     apiEndpoint: "/api/boq",
     label: "BOQ",
+  },
+  "eng-check": {
+    icon: ShieldCheck,
+    color: "text-indigo-500 bg-indigo-500/10",
+    navPath: "/engineering/checking",
+    apiEndpoint: "/api/eng-checks",
+    label: "Engineering Checks",
   },
   "material-requests": {
     icon: ClipboardList,
@@ -454,6 +463,7 @@ export const MODULE_APPROVAL_TABLE: Record<string, ApprovalTable> = {
   "material-requests": "MaterialRequests",
   boq: "BOQ",
   "work-done": "WorkDone",
+  "eng-check": "EngCheck",
   "sale-orders": "SaleOrders",
   "vehicle-in-out": "VehicleInOut",
   "stock-transfers": "StockTransfers",
@@ -465,6 +475,21 @@ export const MODULE_APPROVAL_TABLE: Record<string, ApprovalTable> = {
 export const SUB_GATE_SUFFIX: Record<string, string> = { "crm-transfer-deeds": "legal", "crm-transfer-deed-date": "date", "crm-agreement-date": "date", "crm-sales-deed-director": "director", "crm-refunds-finance": "finance" };
 
 export const ALL_MODULES = Object.keys(MODULE_CONFIG);
+
+// Where a Reject in the inbox may send the record (default first): a CRM booking by its stage; an engineering check
+// back for correcting or out as failed. Shared by the row and the review panel's footer.
+// The reason is required: it is what the site reads to correct the check, or why it failed.
+const ENG_CHECK_SEND_BACK: SendBackChoice[] = [
+  { value: "revision", label: "Send for revision", note: "the site corrects it and submits again", needsReason: true,
+    reasonLabel: "What needs correcting (required)", confirmLabel: "Send back", doneMessage: "Check sent back for revision" },
+  { value: "reject", label: "Reject", note: "the check failed", needsReason: true,
+    reasonLabel: "Why the check failed (required)", confirmLabel: "Reject check", doneMessage: "Check rejected" },
+];
+export function sendBackChoicesFor(item: InboxItem): SendBackChoice[] | undefined {
+  if (item.SendBackTo) return bookingSendBackChoices(item.SendBackTo);
+  if (item.Module === "eng-check") return ENG_CHECK_SEND_BACK;
+  return undefined;
+}
 
 // ─── Category grouping ────────────────────────────────────────────────────────
 // Every module bucketed under the business function it belongs to — MR/PO/GRN/
@@ -507,6 +532,7 @@ export const MODULE_CATEGORY: Record<string, CategoryId> = {
 
   "work-done": "engineering",
   boq: "engineering",
+  "eng-check": "engineering",
 
   // Civil Work DPR: an activity's final approval (and the engineer confirmations that used to come here).
   "civilworkdpr-approval": "civilworkdpr",
@@ -594,6 +620,10 @@ export function openInModulePath(item: InboxItem, navPath: string): string {
   // dialog via its existing "?view=" deep link — same convention
   // VIEW_PARAM_MODULES below uses, just listed explicitly here since it's
   // CRM-specific rather than shared with the generic modules.
+  // An engineering check opens on Progress at its BOQ line, with the check itself open.
+  if (item.Module === "eng-check") {
+    return hasValidId ? `${navPath}?check=${item.RecordId}` : navPath;
+  }
   if (item.Module === "crm-bookings") {
     return hasValidId ? `${navPath}?view=${item.RecordId}` : navPath;
   }
@@ -684,6 +714,7 @@ export const MODULE_ACCENT_BORDER: Record<string, string> = {
   "received-payment":     "border-teal-500",
   "work-done":            "border-emerald-600",
   boq:                    "border-indigo-500",
+  "eng-check":            "border-indigo-500",
   "material-requests":    "border-orange-500",
   "material-issues":      "border-cyan-500",
   "sale-orders":          "border-fuchsia-500",

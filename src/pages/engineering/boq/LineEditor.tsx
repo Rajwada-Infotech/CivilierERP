@@ -1,5 +1,8 @@
 // The BOQ lines: activities, items or equipment, quantities, rates and amounts.
-import { Plus, X, Package, Settings2, Truck } from "lucide-react";
+import { Plus, X, Package, Settings2, Truck, ListTree } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { getWorkTypes } from "@/api/engChecksApi";
+import { Breakdown } from "./Breakdown";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import React from "react";
 import { BoqItem, BoqActivity, BoqEquipmentLine, EquipmentOption, UomOption, ItemOption, ActivityOption, ActivityGroupOption, fmt, calcAmount, activityBasis, fmtQty, blankItem, blankActivity, blankEquipment } from "./config";
@@ -49,7 +52,9 @@ const LINE_CSS = `
 .boq-lines-scroll tr.alt td.stk { background-image: linear-gradient(hsl(var(--foreground) / 0.03), hsl(var(--foreground) / 0.03)); }
 .boq-lines-scroll .stk-0 { left: 0; }
 .boq-lines-scroll .stk-1 { left: 44px; }
-.boq-lines-scroll .stk-2 { left: 234px; }
+.boq-lines-scroll .stk-2 { left: 148px; }
+.boq-split { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid hsl(var(--foreground) / 0.45); background: hsl(var(--background)); cursor: pointer; color: hsl(var(--foreground)); }
+.boq-split:hover { border-color: hsl(var(--foreground)); background: hsl(var(--foreground) / 0.05); }
 .boq-lines-scroll { scrollbar-width: thin; scrollbar-color: hsl(var(--foreground) / 0.35) transparent; }
 .boq-lines-scroll::-webkit-scrollbar { height: 6px; }
 .boq-lines-scroll::-webkit-scrollbar-thumb { background: hsl(var(--foreground) / 0.35); }
@@ -90,27 +95,27 @@ export const LineEditor: React.FC<LineEditorProps> = ({
   const isEquipment = mode === "equipment";
   const noun = isEquipment ? "equipment" : isItem ? "item" : "activity";
   // Column widths (px), in header order. Tax % is wide enough for a rate like 12.5 plus the input's spinner.
-  const colWidths: number[] = [
-    44,
-    ...(!isItem ? [190] : []),
-    220,
-    ...(isItem ? [190] : []), // For Activity
-    160,
-    ...(isItem ? [96, 92] : []),
-    isItem ? 140 : 110,
-    108,
-    120,
-    104, // Tax %
-    124,
-    ...(!isItem ? [170] : []), // Per Activity Price
-    120,
-    ...(!readOnly ? [48] : []),
-  ];
+  // Activities are sized to fit a normal screen without scrolling sideways; items keep their wider columns.
+  const colWidths: number[] = isItem
+    ? [44, 220, 190, 160, 96, 92, 140, 108, 120, 104, 124, 120, ...(!readOnly ? [48] : [])]
+    : [44, 104, 168, 92, 76, 88, 112, 64, 112, 100, ...(!readOnly ? [30] : [])];
 
   // The group an activity row is under: the one picked, else the one the saved
   // activity belongs to (BOQs made before groups were recorded).
   const rowGroupId = (r: any): string =>
     r.groupId || activityOptions.find((o) => o.id === r.activityId)?.groupId || "";
+
+  // Work Types (per activity) that an activity line can be broken down into.
+  const { data: workTypes = [] } = useQuery({
+    queryKey: ["eng-work-types"],
+    queryFn: () => getWorkTypes(),
+    enabled: mode === "activity",
+    staleTime: 60_000,
+  });
+  const typesOf = (activityId: string) =>
+    workTypes.filter((t) => t.isActive && String(t.activityId) === String(activityId)).map((t) => t.name);
+  const setBreakdown = (idx: number, breakdown: any[]) =>
+    onChange((rows as any[]).map((r, i) => (i === idx ? { ...r, breakdown } : r)));
 
   const upd = (idx: number, field: string, val: string) => {
     const next = (rows as any[]).map((r, i) => {
@@ -140,10 +145,9 @@ export const LineEditor: React.FC<LineEditorProps> = ({
     0,
   );
   const grandTotal = itemsTotal + activitiesTotal + equipmentTotal + taxTotal;
-  // Every mode shows 12 columns (+ delete when editable): items get "For Activity"
-  // and "Per Unit Qty"; activities get "Area" and "Per Activity Price".
-  // Activities also get a leading "Activity Group" column.
-  const colCount = (isItem ? 12 : 11) + (readOnly ? 0 : 1);
+  // Items show 12 columns (+ delete when editable), with "For Activity", "Per Unit Qty" and "Tax Amt". Activities show
+  // 10: a leading "Activity Group", "Per Activity Price", and their tax under the Amount instead of its own column.
+  const colCount = (isItem ? 12 : 10) + (readOnly ? 0 : 1);
 
   return (
     <div
@@ -296,7 +300,7 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                   ["Tax %", "right"],
                   ["Amount (₹)", "right"],
                   ...(!isItem ? [["Per Activity Price", "right"]] : []),
-                  ["Tax Amt (₹)", "right"],
+                  ...(isItem ? [["Tax Amt (₹)", "right"]] : []),
                 ] as [string, "left" | "right" | "center"][]
               ).map(([h, align]) => {
                 return (
@@ -304,7 +308,7 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                   key={h}
                   className={h === "#" ? "stk stk-0" : h === "Activity Group" ? "stk stk-1" : h === (isItem ? "Item" : "Activity") ? (isItem ? "stk stk-1" : "stk stk-2") : undefined}
                   style={{
-                    padding: "0 10px",
+                    padding: isItem ? "0 10px" : "0 8px",
                     height: 38,
                     textAlign: align,
                     fontSize: 10,
@@ -313,7 +317,9 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                     textTransform: "uppercase",
                     color: "hsl(var(--muted-foreground))",
                     borderRight: "1px solid hsl(var(--foreground) / 0.2)",
-                    whiteSpace: "nowrap",
+                    // Activities are sized to fit the screen, so a long heading wraps onto two lines.
+                    whiteSpace: isItem ? "nowrap" : "normal",
+                    lineHeight: 1.2,
                     overflow: "hidden",
                   }}
                 >
@@ -347,10 +353,12 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                 const amt = parseFloat(row.amount) || 0;
 
                 const isEven = idx % 2 === 1;
+                const rowTypes = !isItem ? typesOf(row.activityId) : [];
+                const hasBreakdown = !isItem && (row.breakdown?.length ?? 0) > 0;
 
                 return (
+                  <React.Fragment key={row._key ?? row.Id ?? idx}>
                   <tr
-                    key={row._key ?? row.Id ?? idx}
                     className={isEven ? "alt" : undefined}
                     style={{
                       borderBottom: "1px solid hsl(var(--foreground) / 0.2)",
@@ -411,7 +419,7 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                                         groupId: g.id,
                                         groupName: g.name,
                                         ...(rowGroupId(r) !== g.id
-                                          ? { activityId: "", activityName: "", activityCode: "" }
+                                          ? { activityId: "", activityName: "", activityCode: "", breakdown: [] }
                                           : {}),
                                       },
                                 ),
@@ -481,6 +489,8 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                           }}
                         />
                       ) : (
+                        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
                         <Select
                           disabled={!rowGroupId(row)}
                           value={row.activityId ? String(row.activityId) : ""}
@@ -498,6 +508,8 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                                       activityId: sel.id,
                                       activityName: sel.name,
                                       activityCode: sel.code,
+                                      // Work Types belong to an activity, so another activity starts without a breakdown.
+                                      ...(r.activityId !== sel.id ? { breakdown: [] } : {}),
                                     },
                               ),
                             );
@@ -527,6 +539,20 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                             ))}
                           </SelectContent>
                         </Select>
+                        </div>
+                        {/* An activity with Work Types can be broken down by type (pile sizes …) for Checking. */}
+                        {!hasBreakdown && rowTypes.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setBreakdown(idx, [{ type: rowTypes[0], count: "" }])}
+                            title="Break down by type (e.g. pile sizes) — Progress lists them one by one"
+                            aria-label={`Break row ${idx + 1} down by type`}
+                            className="boq-split"
+                          >
+                            <ListTree size={13} />
+                          </button>
+                        )}
+                        </div>
                       )}
                     </td>
 
@@ -967,6 +993,22 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                       >
                         {fmt(amt)}
                       </span>
+                      {/* Activities: the tax sits under the amount (no Tax Amt column, so the table fits the screen). */}
+                      {!isItem && (
+                        <span
+                          style={{
+                            display: "block",
+                            marginTop: 2,
+                            fontFamily: "'DM Sans', 'Noto Sans', sans-serif",
+                            fontVariantNumeric: "tabular-nums",
+                            fontSize: 10.5,
+                            color: "hsl(var(--muted-foreground))",
+                          }}
+                          title="Tax on this line (Amount × Tax %)"
+                        >
+                          + {fmt((amt * (parseFloat(row.tax) || 0)) / 100)}
+                        </span>
+                      )}
                     </td>
 
                     {/* Per Activity Price (activities only): amount ÷ area (or ÷ qty) */}
@@ -1003,7 +1045,8 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                       </td>
                     )}
 
-                    {/* Tax Amt */}
+                    {/* Tax Amt (items) */}
+                    {isItem && (
                     <td
                       style={{
                         borderRight: !readOnly
@@ -1025,10 +1068,11 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                         {fmt((amt * (parseFloat(row.tax) || 0)) / 100)}
                       </span>
                     </td>
+                    )}
 
                     {/* Delete */}
                     {!readOnly && (
-                      <td style={{ textAlign: "center", padding: "8px 6px" }}>
+                      <td style={{ textAlign: "center", padding: "8px 4px" }}>
                         <button
                           onClick={() => remove(idx)}
                           style={{
@@ -1065,6 +1109,16 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                       </td>
                     )}
                   </tr>
+                  {hasBreakdown && (
+                    <Breakdown
+                      rows={row.breakdown}
+                      types={rowTypes}
+                      colSpan={colCount}
+                      readOnly={readOnly}
+                      onChange={(b) => setBreakdown(idx, b)}
+                    />
+                  )}
+                  </React.Fragment>
                 );
               })
             )}
@@ -1080,7 +1134,7 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                 }}
               >
                 <td
-                  colSpan={colCount - 2}
+                  colSpan={colCount - (isItem ? 2 : 3)}
                   style={{
                     textAlign: "right",
                     padding: "12px 12px",
@@ -1094,7 +1148,8 @@ export const LineEditor: React.FC<LineEditorProps> = ({
                 >
                   {isItem ? "Items" : "Activities"} subtotal
                 </td>
-                <td style={{ padding: "12px 12px", textAlign: "right" }}>
+                {/* Activities: under Amount and Per Activity Price together, so a crore figure fits. */}
+                <td colSpan={isItem ? 1 : 2} style={{ padding: "12px 12px", textAlign: "right", whiteSpace: "nowrap" }}>
                   <span
                     style={{
                       fontFamily: "'DM Sans', 'Noto Sans', sans-serif",

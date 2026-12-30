@@ -61,7 +61,7 @@ const GraceTimeMaster: React.FC = () => {
   const mappedData: RecordWithId[] = rows.map(mapRow);
 
   const fields: FieldDef[] = [
-    { name: "graceName", label: "Grace Name", type: "text", required: true },
+    { name: "graceName", label: "Grace Name", type: "text", nameCase: "title", required: true },
     { name: "graceCode", label: "Grace Code", type: "text", required: true, uppercase: true },
     { name: "timeMinutes", label: "Time (Minutes)", type: "number", required: true },
     { name: "reasonRemarks", label: "Reason / Remarks", type: "textarea", fullWidth: true },

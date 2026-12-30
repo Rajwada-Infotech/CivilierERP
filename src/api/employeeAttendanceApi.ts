@@ -320,3 +320,10 @@ export const getPunchAttempts = async (params: Record<string, string>) =>
   parse<{ enabled: boolean; rows: PunchAttempt[]; total: number; refused: number; page: number; pageSize: number }>(await fetchWithAuth(`${BASE}/hr/punch-attempts?${new URLSearchParams(params)}`), "Couldn't load the punch attempts.");
 export const reviewPunchAttempt = async (id: number, note: string) =>
   parse<{ message: string }>(await fetchWithAuth(`${BASE}/hr/punch-attempts/${id}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }), "Couldn't save the review.");
+
+/** One employee-day without a punch. marked = the status HR gave the day; needsAction = nothing explains it yet. */
+export interface NoPunchRow {
+  date: string; employeeId: number; employeeCode: string | null; employeeName: string; companyName: string | null; department: string | null;
+  state: DayState; note: string | null; marked: string | null; needsAction: boolean;
+}
+export const getNoPunchDays = async (f: HrFilters) => parse<NoPunchRow[]>(await fetchWithAuth(`${BASE}/hr/no-punch?${qs(f)}`), "Couldn't load the days without a punch.");
