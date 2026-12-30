@@ -1,5 +1,5 @@
 import { ApprovalActions } from "@/components/ApprovalActions";
-import { SUB_GATE_SUFFIX, openInModulePath, needsBankReview } from "../config";
+import { SUB_GATE_SUFFIX, openInModulePath, needsBankReview, sendBackChoicesFor } from "../config";
 import type { ApprovalReviewState } from "./useApprovalReview";
 
 // The action bar: approve / reject (or review first) across the bottom.
@@ -22,6 +22,7 @@ export function ReviewFooter({ r }: { r: ApprovalReviewState }) {
           endpoint={cfg?.apiEndpoint ?? `/api/${item.Module}`}
           actionPathSuffix={SUB_GATE_SUFFIX[item.Module]}
           canAct={item._canAct !== false}
+          sendBackChoices={sendBackChoicesFor(item)}
           // CRM payment without a deposit bank yet: Accounts sets it on the
           // Received Payment page first — Approve here would be refused.
           reviewInstead={needsBankReview(item) && cfg?.navPath

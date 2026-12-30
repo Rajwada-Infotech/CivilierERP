@@ -144,11 +144,22 @@ router.get("/:id", authenticateToken, async (req, res) => {
       WHERE  QuotationId = @id
     `);
 
+    // Item photos a supplier sent, per item (migration 797) — the list only; the image comes from /photos/:photoId.
+    let photos = [];
+    try {
+      photos = (await pool.request().input("id", sql.Int, id).query(`
+        SELECT Id, SupplierLHeadId, QuotationItemId, FileName, MimeType, SizeBytes, UploadedBy, UploadedAt
+        FROM dbo.QuotationPricePhoto WHERE QuotationId = @id ORDER BY Id`)).recordset;
+    } catch (e) {
+      if (e.number !== 208) throw e; // migration 797 not run yet
+    }
+
     res.json({
       ...hdr.recordset[0],
       items: items.recordset,
       suppliers: suppliers.recordset,
       prices: prices.recordset,
+      photos,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -764,6 +775,90 @@ router.get("/:id/po-prefill", authenticateToken, async (req, res) => {
       SourceMRDocNo: qt.SourceMRDocNo ?? null,
       items: items.recordset,
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Item photos sent by a supplier (migration 797) ─────────────────────────────────────────────────────────────────
+// Attached per item in Enter prices: POST /:id/suppliers/:supplierId/items/:itemId/photos (multipart "file"),
+// GET /:id/photos/:photoId (the image), DELETE /:id/photos/:photoId.
+const multer = require("multer");
+const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+const PHOTOS_PER_ITEM = 10;
+const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: PHOTO_MAX_BYTES } });
+
+router.post("/:id/suppliers/:supplierId/items/:itemId/photos", authenticateToken, requirePageRight("quotation", "edit"), (req, res, next) => {
+  photoUpload.single("file")(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.code === "LIMIT_FILE_SIZE" ? "A photo can be at most 10 MB." : "Couldn't read the photo." });
+    next();
+  });
+}, async (req, res) => {
+  const user = requireUser(req, res);
+  if (!user) return;
+  const id = parseInt(req.params.id, 10);
+  const supplierId = parseInt(req.params.supplierId, 10);
+  const itemId = parseInt(req.params.itemId, 10);
+  if ([id, supplierId, itemId].some((n) => isNaN(n))) return res.status(400).json({ error: "Invalid id" });
+  const f = req.file;
+  if (!f) return res.status(400).json({ error: "Attach a photo." });
+  if (!/^image\//i.test(f.mimetype || "")) return res.status(400).json({ error: "Only images can be attached here." });
+  try {
+    const pool = getPool();
+    const q = await pool.request().input("id", sql.Int, id).input("s", sql.Int, supplierId).input("i", sql.Int, itemId).query(`
+      SELECT q.Status,
+             (SELECT COUNT(*) FROM dbo.QuotationSuppliers WHERE QuotationId = @id AND SupplierLHeadId = @s) AS Tagged,
+             (SELECT COUNT(*) FROM dbo.QuotationItems WHERE QuotationId = @id AND QuotationItemId = @i) AS HasItem,
+             (SELECT COUNT(*) FROM dbo.QuotationPricePhoto WHERE QuotationId = @id AND SupplierLHeadId = @s AND QuotationItemId = @i) AS Photos
+      FROM dbo.Quotations q WHERE q.QuotationId = @id`);
+    const row = q.recordset[0];
+    if (!row) return res.status(404).json({ error: "Quotation not found" });
+    if (!PRICE_ENTRY_STATUSES.includes(row.Status)) return res.status(409).json({ error: "This quotation is closed; its photos can't be changed." });
+    if (!row.Tagged) return res.status(404).json({ error: "That supplier is not tagged on this quotation." });
+    if (!row.HasItem) return res.status(404).json({ error: "That item is not on this quotation." });
+    if (row.Photos >= PHOTOS_PER_ITEM) return res.status(409).json({ error: `At most ${PHOTOS_PER_ITEM} photos per item.` });
+    const r = await pool.request().input("id", sql.Int, id).input("s", sql.Int, supplierId).input("i", sql.Int, itemId)
+      .input("n", sql.NVarChar(260), String(f.originalname || "photo").slice(0, 260)).input("m", sql.NVarChar(100), f.mimetype)
+      .input("z", sql.Int, f.size).input("d", sql.VarBinary(sql.MAX), f.buffer).input("by", sql.NVarChar(200), user)
+      .query(`INSERT INTO dbo.QuotationPricePhoto (QuotationId, SupplierLHeadId, QuotationItemId, FileName, MimeType, SizeBytes, FileData, UploadedBy)
+              OUTPUT INSERTED.Id, INSERTED.SupplierLHeadId, INSERTED.QuotationItemId, INSERTED.FileName, INSERTED.MimeType, INSERTED.SizeBytes, INSERTED.UploadedBy, INSERTED.UploadedAt
+              VALUES (@id, @s, @i, @n, @m, @z, @d, @by)`);
+    res.json(r.recordset[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get("/:id/photos/:photoId", authenticateToken, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const photoId = parseInt(req.params.photoId, 10);
+  if (isNaN(id) || isNaN(photoId)) return res.status(400).json({ error: "Invalid id" });
+  try {
+    const r = await getPool().request().input("id", sql.Int, id).input("p", sql.Int, photoId)
+      .query("SELECT FileName, MimeType, FileData FROM dbo.QuotationPricePhoto WHERE Id = @p AND QuotationId = @id");
+    const f = r.recordset[0];
+    if (!f) return res.status(404).json({ error: "Photo not found" });
+    res.setHeader("Content-Type", /^image\//i.test(f.MimeType) ? f.MimeType : "application/octet-stream");
+    res.setHeader("Content-Disposition", `inline; filename="${encodeURIComponent(f.FileName)}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(f.FileData);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.delete("/:id/photos/:photoId", authenticateToken, requirePageRight("quotation", "edit"), async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const photoId = parseInt(req.params.photoId, 10);
+  if (isNaN(id) || isNaN(photoId)) return res.status(400).json({ error: "Invalid id" });
+  try {
+    const pool = getPool();
+    const q = await pool.request().input("id", sql.Int, id).query("SELECT Status FROM dbo.Quotations WHERE QuotationId = @id");
+    if (!q.recordset.length) return res.status(404).json({ error: "Quotation not found" });
+    if (!PRICE_ENTRY_STATUSES.includes(q.recordset[0].Status)) return res.status(409).json({ error: "This quotation is closed; its photos can't be changed." });
+    await pool.request().input("id", sql.Int, id).input("p", sql.Int, photoId)
+      .query("DELETE FROM dbo.QuotationPricePhoto WHERE Id = @p AND QuotationId = @id");
+    res.json({ message: "Photo removed" });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -20,6 +20,7 @@ import { ReviewHeader } from "./approvalInbox/review/ReviewHeader";
 import { ReviewSummary } from "./approvalInbox/review/ReviewSummary";
 import { ReviewWorkAllocation } from "./approvalInbox/review/ReviewWorkAllocation";
 import { ReviewBoq } from "./approvalInbox/review/ReviewBoq";
+import { ReviewEngCheck } from "./approvalInbox/review/ReviewEngCheck";
 import { ReviewAmendment } from "./approvalInbox/review/ReviewAmendment";
 import { ReviewLineItems } from "./approvalInbox/review/ReviewLineItems";
 import { ReviewDetails } from "./approvalInbox/review/ReviewDetails";
@@ -65,9 +66,12 @@ export const ApprovalReviewPanel: React.FC<ApprovalReviewPanelProps> = (props) =
 
             <ReviewBoq r={r} />
 
+            <ReviewEngCheck r={r} />
+
             <ReviewLineItems r={r} />
 
-            <ReviewDetails r={r} />
+            {/* An engineering check's own section above covers its whole record. */}
+            {item.Module !== "eng-check" && <ReviewDetails r={r} />}
 
             {/* Chain shows here too on small screens, where the sidebar collapses out */}
             <div className="lg:hidden pt-1">{chainSection}</div>

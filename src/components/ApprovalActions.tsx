@@ -94,7 +94,17 @@ interface ApprovalActionsProps {
   sendBackChoices?: SendBackChoice[];
 }
 
-export type SendBackChoice = { value: string; label: string; note?: string };
+export type SendBackChoice = {
+  value: string;
+  label: string;
+  note?: string;
+  /** A reason must be typed before this send-back can be confirmed (the box stops saying "optional"). */
+  needsReason?: boolean;
+  /** Wording for this send-back: the confirm button, the reason box, and the toast once it's done. */
+  confirmLabel?: string;
+  reasonLabel?: string;
+  doneMessage?: string;
+};
 
 /** Pick where a send-back goes — the inbox's Reject and the booking's Send Back share it. */
 export function SendBackChoices({ choices, value, onChange }: { choices: SendBackChoice[]; value: string | null; onChange: (v: string) => void }) {
@@ -131,6 +141,9 @@ export function ApprovalActions({
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectNote, setRejectNote] = useState("");
   const [rejectTo, setRejectTo] = useState<string | null>(null);
+  // The send-back picked in the Reject dialog (the first one until another is chosen).
+  const choice = sendBackChoices?.length ? sendBackChoices.find((c) => c.value === rejectTo) ?? sendBackChoices[0] : undefined;
+  const reasonMissing = !!choice?.needsReason && !rejectNote.trim();
   // Drawn in ink, squared, on a drawing-sheet page (the Approval Inbox); unchanged elsewhere.
   const rootRef = useRef<HTMLDivElement>(null);
   const sheet = useInSheet(rootRef) || sheetProp;
@@ -193,7 +206,7 @@ export function ApprovalActions({
             ? "Submitted for approval"
             : action === "approve"
               ? "Record approved"
-              : "Record rejected",
+              : choice?.doneMessage || "Record rejected",
         );
       }
       // Some modules' /approve route auto-triggers a follow-on step (e.g. CRM
@@ -325,7 +338,8 @@ export function ApprovalActions({
           </DialogHeader>
           {sendBackChoices && <SendBackChoices choices={sendBackChoices} value={rejectTo} onChange={setRejectTo} />}
           <Textarea
-            placeholder="Reason for rejection (optional but recommended)"
+            placeholder={choice?.reasonLabel || (choice?.needsReason ? "Reason (required)" : "Reason for rejection (optional but recommended)")}
+            aria-required={choice?.needsReason || undefined}
             value={rejectNote}
             onChange={(e) => setRejectNote(e.target.value)}
             className="min-h-[100px]"
@@ -336,13 +350,14 @@ export function ApprovalActions({
             </Button>
             <Button
               variant="destructive"
-              disabled={loading === "reject"}
+              disabled={loading === "reject" || reasonMissing}
+              title={reasonMissing ? "Give the reason first" : undefined}
               onClick={() => handleAction("reject")}
             >
               {loading === "reject" && (
                 <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
               )}
-              Confirm Rejection
+              {choice?.confirmLabel || "Confirm Rejection"}
             </Button>
           </DialogFooter>
         </DialogContent>

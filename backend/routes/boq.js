@@ -167,6 +167,17 @@ const syncBoqEquipment = async (transaction, sqlRef, boqID, equipment) => {
   }
 };
 
+// An activity line's breakdown by type ([{ type, count }]) as stored JSON; NULL when there is none. Rows without a type
+// or a whole number above 0 are dropped.
+const breakdownJson = (raw) => {
+  if (!Array.isArray(raw)) return null;
+  const rows = raw
+    .map((b) => ({ type: String(b?.type ?? "").trim().substring(0, 120), count: Math.floor(Number(b?.count)) }))
+    .filter((b) => b.type && Number.isFinite(b.count) && b.count > 0 && b.count <= 5000)
+    .slice(0, 50);
+  return rows.length ? JSON.stringify(rows) : null;
+};
+
 const syncBoqActivities = async (
   transaction,
   sqlRef,
@@ -213,13 +224,14 @@ const syncBoqActivities = async (
       .input("Rate", sqlRef.Decimal(18, 4), rate)
       .input("TaxPct", sqlRef.Decimal(5, 2), parseFloat(ac.tax) || 0)
       .input("LineAmount", sqlRef.Decimal(18, 2), amount)
+      .input("Breakdown", sqlRef.NVarChar(sqlRef.MAX), breakdownJson(ac.breakdown))
       .input("SortOrder", sqlRef.Int, i).query(`
         INSERT INTO dbo.BoqActivities
           (BoqID, ActivityId, ActivityName, ActivityCode, GroupId, GroupName, Area, Description,
-           Quantity, UomId, UomName, Rate, TaxPct, LineAmount, SortOrder)
+           Quantity, UomId, UomName, Rate, TaxPct, LineAmount, SortOrder, Breakdown)
         VALUES
           (@BoqID, @ActivityId, @ActivityName, @ActivityCode, @GroupId, @GroupName, @Area, @Description,
-           @Quantity, @UomId, @UomName, @Rate, @TaxPct, @LineAmount, @SortOrder)
+           @Quantity, @UomId, @UomName, @Rate, @TaxPct, @LineAmount, @SortOrder, @Breakdown)
       `);
   }
 };

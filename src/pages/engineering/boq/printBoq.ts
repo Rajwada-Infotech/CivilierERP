@@ -27,9 +27,21 @@ function tableRows(rows: Line[], kind: "item" | "activity") {
     const rate = num(row.rate ?? row.Rate);
     const amount = num(row.amount ?? row.LineAmount ?? row.Amount);
     const forActivity = row.activityName ?? row.ActivityName ?? "";
+    // An activity broken down by Work Type: "Pile 600 mm dia × 17 · Pile 450 mm dia × 12".
+    let breakdown = "";
+    if (kind === "activity") {
+      try {
+        const raw = row.breakdown ?? row.Breakdown;
+        const list = typeof raw === "string" ? JSON.parse(raw) : raw;
+        if (Array.isArray(list) && list.length)
+          breakdown = list.map((b: any) => `${escapeHtml(String(b.type ?? ""))} × ${escapeHtml(String(b.count ?? ""))}`).join(" · ");
+      } catch {
+        breakdown = "";
+      }
+    }
     return `<tr>
       <td class="c">${i + 1}</td>
-      <td><b>${e(name)}</b>${code ? ` <span class="code">${escapeHtml(String(code))}</span>` : ""}${desc ? `<div class="desc">${escapeHtml(String(desc))}</div>` : ""}</td>
+      <td><b>${e(name)}</b>${code ? ` <span class="code">${escapeHtml(String(code))}</span>` : ""}${desc ? `<div class="desc">${escapeHtml(String(desc))}</div>` : ""}${breakdown ? `<div class="desc">${breakdown}</div>` : ""}</td>
       ${kind === "item" ? `<td class="act">${forActivity ? escapeHtml(String(forActivity)) : "—"}</td>` : ""}
       <td class="r">${escapeHtml(String(qty))}</td>
       <td class="c">${escapeHtml(String(uom))}</td>
