@@ -44,3 +44,14 @@ test("one person counts once; filters go in as parameters", async () => {
   expect((await dayRoll(getPool(), { date: MONDAY, companyId: 5, department: "x'y" })).total).toBe(1);
   expect(mockDb.asked).toContainEqual({ D: MONDAY, C: 5, Dept: "x'y" });
 });
+test("not marked over a period: no punched days, HR's mark shown, only unexplained absences need action", async () => {
+  const { noPunchDays } = require("../services/dayRoll");
+  mockDb.people = [person(1), person(2, { AttendanceId: 9 }), person(3, { Marked: "Absent" }), person(4, { Marked: "Half Day" })];
+  const rows = await noPunchDays(getPool(), { from: SUNDAY, to: MONDAY });
+  expect(rows.map((r) => [r.date, r.employeeId, r.state, r.marked, r.needsAction])).toEqual([
+    [MONDAY, 1, "Absent", null, true], [MONDAY, 3, "Absent", "Absent", false], [MONDAY, 4, "Present", "Half Day", false],
+    [SUNDAY, 1, "Week off", null, false], [SUNDAY, 3, "Absent", "Absent", false], [SUNDAY, 4, "Present", "Half Day", false]]);
+  expect((await noPunchDays(getPool(), { from: MONDAY, to: MONDAY, employeeId: 3 })).map((r) => r.employeeId)).toEqual([3]);
+  expect(await noPunchDays(getPool(), { from: "2999-01-01", to: "2999-01-31" })).toEqual([]);
+  await expect(noPunchDays(getPool(), { from: "2026-01-01", to: MONDAY })).rejects.toMatchObject({ status: 400 });
+});

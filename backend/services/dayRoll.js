@@ -47,9 +47,32 @@ async function dayRoll(pool, { date, companyId, department }) {
     seen.add(e.EmployeeId);
     const [state, note] = judge(e);
     rows.push({ employeeId: e.EmployeeId, employeeCode: e.EmployeeCode, employeeName: e.EmployeeName, companyName: e.CompanyName, department: e.Department,
-      state, note, attendanceId: e.AttendanceId ?? null, inTime: e.InTime ? new Date(e.InTime).toISOString() : null, outTime: e.OutTime ? new Date(e.OutTime).toISOString() : null });
+      state, note, marked: e.Marked ?? null, attendanceId: e.AttendanceId ?? null, inTime: e.InTime ? new Date(e.InTime).toISOString() : null, outTime: e.OutTime ? new Date(e.OutTime).toISOString() : null });
   }
   return { date, total: rows.length, counts: Object.fromEntries(STATES.map((s) => [s, rows.filter((x) => x.state === s).length])), rows };
 }
 
-module.exports = { dayRoll };
+const MAX_DAYS = 62;
+/**
+ * Attendance Records → "Not marked": every employee-day without a punch from `from` to `to` (never past today), newest first.
+ * needsAction = an absent day HR has not marked: no punch, leave, holiday or week off explains it.
+ */
+async function noPunchDays(pool, { from, to, companyId, department, employeeId }) {
+  const today = istToday();
+  const last = to > today ? today : to;
+  const dates = [];
+  for (let t = Date.parse(last); t >= Date.parse(from); t -= 86_400_000) dates.push(new Date(t).toISOString().slice(0, 10));
+  if (dates.length > MAX_DAYS) throw Object.assign(new Error(`Choose at most ${MAX_DAYS} days for this list.`), { status: 400 });
+  const rows = [];
+  for (let i = 0; i < dates.length; i += 4) { // a few days at a time, to leave connections for everyone else
+    const rolls = await Promise.all(dates.slice(i, i + 4).map((date) => dayRoll(pool, { date, companyId, department })));
+    for (const roll of rolls) for (const r of roll.rows) {
+      if (r.attendanceId || (employeeId && r.employeeId !== employeeId)) continue;
+      rows.push({ date: roll.date, employeeId: r.employeeId, employeeCode: r.employeeCode, employeeName: r.employeeName, companyName: r.companyName, department: r.department,
+        state: r.state, note: r.note, marked: r.marked, needsAction: r.state === "Absent" && !r.marked });
+    }
+  }
+  return rows;
+}
+
+module.exports = { dayRoll, noPunchDays };
