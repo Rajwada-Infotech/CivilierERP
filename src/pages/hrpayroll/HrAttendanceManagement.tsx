@@ -23,6 +23,7 @@ import { DayRoll } from "@/components/hrpayroll/DayRoll";
 import { PunchAttempts } from "@/components/hrpayroll/PunchAttempts";
 import { PhoneHealth } from "@/components/hrpayroll/PhoneHealth";
 import { ServerPager } from "@/components/ServerPager";
+import { NotMarkedDays } from "@/components/hrpayroll/NotMarkedDays";
 import { DayTimeline } from "@/components/hrpayroll/DayTimeline";
 import { BulkAttendanceDialog, WeekOffDialog, type WeekOffStart } from "@/components/hrpayroll/AttendanceBulkTools";
 import { getWorkLocations } from "@/api/workLocationMasterApi";
@@ -604,7 +605,6 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const [search, setSearch] = useState("");
   const [moreFilters, setMoreFilters] = useState(false);
   const [view, setView] = useState<View>(dayParam ? "roll" : "employees");
-  const [missingDate, setMissingDate] = useState(today);
   // A day opens as its own page (timeline, movement, correction).
   const navigate = useNavigate();
   const openDay = (id: number) => navigate(`/hr-payroll/attendance-day/${id}`);
@@ -645,8 +645,6 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const summaryFilters: HrFilters = { ...filters, status: undefined };
   const { data: summary } = useQuery({ queryKey: ["hr-attendance", "summary-page", summaryFilters, pgEmp, pageSize, searchQ], placeholderData: keepPreviousData,
     queryFn: () => getHrSummaryPage(summaryFilters, { page: pgEmp, pageSize, q: searchQ }) });
-  const missingFilters = { ...filters, status: undefined, date: missingDate };
-  const { data: missing = [] } = useQuery({ queryKey: ["hr-attendance", "missing", missingFilters], queryFn: () => getNotMarked(missingFilters), enabled: view === "missing" });
 
   // Day statuses in the range (Absent / Leave come only from here; punches give hours).
   const statusByEmp = useMemo(() => {
@@ -802,7 +800,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
           <span className="ml-auto flex flex-wrap gap-2">
             <button type="button" onClick={() => setTool("weekoff")} className="h-9 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1.5">Week off</button>
             <button type="button" onClick={() => setTool("bulk")} className="h-9 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1.5">Bulk attendance</button>
-            <button type="button" onClick={() => setAdding({ date: view === "missing" ? missingDate : today })}
+            <button type="button" onClick={() => setAdding({ date: today })}
               className="h-9 px-4 text-xs font-semibold bg-foreground text-card inline-flex items-center gap-1.5 hover:opacity-90">
               <Plus size={14} /> Add attendance
             </button>
@@ -928,30 +926,8 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
       {view === "roll" && <DayRoll start={dayParam === "absent" ? "Absent" : "Present"} companyId={filters.companyId} department={filters.department} search={search} canEdit={rights.canEdit}
         onAdd={(date, id) => setAdding({ date, employeeId: id })} onOpenDay={openDay} />}
 
-      {view === "missing" && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <div><label className={labelCls}>Date</label><DateInput value={missingDate} max={today} onChange={(e) => e.target.value && setMissingDate(e.target.value)} className={inputCls} /></div>
-            <p className="text-xs text-muted-foreground pb-2.5">Active employees with no In Time on this day.</p>
-          </div>
-          <div className={`${hrCard} overflow-x-auto`}>
-            <table className="w-full text-sm">
-              <thead className={HR_LBL} style={{ borderBottom: HR_RULE }}><tr><th className={`${th} text-left`}>Employee</th><th className={`${th} text-left`}>Company</th><th className={`${th} text-left hidden sm:table-cell`}>Department</th>{rights.canEdit && <th className={`${th} text-right`}><span className="sr-only">Actions</span></th>}</tr></thead>
-              <tbody className="divide-y divide-foreground/15">
-                {missing.filter((m) => matches(m.EmployeeName, m.EmployeeCode)).length === 0 && <tr><td colSpan={rights.canEdit ? 4 : 3} className="p-8 text-center text-muted-foreground">Everyone has an In Time on {fmtDateIst(missingDate)}.</td></tr>}
-                {missing.filter((m) => matches(m.EmployeeName, m.EmployeeCode)).map((m) => (
-                  <tr key={m.EmployeeId}><td className={td}><p className="font-medium">{m.EmployeeName}</p><p className={`text-xs text-muted-foreground ${NUM}`}>{m.EmployeeCode}</p></td><td className={td}>{m.CompanyName || "—"}</td><td className={`${td} hidden sm:table-cell`}>{m.Department || "—"}</td>{rights.canEdit && (
-                    <td className={`${td} text-right`}>
-                      <button type="button" onClick={() => setAdding({ date: missingDate, employeeId: m.EmployeeId })}
-                        className="h-8 px-3 text-xs font-semibold border border-foreground inline-flex items-center gap-1 hover:bg-primary/10"><Plus size={13} /> Add</button>
-                    </td>
-                  )}</tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      {view === "missing" && <NotMarkedDays from={from} to={to} employeeId={filters.employeeId} companyId={filters.companyId} department={filters.department} search={search} canEdit={rights.canEdit}
+        onAdd={(date, id) => setAdding({ date, employeeId: id })} />}
 
       {view === "marked" && markedByHr}
       {view === "attempts" && <PunchAttempts from={from} to={to} companyId={companyId} search={search} canEdit={rights.canEdit} onAdd={(date, id) => setAdding({ date, employeeId: id })} onOpenDay={openDay} />}
