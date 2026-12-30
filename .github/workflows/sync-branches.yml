@@ -1,21 +1,18 @@
-# Branch sync — on a schedule (and on demand), brings every working branch together on dev:
+# Branch sync — on a schedule (and on demand), keeps dev up to date with main:
 #
-#   1. dev ← main            (picks up anything merged straight into main, e.g. pull requests)
-#   2. dev ← each branch     (on-account, achar, backend … — whatever is in the list)
-#   3. checks                (typecheck, frontend build, backend syntax — same gate as Build & Test)
+#   1. Is main ahead?   Only when main has commits dev doesn't (e.g. a pull request merged straight into main).
+#                       If dev already has everything main has, the run stops there — nothing else happens.
+#   2. dev ← main       merges them in.
+#   3. checks           typecheck, frontend build, backend syntax — same gate as Build & Test.
 #   4. push dev
 #
-# It doesn't touch main: main's ruleset only takes changes through a pull request, so dev goes into main by hand
-# ("merge into main") when it's ready. It doesn't deploy either.
+# Only main → dev: no other branch is merged. It doesn't touch main (main's ruleset only takes changes through a pull
+# request, so dev goes into main by hand) and it doesn't deploy.
 #
 # Safe by design:
-#   - A branch that conflicts with dev is skipped (merge aborted) and named on the run page; the others still go.
+#   - If main conflicts with dev, the merge is aborted, nothing is pushed, and the run turns red naming the files.
 #   - If the checks fail, NOTHING is pushed — dev stays as it was, and the run turns red.
 #   - New migrations brought onto dev are listed on the run page.
-#
-# Which branches: the repository variable SYNC_BRANCHES (Settings → Secrets and variables → Actions → Variables),
-# space-separated, e.g. "on-account achar backend". Without it, the default below is used. A manual run can pass its
-# own list.
 name: Branch sync
 
 on:
@@ -23,11 +20,6 @@ on:
     # Every 2 hours, Monday–Saturday (times are UTC; 03:30 UTC = 09:00 IST).
     - cron: "30 */2 * * 1-6"
   workflow_dispatch:
-    inputs:
-      branches:
-        description: "Branches to merge into dev, space-separated (blank = SYNC_BRANCHES / default)"
-        required: false
-        default: ""
 
 permissions:
   contents: write
@@ -38,10 +30,8 @@ concurrency:
 
 jobs:
   sync:
-    name: Merge branches → dev
+    name: Merge main → dev
     runs-on: ubuntu-latest
-    env:
-      BRANCHES: ${{ github.event.inputs.branches || vars.SYNC_BRANCHES || 'on-account achar backend' }}
     steps:
       - name: Checkout dev
         uses: actions/checkout@v7
@@ -49,50 +39,36 @@ jobs:
           ref: dev
           fetch-depth: 0
 
-      - name: Merge main and the branches into dev
+      - name: Merge main into dev if dev is missing something
         id: merge
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --no-tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' '+refs/heads/dev:refs/remotes/origin/dev'
           START="$(git rev-parse HEAD)"
           echo "start=$START" >> "$GITHUB_OUTPUT"
+          echo "### Branch sync (main → dev)" >> "$GITHUB_STEP_SUMMARY"
 
-          echo "### Branch sync" >> "$GITHUB_STEP_SUMMARY"
-          echo "| Branch | Result |" >> "$GITHUB_STEP_SUMMARY"
-          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          SKIPPED=""
-          for b in main $BRANCHES; do
-            if ! git rev-parse --verify -q "origin/$b" >/dev/null; then
-              echo "| \`$b\` | ⚠️ no such branch |" >> "$GITHUB_STEP_SUMMARY"; continue
-            fi
-            NEW="$(git rev-list --count HEAD..origin/$b)"
-            if [ "$NEW" = "0" ]; then
-              echo "| \`$b\` | nothing new |" >> "$GITHUB_STEP_SUMMARY"; continue
-            fi
-            if git merge --no-ff --no-edit -m "Merge origin/$b into dev (branch sync)" "origin/$b" >/dev/null 2>&1; then
-              echo "| \`$b\` | ✅ merged $NEW commit(s) |" >> "$GITHUB_STEP_SUMMARY"
-            else
-              FILES="$(git diff --name-only --diff-filter=U | head -10 | paste -sd ', ')"
-              git merge --abort
-              echo "| \`$b\` | ❌ conflicts with dev — skipped ($FILES) |" >> "$GITHUB_STEP_SUMMARY"
-              echo "::warning title=$b not merged::conflicts with dev in $FILES — merge it by hand"
-              SKIPPED="$SKIPPED $b"
-            fi
-          done
-
-          if [ "$(git rev-parse HEAD)" = "$START" ]; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+          # Commits on main that dev doesn't have. Zero means dev already has everything — stop here.
+          NEW="$(git rev-list --count HEAD..origin/main)"
+          if [ "$NEW" = "0" ]; then
+            echo "Nothing to do — dev already has everything on main." >> "$GITHUB_STEP_SUMMARY"
+            echo "ship=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          echo "skipped=$SKIPPED" >> "$GITHUB_OUTPUT"
-          # The checks run whenever there is something new to push to dev.
-          if [ "$(git rev-parse HEAD)" != "$START" ]; then
+
+          echo "main has $NEW commit(s) dev doesn't:" >> "$GITHUB_STEP_SUMMARY"
+          git log --format='- `%h` %s (%an)' HEAD..origin/main | head -30 >> "$GITHUB_STEP_SUMMARY"
+
+          if git merge --no-ff --no-edit -m "Merge origin/main into dev (branch sync)" origin/main >/dev/null 2>&1; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"; echo "✅ Merged into dev." >> "$GITHUB_STEP_SUMMARY"
             echo "ship=true" >> "$GITHUB_OUTPUT"
           else
-            echo "ship=false" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_STEP_SUMMARY"; echo "Nothing to push — dev already has everything." >> "$GITHUB_STEP_SUMMARY"
+            FILES="$(git diff --name-only --diff-filter=U | head -10 | paste -sd ', ')"
+            git merge --abort
+            echo "" >> "$GITHUB_STEP_SUMMARY"; echo "❌ main conflicts with dev — nothing pushed ($FILES)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=main not merged into dev::conflicts in $FILES — merge main into dev by hand"
+            exit 1
           fi
 
       # ── Gate: the same checks Build & Test runs. Nothing is pushed unless they pass. ──
@@ -129,11 +105,11 @@ jobs:
 
       # ── Ship ──
       - name: Push dev
-        if: steps.merge.outputs.changed == 'true'
+        if: steps.merge.outputs.ship == 'true'
         run: git push origin HEAD:dev
 
       - name: New migrations now on dev
-        if: steps.merge.outputs.changed == 'true'
+        if: steps.merge.outputs.ship == 'true'
         env:
           BEFORE: ${{ steps.merge.outputs.start }}
         run: |
@@ -142,9 +118,3 @@ jobs:
           echo "### New migrations on dev — run these on the server after deploying" >> "$GITHUB_STEP_SUMMARY"
           echo "$NEW" | sed 's/^/- `/; s/$/`/' >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=New migrations::$(echo "$NEW" | xargs -n1 basename | paste -sd ' ')"
-
-      - name: Fail if a branch was skipped
-        if: steps.merge.outputs.skipped != ''
-        run: |
-          echo "::error title=Branches not merged::${{ steps.merge.outputs.skipped }} — conflicts with dev; merge by hand"
-          exit 1

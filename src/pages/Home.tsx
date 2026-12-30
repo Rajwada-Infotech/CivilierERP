@@ -889,24 +889,22 @@ function WeekPlot({ rows, onPick }: { rows: Array<{ day: string; date: string; c
   const n = Math.max(1, rows.length);
   const slot = (W - pad * 2) / n;
   const maxCount = Math.max(1, ...rows.map((r) => r.count));
-  const maxAmount = Math.max(1, ...rows.map((r) => r.amount));
   const y = (v: number, max: number) => base - (v / max) * (base - top);
   const cx = (i: number) => pad + slot * i + slot / 2;
-  const line = rows.map((r, i) => `${i ? "L" : "M"}${cx(i).toFixed(1)},${y(r.amount, maxAmount).toFixed(1)}`).join(" ");
+  const line = rows.map((r, i) => `${i ? "L" : "M"}${cx(i).toFixed(1)},${y(r.count, maxCount).toFixed(1)}`).join(" ");
   const active = hover != null ? rows[hover] : null;
   return (
     <div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "baseline", minHeight: 22, marginBottom: 6 }}>
         <span className="label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><i style={{ width: 10, height: 10, background: "var(--blue)", display: "inline-block" }} /> Documents</span>
-        <span className="label" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><i style={{ width: 14, height: 2, background: "var(--ink)", display: "inline-block" }} /> Value</span>
         <span style={{ marginLeft: "auto", fontSize: 12, color: "var(--ink-2)" }}>
           {active ? `${active.day} · ${active.count.toLocaleString("en-IN")} document${active.count === 1 ? "" : "s"} · ${compactINR(active.amount)}${onPick ? " · click for the breakdown" : ""}` : onPick ? "Hover a day for its figures, click it for the breakdown" : "Hover a day for its figures"}
         </span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Documents created and their value, last seven days" onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Documents created, last seven days" onMouseLeave={() => setHover(null)}>
         <line x1={pad} x2={W - pad} y1={base} y2={base} stroke="var(--rule)" />
         <line x1={pad} x2={W - pad} y1={top} y2={top} stroke="var(--rule)" strokeDasharray="2 5" />
-        <text x={pad + 2} y={12} fontFamily="DM Sans, sans-serif" fontSize="10" fill="var(--graphite)">{maxCount.toLocaleString("en-IN")} documents · {compactINR(maxAmount)}</text>
+        <text x={pad + 2} y={12} fontFamily="DM Sans, sans-serif" fontSize="10" fill="var(--graphite)">{maxCount.toLocaleString("en-IN")} documents</text>
         {rows.map((r, i) => {
           const h = base - y(r.count, maxCount);
           const w = Math.min(46, slot * 0.5);
@@ -937,21 +935,38 @@ function WeekPlot({ rows, onPick }: { rows: Array<{ day: string; date: string; c
           <>
             <path className="draw" d={line} fill="none" stroke="var(--ink)" strokeWidth="2" strokeLinejoin="round" pointerEvents="none" />
             {rows.map((r, i) => (
-              <circle key={i} cx={cx(i)} cy={y(r.amount, maxAmount)} r={hover === i ? 4.5 : 3} fill="var(--sheet)" stroke="var(--ink)" strokeWidth="1.6" pointerEvents="none" />
+              <circle key={i} cx={cx(i)} cy={y(r.count, maxCount)} r={hover === i ? 4.5 : 3} fill="var(--sheet)" stroke="var(--ink)" strokeWidth="1.6" pointerEvents="none" />
             ))}
           </>
         )}
         {rows.map((r, i) => {
           if (r.count <= 0) return null;
           const h = base - y(r.count, maxCount);
-          const w = Math.min(46, slot * 0.5);
-          const labelY = base - h - 9;
-          const dotY = y(r.amount, maxAmount);
-          const clash = rows.length > 1 && dotY > labelY - 16 && dotY < labelY + 8;
+          // The count stays centred on its bar, at the spot nearest the bar's top that the line doesn't cross:
+          // stepping up from just above the bar, or down inside a tall enough bar.
+          const barTop = base - h;
+          const halfW = 4 + String(r.count).length * 3.5;
+          // Highest and lowest y of the line across the label's width.
+          const lineAt = (x: number) => {
+            if (rows.length < 2) return null;
+            const j = Math.min(rows.length - 2, Math.max(0, Math.floor((x - cx(0)) / slot)));
+            const t = (x - cx(j)) / slot;
+            if (t < 0 || t > 1) return null;
+            return y(rows[j].count, maxCount) + t * (y(rows[j + 1].count, maxCount) - y(rows[j].count, maxCount));
+          };
+          const ys = [cx(i) - halfW, cx(i), cx(i) + halfW].map(lineAt).filter((v): v is number => v != null);
+          const clear = (baseline: number) => ys.every((ly) => ly < baseline - 13 || ly > baseline + 4);
+          const spots: Array<{ y: number; inside: boolean; d: number }> = [];
+          for (let b = barTop - 8; b >= 26; b -= 3) spots.push({ y: b, inside: false, d: barTop - 8 - b });
+          if (h >= 20) for (let b = barTop + 14; b <= base - 4; b += 3) spots.push({ y: b, inside: true, d: b - barTop - 10 });
+          spots.sort((a, b) => a.d - b.d);
+          const spot = spots.find((s) => clear(s.y)) ?? { y: Math.max(26, barTop - 8), inside: false };
+          const inside = spot.inside;
           return (
-            <text key={i} x={clash ? cx(i) + w / 2 + 5 : cx(i)} y={clash ? Math.max(labelY + 12, top + 10) : labelY}
-              textAnchor={clash ? "start" : "middle"} fontFamily="Sora, sans-serif" fontWeight="600" fontSize="11" fill="var(--ink)"
-              stroke="var(--sheet)" strokeWidth="4" strokeLinejoin="round" paintOrder="stroke" pointerEvents="none">{r.count}</text>
+            <text key={i} x={cx(i)} y={spot.y}
+              textAnchor="middle" fontFamily="Sora, sans-serif" fontWeight="600" fontSize="11"
+              fill={inside ? "var(--sheet)" : "var(--ink)"}
+              stroke={inside ? undefined : "var(--sheet)"} strokeWidth={inside ? undefined : 4} strokeLinejoin="round" paintOrder="stroke" pointerEvents="none">{r.count}</text>
           );
         })}
       </svg>
@@ -1467,7 +1482,7 @@ function HomeContent() {
 
             {/* B + C */}
             <div className="grid2">
-              <Detail tag="B" title="Seven days of work" note="Documents on the bars, their value on the line">
+              <Detail tag="B" title="Seven days of work" note="Documents created each day; hover for their value">
                 <WeekPlot rows={activitySeries} onPick={(date, origin) => setDayPick({ date, origin })} />
               </Detail>
 
