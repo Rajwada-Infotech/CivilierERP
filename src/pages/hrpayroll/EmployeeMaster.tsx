@@ -18,6 +18,7 @@ import { EmployeeDocumentsModal } from "@/components/hrpayroll/EmployeeDocuments
 import {
   getEmployees,
   getEmployeesPage,
+  getEmployeeOptions,
   addEmployee,
   updateEmployee,
   deleteEmployee,
@@ -28,6 +29,7 @@ import {
   type EmployeePayload,
   type SalaryBreakupResult,
 } from "@/api/employeeMasterApi";
+import { managerOptions } from "@/lib/managerOptions";
 import { getCostCenterOptions } from "@/api/costCenterApi";
 import { getUnlinkedEmployeeCandidates, type UnlinkedEmployeeCandidate } from "@/api/offerLetterApi";
 import { getSalaryStructureFamilies } from "@/api/salaryStructureApi";
@@ -372,6 +374,9 @@ export default function EmployeeMaster() {
   const departmentNames = (Array.isArray(departmentData) ? departmentData : []).filter((d) => d.IsActive !== false).map((d) => d.DepartmentName);
   const designationList = (Array.isArray(designationData) ? designationData : []).filter((d) => d.IsActive !== false);
 
+  // "Reporting To" offers every active employee; the table itself only holds the page being looked at.
+  const { data: managerData } = useQuery({ queryKey: ["employee-master", "manager-options"], queryFn: getEmployeeOptions, staleTime: 60 * 1000 });
+
   const { data: unlinkedData } = useQuery({
     queryKey: ["offer-letter-unlinked-employees"],
     queryFn: getUnlinkedEmployeeCandidates,
@@ -573,13 +578,8 @@ export default function EmployeeMaster() {
       name: "reportingManagerId",
       label: "Reporting To",
       type: "select",
-      optionsProvider: (allData, currentId) =>
-        allData
-          .filter((r) => r._id !== currentId)
-          .map((r) => ({
-            value: r._id,
-            label: (r.employeeName as string) + (r.employeeCode ? " (" + r.employeeCode + ")" : ""),
-          })),
+      optionsProvider: (pageRows, currentId) =>
+        managerOptions(Array.isArray(managerData) ? managerData : [], pageRows.find((r) => r._id === currentId)),
     },
     { name: "employmentType", label: "Employment Type", type: "select", options: EMPLOYMENT_TYPES },
     {
