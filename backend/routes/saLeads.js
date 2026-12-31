@@ -19,7 +19,7 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_SQL, STUCK_SQL, SA_LIMITS, limitSql, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
+const { utcAtSql, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_SQL, STUCK_SQL, SA_LIMITS, limitSql, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
 const { bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate } = require("../services/projectScope");
 const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
@@ -601,18 +601,18 @@ router.get("/:id/history", readLeads, async (req, res) => {
       ELSE ${value} END`;
     const q = (text) => pool.request().input("id", sql.Int, id).query(text).then((r) => r.recordset);
     const [activities, visits, tasks, given, changes] = await Promise.all([
-      q(`SELECT 'activity' AS Kind, a.Id, a.CreatedAt AS At, u.name AS ByName, a.ActivityType AS Title, a.Outcome, a.Summary AS Detail,
+      q(`SELECT 'activity' AS Kind, a.Id, ${utcAtSql("a.CreatedAt")} AS At, u.name AS ByName, a.ActivityType AS Title, a.Outcome, a.Summary AS Detail,
            a.DurationSeconds, a.NextFollowupDate AS DueDate
          FROM dbo.SaLeadActivity a LEFT JOIN dbo.Users u ON u.id = a.CreatedBy WHERE a.LeadId = @id`),
-      q(`SELECT 'visit' AS Kind, v.Id, v.CreatedAt AS At, u.name AS ByName, v.ProjectName AS Title, v.Status, v.CustomerNotes AS Detail,
+      q(`SELECT 'visit' AS Kind, v.Id, ${utcAtSql("v.CreatedAt")} AS At, u.name AS ByName, v.ProjectName AS Title, v.Status, v.CustomerNotes AS Detail,
            v.PreferredDate AS DueDate, v.PreferredTime AS DueTime, ex.name AS ForName
          FROM dbo.SaSiteVisit v LEFT JOIN dbo.Users u ON u.id = v.CreatedBy LEFT JOIN dbo.Users ex ON ex.id = v.ExecutiveId
          WHERE v.LeadId = @id AND v.IsActive = 1`),
-      q(`SELECT 'task' AS Kind, t.Id, t.CreatedAt AS At, u.name AS ByName, t.Title, t.Status, t.Description AS Detail, t.DueDate, f.name AS ForName
+      q(`SELECT 'task' AS Kind, t.Id, ${utcAtSql("t.CreatedAt")} AS At, u.name AS ByName, t.Title, t.Status, t.Description AS Detail, t.DueDate, f.name AS ForName
          FROM dbo.SaLeadTask t LEFT JOIN dbo.Users u ON u.id = t.CreatedBy LEFT JOIN dbo.Users f ON f.id = t.AssignedTo WHERE t.LeadId = @id`),
-      q(`SELECT 'given' AS Kind, d.Id, d.DistributedAt AS At, u.name AS ByName, t.name AS ForName
+      q(`SELECT 'given' AS Kind, d.Id, ${utcAtSql("d.DistributedAt")} AS At, u.name AS ByName, t.name AS ForName
          FROM dbo.SaLeadDistribution d LEFT JOIN dbo.Users u ON u.id = d.DistributedBy LEFT JOIN dbo.Users t ON t.id = d.ToUserId WHERE d.LeadId = @id`),
-      q(`SELECT 'change' AS Kind, x.Id, x.ChangedAt AS At, u.name AS ByName, x.Field, ${named("x.OldValue")} AS OldValue, ${named("x.NewValue")} AS NewValue
+      q(`SELECT 'change' AS Kind, x.Id, ${utcAtSql("x.ChangedAt")} AS At, u.name AS ByName, x.Field, ${named("x.OldValue")} AS OldValue, ${named("x.NewValue")} AS NewValue
          FROM dbo.SaLeadAudit x LEFT JOIN dbo.Users u ON u.id = x.ChangedBy WHERE x.LeadId = @id`),
     ]);
     res.json([...activities, ...visits, ...tasks, ...given, ...changes].sort((a, b) => new Date(b.At) - new Date(a.At)));

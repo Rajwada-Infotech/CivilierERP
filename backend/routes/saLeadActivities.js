@@ -6,7 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
 const { applyLeadScope, applyWorkScope, applyHelperScope, actorId, isSaAdmin, isSaTeamLead } = require("../services/saAccess");
-const { nextFollowupSql, AFTER_CONTACT_SQL, MISSED_CALLS_SQL, CLOSED_LEAD_SQL, INDIA_TODAY_SQL, followupActivitySql } = require("../constants/saStatuses");
+const { nextFollowupSql, AFTER_CONTACT_SQL, MISSED_CALLS_SQL, CLOSED_LEAD_SQL, INDIA_TODAY_SQL, indiaAtSql, followupActivitySql } = require("../constants/saStatuses");
 const { messagingStatus, PROVIDER_CHANNEL } = require("../services/messageProviders");
 const { LEAD_CHANNELS, messageLead } = require("../services/saMessaging");
 
@@ -22,8 +22,7 @@ const CHANNELS_SQL = `(${LEAD_CHANNELS.map((c) => `'${c}'`).join(", ")})`;
 const MISSED = `a.ActivityType = 'Call' AND ISNULL(a.Outcome, '') IN ${MISSED_CALLS_SQL}`;
 // A message that went out from here: the record of what the customer received.
 const SENT = `a.ActivityType IN ${CHANNELS_SQL} AND a.Direction = 'Outbound' AND a.Outcome = 'Sent'`;
-// When it was logged, in India time, whatever zone the database server runs in.
-const AT = "DATEADD(MINUTE, 330 - DATEPART(TZ, SYSDATETIMEOFFSET()), a.CreatedAt)";
+const AT = indiaAtSql("a.CreatedAt");
 // The figures above the list and the columns by person. Pressing one filters the list by the same condition, so they agree.
 // Leads is people, not work: each lead somebody was in touch with counts once, and the list shows its latest contact.
 const FIGURES = {

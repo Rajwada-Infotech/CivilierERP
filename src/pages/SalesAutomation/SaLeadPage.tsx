@@ -111,7 +111,7 @@ export const LeadHistory: React.FC<{ rows: HistoryRow[] }> = ({ rows }) => {
   const shown = all ? chosen : chosen.slice(0, FIRST);
   const days = new Map<string, HistoryRow[]>();
   for (const h of shown) {
-    const day = new Date(h.At).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const day = fmtIstDateTime(h.At, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     days.set(day, [...(days.get(day) ?? []), h]);
   }
   const chips = [["All", rows.length] as const, ...HISTORY_KINDS.map((k) => [k, rows.filter((h) => kindOfHistory(h) === k).length] as const).filter(([, n]) => n > 0)];

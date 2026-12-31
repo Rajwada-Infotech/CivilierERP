@@ -145,6 +145,10 @@ const nextFollowupSql = (date, outcome) =>
 const taskDueAt = (v) => (v ? new Date(/T/.test(v) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(v) ? `${v}Z` : v) : null);
 // An open task whose day has passed in India: the same day rule as calls and visits. `t` is dbo.SaLeadTask.
 const INDIA_TODAY_SQL = "CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE)";
+// A moment saved with SYSDATETIME(), as UTC (which the pages show in India time) or as India's clock: right whether the
+// database server's own clock is UTC, as live, or India's.
+const utcAtSql = (column) => `DATEADD(MINUTE, -DATEPART(TZ, SYSDATETIMEOFFSET()), ${column})`;
+const indiaAtSql = (column) => `DATEADD(MINUTE, 330 - DATEPART(TZ, SYSDATETIMEOFFSET()), ${column})`;
 const openTaskSql = (t = "t.") => `${t}Status NOT IN ('Done', 'Cancelled')`;
 const overdueTaskSql = (t = "t.") => `${t}DueDate < ${INDIA_TODAY_SQL} AND ${openTaskSql(t)}`;
 // Monday of the week `today` is in: day 0 (1 January 1900) was a Monday.
@@ -219,4 +223,4 @@ const CAMPAIGN_SPEND_SQL = `
     WHERE e.SaCampaignId = c.Id AND ${CAMPAIGN_BILL_SQL}) bills
 `;
 
-module.exports = { limitSql, QUIET_SQL, STUCK_SQL, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, nextFollowupSql, taskDueAt, INDIA_TODAY_SQL, mondaySql, openTaskSql, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { limitSql, QUIET_SQL, STUCK_SQL, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, nextFollowupSql, taskDueAt, INDIA_TODAY_SQL, utcAtSql, indiaAtSql, mondaySql, openTaskSql, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

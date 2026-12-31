@@ -497,6 +497,13 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(src).toContain('applyWorkScope(request, req, "a.CreatedBy")');
     });
 
+    test("every row of a lead's history gives its time as UTC, whatever clock the database keeps", () => {
+      const src = read("routes/saLeads.js");
+      const history = src.slice(src.indexOf('router.get("/:id/history"'));
+      expect(history.match(/\$\{utcAtSql\("[a-z]\.\w+"\)\} AS At/g)).toHaveLength(5);
+      expect(history).not.toMatch(/(CreatedAt|DistributedAt|ChangedAt) AS At/);
+    });
+
     test("a switched-off user is not picked for a lead", () => {
       expect(read("services/saDistributionEngine.js")).toContain("ISNULL(u.discontinue, 0) = 0");
     });
