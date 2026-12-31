@@ -440,8 +440,8 @@ router.post("/tasks", requirePageRight(PAGE, "create"), async (req, res) => {
   }
 });
 
-// PUT /tasks/:id — title, description, assignee, parent, end date, active. The frequency and start date stay as set (end the
-// task and set up a new one to change them). A new assignee takes over the open updates; ending or stopping a task
+// PUT /tasks/:id — title, description, frequency, assignee, parent, end date, reminder, active. The start date stays as
+// set. A new frequency follows the period open now (or replaces it, on a task with nothing done yet). A new assignee takes over the open updates; ending or stopping a task
 // withdraws its open updates (nothing is owed for them), never a Missing one.
 router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
   try {
@@ -455,9 +455,13 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     if (!cur) return res.status(404).json({ error: "Task not found" });
     if (b.endDate && b.endDate < fr.toYmd(cur.StartDate)) throw new fr.FollowupError("The end date is before the start date.");
     // A client that doesn't send the reminder at all (an older app) leaves it as it is.
+    // A new frequency, if one is sent (an older client sends none and keeps it).
+    const frequency = req.body?.frequency == null || req.body.frequency === "" ? cur.Frequency : String(req.body.frequency);
+    if (!fr.FREQUENCIES.includes(frequency)) throw new fr.FollowupError("Choose Daily, Weekly or Monthly.");
+    const frequencyChanged = frequency !== cur.Frequency;
     const reminder = req.body && "reminderTime" in req.body
-      ? readReminder(req.body, cur.Frequency)
-      : { time: fr.hhmm(cur.ReminderTime), day: cur.ReminderDay ?? null };
+      ? readReminder(req.body, frequency)
+      : frequencyChanged ? { time: null, day: null } : { time: fr.hhmm(cur.ReminderTime), day: cur.ReminderDay ?? null };
     await checkParent(pool, id, b.parentTaskId);
 
     await fr.closeEndedEntries(pool); // what has ended is Missing before anything is withdrawn
@@ -473,7 +477,16 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
         .input("IsActive", sql.Bit, isActive ? 1 : 0).input("ParentTaskId", sql.Int, b.parentTaskId)
         .input("UpdatedBy", sql.Int, userIdOf(req))
         .input("ReminderTime", sql.VarChar(5), reminder.time).input("ReminderDay", sql.TinyInt, reminder.day)
+        .input("Frequency", sql.NVarChar(10), frequency).input("FrequencyChanged", sql.Bit, frequencyChanged ? 1 : 0)
         .query(`
+          -- A change of frequency: a task with nothing done yet (only untouched open periods) starts over in the new
+          -- frequency; otherwise the period open now finishes as it is and the new frequency follows it.
+          IF @FrequencyChanged = 1 AND NOT EXISTS (
+               SELECT 1 FROM dbo.FollowUpRecurringEntry
+               WHERE TaskId = @Id AND (Status <> N'Pending' OR SubmittedAt IS NOT NULL OR FollowUpCount > 0))
+             AND NOT EXISTS (SELECT 1 FROM dbo.FollowUpRecurringFollowUp WHERE TaskId = @Id)
+            DELETE FROM dbo.FollowUpRecurringEntry WHERE TaskId = @Id;
+          UPDATE dbo.FollowUpRecurringTask SET Frequency = @Frequency WHERE Id = @Id;
           UPDATE dbo.FollowUpRecurringTask
           SET Title = @Title, Description = @Description, AssigneeId = @AssigneeId, EndDate = @EndDate,
               ParentTaskId = @ParentTaskId, IsActive = @IsActive, UpdatedBy = @UpdatedBy, UpdatedAt = SYSUTCDATETIME(),
@@ -497,6 +510,38 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     fail(res, err, "PUT /tasks/:id");
+  }
+});
+
+// DELETE /tasks/:id — the task and all it holds: its periods (updates, photos), follow-ups and transfers. Not while it
+// has sub-tasks (move or delete those first).
+router.delete("/tasks/:id", requirePageRight(PAGE, "delete"), async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
+    const pool = getPool();
+    const cur = (await pool.request().input("Id", sql.Int, id).query(`
+      SELECT Id, (SELECT COUNT(*) FROM dbo.FollowUpRecurringTask c WHERE c.ParentTaskId = t.Id) AS Children
+      FROM dbo.FollowUpRecurringTask t WHERE Id = @Id`)).recordset[0];
+    if (!cur) return res.status(404).json({ error: "Task not found" });
+    if (cur.Children > 0) throw new fr.FollowupError(`This task has ${cur.Children} sub-task${cur.Children === 1 ? "" : "s"} — move or delete ${cur.Children === 1 ? "it" : "them"} first.`);
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      await new sql.Request(tx).input("Id", sql.Int, id).query(`
+        DELETE FROM dbo.FollowUpRecurringFollowUp WHERE TaskId = @Id
+           OR EntryId IN (SELECT Id FROM dbo.FollowUpRecurringEntry WHERE TaskId = @Id);
+        DELETE FROM dbo.FollowUpRecurringTransfer WHERE TaskId = @Id;
+        DELETE FROM dbo.FollowUpRecurringEntry WHERE TaskId = @Id;
+        DELETE FROM dbo.FollowUpRecurringTask WHERE Id = @Id;`);
+      await tx.commit();
+    } catch (e) {
+      await tx.rollback().catch(() => {});
+      throw e;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    fail(res, err, "DELETE /tasks/:id");
   }
 });
 

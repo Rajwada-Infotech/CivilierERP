@@ -169,6 +169,9 @@ export const createRecurringTask = async (t: TaskInput): Promise<{ id: number }>
 export const updateRecurringTask = async (id: number, t: TaskInput): Promise<void> => {
   await json(await send(`${BASE}/tasks/${id}`, "PUT", t), "Couldn't save the task");
 };
+export const deleteRecurringTask = async (id: number): Promise<void> => {
+  await json(await fetchWithAuth(`${BASE}/tasks/${id}`, { method: "DELETE" }), "Couldn't delete the task");
+};
 export const getTaskEntries = async (id: number): Promise<RecurringEntry[]> =>
   json(await fetchWithAuth(`${BASE}/tasks/${id}/entries`), "Couldn't load the task's history");
 export const getMissedLog = async (q: { frequency?: string; from?: string; to?: string } = {}): Promise<RecurringEntry[]> => {
