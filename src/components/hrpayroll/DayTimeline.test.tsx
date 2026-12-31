@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { AttendanceMovement, AttendanceRecord } from "@/api/employeeAttendanceApi";
+import type { AttendanceMovement, AttendanceRecord, LocationPointAudit } from "@/api/employeeAttendanceApi";
 import { DayTimeline, daySteps } from "./DayTimeline";
 
 const T = (hm: string) => `2026-12-30T${hm}:00.000Z`;
@@ -28,8 +28,17 @@ describe("DayTimeline", () => {
     expect(screen.getByText(/Show 1 very short trip ignored/)).toBeTruthy();
     expect(screen.getByText("Punched out")).toBeTruthy();
   });
+  it("follows a move between the employee's own offices, not a single stray or rough reading", () => {
+    const p = (hm: string, locationName: string, accuracyM = 10) => ({ at: T(hm), locationName, accuracyM, result: "Inside" }) as LocationPointAudit;
+    const pts = [p("05:30", "Phase 2"), p("06:00", "Phase 1"), p("06:20", "Phase 2"), p("07:00", "Phase 1", 100), p("07:10", "Phase 1", 100), p("09:00", "Phase 1"), p("09:20", "Phase 1")];
+    expect(daySteps(rec, [], pts).steps.map((s) => [s.title, new Date(s.start).toISOString()])).toEqual([["At work, Phase 2", T("05:00")], ["At work, Phase 1", T("09:00")]]);
+  });
+  it("says so when the leaving time is only the last time they were seen", () => {
+    render(<DayTimeline rec={rec} movements={[mv({ kind: "Travel", fromPlace: "Phase 2", toPlace: "Head Office", leftAfter: true })]} />);
+    expect(screen.getByText(/last seen at Phase 2 at 01:30 pm/)).toBeTruthy();
+  });
   it("a running day ends with work up to now", () => {
-    const { steps } = daySteps({ ...rec, outTime: null } as AttendanceRecord, [], Date.parse(T("06:00")));
+    const { steps } = daySteps({ ...rec, outTime: null } as AttendanceRecord, [], [], Date.parse(T("06:00")));
     expect(steps).toHaveLength(1);
     expect(steps[0].open).toBe(true);
   });

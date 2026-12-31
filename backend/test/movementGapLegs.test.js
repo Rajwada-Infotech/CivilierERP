@@ -59,3 +59,19 @@ test("one employee's uploads run in turn, also after a failure; other employees 
   expect(log.indexOf("b+")).toBeGreaterThan(log.indexOf("a-"));
   expect(log.indexOf("c-")).toBeLessThan(log.indexOf("a-"));
 });
+
+describe("the trip's first reading is already inside the other office", () => {
+  const trip = (o) => row({ movementId: 1, start: T("10:48"), end: T("11:51"), lastBefore: { place: "Head Office" }, firstAfter: { place: "Phase 2" }, leftFrom: { place: "Phase 2", at: T("10:29") }, ...o });
+  const visit = row({ movementId: 2, kind: "Visit", locationId: 9, locationName: "Head Office", start: T("10:48"), end: T("11:01") });
+  test("travel runs from the place and time last seen, not from the office to itself", () => {
+    const [leg] = splitTrips([trip(), visit]);
+    expect(leg).toMatchObject({ kind: "Travel", fromPlace: "Phase 2", toPlace: "Head Office", start: T("10:29"), end: T("10:48"), seconds: 19 * 60, leftAfter: true, timeUnknown: false });
+  });
+  test("a tracking gap on the way: time unknown, start not guessed", () => {
+    const leg = splitTrips([trip(), visit, row({ movementId: 3, kind: "TrackingLost", start: T("10:32"), end: T("10:40") })]).find((m) => m.kind === "Travel");
+    expect(leg).toMatchObject({ start: T("10:48"), seconds: null, timeUnknown: true, leftAfter: false });
+  });
+  test("nothing known before it: no travel from the office to itself", () => {
+    expect(splitTrips([trip({ leftFrom: null }), visit])[0].kind).toBe("Visit");
+  });
+});

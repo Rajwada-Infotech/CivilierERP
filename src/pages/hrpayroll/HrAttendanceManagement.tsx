@@ -368,7 +368,7 @@ export function RecordDetail({ id, canEdit }: { id: number; canEdit: boolean }) 
               <span className="text-xs text-muted-foreground">{[rec.companyName, rec.department, rec.projectName].filter(Boolean).join(" · ") || "—"}</span>
             </div>
 
-            <DayTimeline rec={rec} movements={data?.movements ?? []} />
+            <DayTimeline rec={rec} movements={data?.movements ?? []} points={data?.points} />
 
             <PunchEvidence rec={rec} />
 
@@ -980,5 +980,5 @@ export function DayMovement({ employeeId, date }: { employeeId: number; date: st
     return /permission|forbidden|access|403/i.test(msg) ? <p className="text-sm text-muted-foreground">Movement is visible to users with the Punch details right.</p> : <p className="text-sm text-destructive">{msg}</p>;
   }
   if (id == null) return <p className="text-sm text-muted-foreground">No punch on this day, so no movement.</p>;
-  return recQ.data?.record ? <DayTimeline rec={recQ.data.record} movements={recQ.data.movements ?? []} /> : null;
+  return recQ.data?.record ? <DayTimeline rec={recQ.data.record} movements={recQ.data.movements ?? []} points={recQ.data.points} /> : null;
 }
