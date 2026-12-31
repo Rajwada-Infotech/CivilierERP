@@ -53,7 +53,10 @@ const FollowUp: React.FC = () => {
   const [subtaskForm, setSubtaskForm] = React.useState({ subject: "", dueDate: "", assignedTo: "", priority: "Normal" as string });
   const [savingSubtask, setSavingSubtask] = React.useState(false);
 
-  const { data: assigneeOptions = [] } = useQuery({ queryKey: ["task-master-assignable-users"], queryFn: fetchAssigneeOptions, staleTime: 5 * 60 * 1000 });
+  // Its own cache key: these are {value, label} options, while the Performance report and Recurring tasks cache the
+  // same endpoint as {id, name} under "task-master-assignable-users". Sharing the key let whichever page loaded
+  // first hand the other the wrong shape (the report then crashed on u.name.localeCompare until a refresh).
+  const { data: assigneeOptions = [] } = useQuery({ queryKey: ["task-master-assignee-options"], queryFn: fetchAssigneeOptions, staleTime: 5 * 60 * 1000 });
 
   const openSubtaskDialog = (task: Task) => {
     setSubtaskParent(task);
