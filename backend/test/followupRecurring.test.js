@@ -53,7 +53,7 @@ describe("periods in India time", () => {
 
 describe("period generator", () => {
   const task = (over) => ({ Id: 7, Frequency: "Daily", AssigneeId: 3, StartDate: new Date("2026-12-01T00:00:00Z"), EndDate: null,
-    CreatedAt: at("2026-12-04", 9), LastStart: null, ...over });
+    CreatedAt: at("2026-12-04", 9), LastEnd: null, ...over });
   const run = async (t, now) => {
     const pool = fakePool((text) => (/FROM dbo\.FollowUpRecurringTask t/.test(text) ? { recordset: [t] } : { recordset: [], rowsAffected: [1] }));
     await fr.generateEntries(pool, { now });
@@ -65,7 +65,7 @@ describe("period generator", () => {
   });
 
   test("catches up the days after the last one opened (server was down)", async () => {
-    expect(await run(task({ LastStart: new Date("2026-12-04T00:00:00Z") }), at("2026-12-07", 1)))
+    expect(await run(task({ LastEnd: new Date("2026-12-04T00:00:00Z") }), at("2026-12-07", 1)))
       .toEqual(["2026-12-05..2026-12-05", "2026-12-06..2026-12-06", "2026-12-07..2026-12-07"]);
   });
 
@@ -77,7 +77,7 @@ describe("period generator", () => {
   test("weekly and monthly open their calendar period; nothing past the end date", async () => {
     expect(await run(task({ Frequency: "Weekly" }), at("2026-12-04"))).toEqual(["2026-11-30..2026-12-06"]);
     expect(await run(task({ Frequency: "Monthly" }), at("2026-12-04"))).toEqual(["2026-12-01..2026-12-31"]);
-    expect(await run(task({ LastStart: new Date("2026-12-04T00:00:00Z"), EndDate: new Date("2026-12-05T00:00:00Z") }), at("2026-12-07")))
+    expect(await run(task({ LastEnd: new Date("2026-12-04T00:00:00Z"), EndDate: new Date("2026-12-05T00:00:00Z") }), at("2026-12-07")))
       .toEqual(["2026-12-05..2026-12-05"]);
   });
 });

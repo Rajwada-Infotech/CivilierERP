@@ -1,7 +1,7 @@
 import React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { PauseCircle, PlayCircle, XCircle, Download, Upload, ListPlus, CornerDownRight, ChevronRight, ChevronDown, AlarmClock, ChevronsUpDown, Check, Loader2, Lock, History, MessagesSquare, Send, PenSquare, CalendarX } from "lucide-react";
+import { PauseCircle, PlayCircle, XCircle, Download, Upload, ListPlus, CornerDownRight, ChevronRight, ChevronDown, AlarmClock, ChevronsUpDown, Check, Loader2, Lock, History, MessagesSquare, Send, CalendarX, Edit2, Trash2 } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { usePageRights } from "@/hooks/usePageRights";
 import { FollowupShell } from "@/components/followup/FollowupShell";
@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/command";
 import { DateInput, DateTimeInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
-import { FREQUENCIES, createRecurringTask, getRecurringTasks, recurringTaskNo, type Frequency, type RecurringTask } from "@/api/followupRecurringApi";
+import { FREQUENCIES, createRecurringTask, deleteRecurringTask, getRecurringTasks, recurringTaskNo, type Frequency, type RecurringTask } from "@/api/followupRecurringApi";
 import { RecurringTools, type RecurringAction } from "@/pages/followup/recurring/RecurringTools";
 import { RecurringReminderInput, emptyReminder, reminderBody, reminderProblem, reminderText, type ReminderValue } from "@/pages/followup/recurring/RecurringReminderInput";
 
@@ -876,6 +876,22 @@ const TaskMaster: React.FC = () => {
   const recurringRights = usePageRights("followup-recurring-tasks");
   const queryClient = useQueryClient();
   const [recurringAction, setRecurringAction] = React.useState<RecurringAction>(null);
+  const [deletingRecurring, setDeletingRecurring] = React.useState<RecurringTask | null>(null);
+  const [deleteBusy, setDeleteBusy] = React.useState(false);
+  const confirmDeleteRecurring = async () => {
+    if (!deletingRecurring) return;
+    setDeleteBusy(true);
+    try {
+      await deleteRecurringTask(deletingRecurring.id);
+      toast.success("Task deleted");
+      setDeletingRecurring(null);
+      await queryClient.invalidateQueries({ queryKey: ["followup-recurring-tasks"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't delete the task");
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
   // The recurring tasks, in the same list (and the same tree) as the one-off ones.
   const { data: recurringTasks = [] } = useQuery({
     queryKey: ["followup-recurring-tasks", "all"],
@@ -1412,15 +1428,20 @@ const TaskMaster: React.FC = () => {
               const t = recurringById.get(row._id);
               if (!t) return null;
               const btn = "p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-foreground/10 transition-colors";
+              // Edit and Delete look and sit as they do on one-off rows (MasterPage's own keys).
+              const key = "w-7 h-7 flex items-center justify-center border border-transparent text-muted-foreground transition-colors";
               return (
                 <>
-                  {recurringRights.canEdit && (
-                    <button type="button" className={btn} title="Edit the repeating task" onClick={() => setRecurringAction({ kind: "edit", task: t })}><PenSquare size={14} /></button>
-                  )}
                   <button type="button" className={btn} title="Periods: updates, photos, missed" onClick={() => setRecurringAction({ kind: "periods", task: t })}><History size={14} /></button>
                   <button type="button" className={btn} title="Transfers and follow-ups" onClick={() => setRecurringAction({ kind: "story", taskId: t.id })}><MessagesSquare size={14} /></button>
                   {recurringRights.canEdit && t.isActive && (
                     <button type="button" className={btn} title="Transfer to someone else" onClick={() => setRecurringAction({ kind: "transfer", task: t })}><Send size={14} /></button>
+                  )}
+                  {recurringRights.canEdit && (
+                    <button type="button" className={`${key} hover:text-foreground hover:border-foreground`} title="Edit" onClick={() => setRecurringAction({ kind: "edit", task: t })}><Edit2 size={13} /></button>
+                  )}
+                  {recurringRights.canDelete && (
+                    <button type="button" className={`${key} hover:text-destructive hover:border-destructive`} title="Delete" onClick={() => setDeletingRecurring(t)}><Trash2 size={13} /></button>
                   )}
                 </>
               );
@@ -1557,6 +1578,22 @@ const TaskMaster: React.FC = () => {
       </FollowupShell>
 
       <RecurringTools action={recurringAction} canEdit={recurringRights.canEdit} onClose={() => setRecurringAction(null)} />
+
+      <Dialog open={!!deletingRecurring} onOpenChange={(open) => !open && !deleteBusy && setDeletingRecurring(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {deletingRecurring ? `${recurringTaskNo(deletingRecurring.id)} — ${deletingRecurring.title}` : "task"}?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This removes the repeating task with all its periods: the updates and photos posted, the missed log, follow-ups and
+            transfers. It can't be undone. To keep the history, edit the task and untick Active instead.
+          </p>
+          <DialogFooter>
+            <button type="button" disabled={deleteBusy} onClick={() => setDeletingRecurring(null)} className="h-9 px-4 border border-foreground/40 text-sm hover:border-foreground">Cancel</button>
+            <button type="button" disabled={deleteBusy} onClick={confirmDeleteRecurring} className="h-9 px-4 border border-destructive bg-destructive text-destructive-foreground text-sm">{deleteBusy ? "Deleting…" : "Delete"}</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!subtaskParent} onOpenChange={(open) => !open && setSubtaskParent(null)}>
         <DialogContent>

@@ -114,7 +114,7 @@ async function generateEntries(pool, { taskId = null, now = new Date() } = {}) {
   if (taskId) req.input("TaskId", sql.Int, taskId);
   const tasks = (await req.query(`
     SELECT t.Id, t.Frequency, t.AssigneeId, t.StartDate, t.EndDate, t.CreatedAt,
-           (SELECT MAX(e.PeriodStart) FROM dbo.FollowUpRecurringEntry e WHERE e.TaskId = t.Id) AS LastStart
+           (SELECT MAX(e.PeriodEnd) FROM dbo.FollowUpRecurringEntry e WHERE e.TaskId = t.Id) AS LastEnd
     FROM dbo.FollowUpRecurringTask t
     WHERE t.IsActive = 1 ${taskId ? "AND t.Id = @TaskId" : ""}`)).recordset;
 
@@ -123,11 +123,17 @@ async function generateEntries(pool, { taskId = null, now = new Date() } = {}) {
     const start = toYmd(t.StartDate);
     const end = t.EndDate ? toYmd(t.EndDate) : null;
     const createdDay = istToday(new Date(t.CreatedAt));
-    // After the last period opened; for a new task, the period of its start date, or of the day it was created if it
-    // was set up with a past start (nothing that had already ended).
-    let p = t.LastStart
-      ? periodFor(t.Frequency, addDays(periodFor(t.Frequency, toYmd(t.LastStart)).end, 1))
-      : periodFor(t.Frequency, start > createdDay ? start : createdDay);
+    // The first period that starts after the last one opened ended (after a change of frequency, the first period of
+    // the new frequency after the old one's last period); for a new task, the period of its start date, or of the day
+    // it was created if it was set up with a past start (nothing that had already ended).
+    let p;
+    if (t.LastEnd) {
+      const lastEnd = toYmd(t.LastEnd);
+      p = periodFor(t.Frequency, addDays(lastEnd, 1));
+      if (p.start <= lastEnd) p = periodFor(t.Frequency, addDays(p.end, 1));
+    } else {
+      p = periodFor(t.Frequency, start > createdDay ? start : createdDay);
+    }
     // Up to and including the current period; not past the end date.
     for (let guard = 0; guard < 400 && p.start <= today && (!end || p.start <= end); guard++) {
       const r = await pool.request()
