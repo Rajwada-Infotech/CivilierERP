@@ -95,6 +95,7 @@ const SA_LIMITS = {
   notCalledDays: { group: "Leads", label: "Never called", unit: "days", value: 1, min: 1, max: 60, note: "A lead with a salesperson for longer than this, and still no call, counts as never called." },
   coldDays: { group: "Leads", label: "Going cold", unit: "days", value: 7, min: 1, max: 365, note: "A lead nobody has spoken to for this long has gone quiet; a Hot or Warm one is going cold." },
   stuckDays: { group: "Leads", label: "Stuck in a stage", unit: "days", value: 14, min: 1, max: 365, note: "A lead longer than this in one stage counts as stuck." },
+  partnerDays: { group: "Channel partners", label: "Gone quiet", unit: "days", value: 30, min: 1, max: 1000, note: "A partner who has sent no lead for this long has gone quiet." },
   dashboardDays: { group: "Dashboard and reports", label: "Days the Dashboard looks back", unit: "days", value: 90, min: 7, max: 1000, note: "Used for “From lead to booking” and “Why leads were lost”." },
   callHours: { group: "Dashboard and reports", label: "Quick first call", unit: "hours", value: 1, min: 1, max: 72, note: "The first group of the First call report." },
   callDays: { group: "Dashboard and reports", label: "Late first call", unit: "days", value: 3, min: 1, max: 60, note: "A first call after this many days counts as later." },

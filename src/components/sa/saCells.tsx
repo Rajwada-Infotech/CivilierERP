@@ -1,7 +1,8 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import { formatCompactINR, formatINR } from "@/utils/formatCurrency";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, MoreVertical, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, MoreVertical, Search } from "lucide-react";
+import { DateInput } from "@/components/ui/date-input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -294,6 +295,44 @@ export const GridSelect: React.FC<{ label: string; value: string; onChange: (v: 
     {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
   </select>
 );
+// The dates a list's figures are of, kept in the address as `period` (and `from`, `to` when chosen by hand). `usual` is
+// the period a page opens with, and has no key there.
+type Get = (key: string) => string;
+type Change = (patch: Record<string, string>) => void;
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const monthDay = (by: number, date: number) => { const d = new Date(); return iso(new Date(d.getFullYear(), d.getMonth() + by, date)); };
+const PERIODS: { key: string; label: string; dates: () => { from: string; to: string } }[] = [
+  { key: "all", label: "All time", dates: () => ({ from: "", to: "" }) },
+  { key: "month", label: "This month", dates: () => ({ from: monthDay(0, 1), to: iso(new Date()) }) },
+  { key: "last", label: "Last month", dates: () => ({ from: monthDay(-1, 1), to: monthDay(0, 0) }) },
+  { key: "year", label: "This year", dates: () => ({ from: `${new Date().getFullYear()}-01-01`, to: iso(new Date()) }) },
+];
+export const periodOf = (get: Get, usual: string) => {
+  const custom = get("period") === "dates";
+  const period = PERIODS.find((p) => p.key === (get("period") || usual)) ?? PERIODS[0];
+  const { from, to } = custom ? { from: get("from"), to: get("to") } : period.dates();
+  return {
+    custom, key: custom ? "dates" : period.key, from, to, dates: `${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`,
+    when: !custom ? period.label : from || to ? `${from ? fmtDay(from) : "The start"} to ${to ? fmtDay(to) : "today"}` : "All time",
+  };
+};
+export const PeriodPicker: React.FC<{ get: Get; change: Change; usual: string }> = ({ get, change, usual }) => {
+  const { custom, key, from, to } = periodOf(get, usual);
+  const date = "w-36 text-sm border border-border rounded px-2 py-1.5 bg-background";
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <CalendarDays size={14} className="text-muted-foreground" aria-hidden />
+      <select value={key} aria-label="Dates" className="h-9 rounded-md border border-border bg-background px-2 text-xs font-medium"
+        onChange={(e) => change(e.target.value === "dates" ? { period: "dates", from: from || monthDay(0, 1), to: to || iso(new Date()) } : { period: e.target.value === usual ? "" : e.target.value, from: "", to: "" })}>
+        {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}<option value="dates">Choose dates</option>
+      </select>
+      {custom && <>
+        <DateInput aria-label="From" value={from} onChange={(e) => change({ from: e.target.value })} className={date} />
+        <DateInput aria-label="To" value={to} onChange={(e) => change({ to: e.target.value })} className={date} />
+      </>}
+    </div>
+  );
+};
 /** A form over the page, so the list behind it stays where it was. */
 export const FormDialog: React.FC<{ title: string; onClose: () => void; children: React.ReactNode }> = ({ title, onClose, children }) => (
   <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>

@@ -172,8 +172,8 @@ const CrmBrokerage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [approving, setApproving] = useState(false);
   const [retrying, setRetrying] = useState<number | null>(null);
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState(searchParams.get("search") ?? "");
+  const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const [status, setStatus] = useState("");
   const [cpb, setCpb] = useState<CrmCompanyProjectBlockValue>({ companyId: "", projectId: "", blockId: "" });
   const [sort, setSort] = useState<CrmSort>({ key: "CreatedAt", dir: "desc" });

@@ -445,8 +445,23 @@ const SaLeadManagement: React.FC = () => {
   const [picked, setPicked] = useState<Map<number, Lead>>(new Map());
   const [open, setOpen] = useState<Open | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [form, setForm] = useState<{ lead?: Lead } | null>(null);
+  const [form, setForm] = useState<{ lead?: Lead; partner?: string } | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
+  // Channel Partners opens a new lead with its partner chosen.
+  const addFor = get("addFor");
+  useEffect(() => {
+    if (!addFor) return;
+    if (canCreate) setForm({ partner: addFor });
+    change({ addFor: "" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addFor]);
+  const formFields = useMemo(() => fields.map((x) => {
+    if (x.name !== "ChannelPartnerId") return x;
+    const id = String(form?.lead?.ChannelPartnerId ?? "");
+    // A lead keeps a partner you have stopped working with.
+    const asyncOptions = async () => { const o = await fetchChannelPartnerOptions(); return !id || o.some((p) => p.value === id) ? o : [{ value: id, label: String(form?.lead?.ChannelPartnerName ?? id) }, ...o]; };
+    return { ...x, asyncOptions, ...(form?.partner && { defaultValue: form.partner }) };
+  }), [form]);
   useEffect(() => { if (form) formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [form]);
 
   const page = Math.max(Number(get("page")) || 1, 1);
@@ -614,7 +629,7 @@ const SaLeadManagement: React.FC = () => {
 
       {form && (
         <div ref={formRef} className="scroll-mt-20">
-          <MasterPage key={form.lead?.Id ?? "new"} title="Lead" fields={fields} columns={[]} gridCols={3} hideTable
+          <MasterPage key={form.lead?.Id ?? "new"} title="Lead" fields={formFields} columns={[]} gridCols={3} hideTable
             canCreate={canCreate} canEdit={canEdit} canDelete={false /* leads are a permanent record: edited, never deleted */}
             initialData={form.lead ? [toRecord(form.lead)] : []} requestEditId={form.lead ? String(form.lead.Id) : null} requestEditKey={form.lead?.Id ?? null}
             onDataEvent={saveForm} onFormClose={() => setForm(null)} />
@@ -681,7 +696,7 @@ const SaLeadManagement: React.FC = () => {
                 ["figure", LINKED_FIGURES[get("figure")]], ["interest", get("interest") === "none" && "Not rated"], ["team", get("team") && "Leads of one team"],
                 ["reason", get("reason") && (get("reason") === "none" ? "No reason given" : get("reason"))], ["lostFrom", get("lostFrom") && `Lost from ${fmtDay(get("lostFrom"))}`], ["lostTo", get("lostTo") && `Lost up to ${fmtDay(get("lostTo"))}`],
                 ["source", get("source") && (get("source") === "none" ? "Source not noted" : sourceLabel(get("source")))], ["home", get("home") && (get("home") === "none" ? "Home not noted" : get("home"))],
-                ["partner", get("partner") && (get("partner") === "none" ? "No channel partner" : "Leads of one channel partner")], ["campaign", get("campaign") === "none" && "No campaign"],
+                ["partner", get("partner") && (get("partner") === "none" ? "No channel partner" : get("partner").includes(",") ? `Leads of ${get("partner").split(",").length} channel partners` : "Leads of one channel partner")], ["campaign", get("campaign") === "none" && "No campaign"],
                 ["project", get("project") && "Leads of one project"], ["firstCall", FIRST_CALLS[get("firstCall")]],
                 ["bookedFrom", get("bookedFrom") && `Booked from ${fmtDay(get("bookedFrom"))}`], ["bookedTo", get("bookedTo") && `Booked up to ${fmtDay(get("bookedTo"))}`],
                 ["from", get("from") && `Came from ${fmtDay(get("from"))}`], ["to", get("to") && `Came up to ${fmtDay(get("to"))}`],

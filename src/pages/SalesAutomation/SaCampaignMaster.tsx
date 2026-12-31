@@ -2,18 +2,17 @@ import React, { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarDays, ChartGantt, Check, ChevronLeft, ChevronRight, Columns3, List, Pause, Pencil, Play, Plus, Trash2, Users, X } from "lucide-react";
+import { ArrowLeft, ChartGantt, Check, ChevronLeft, ChevronRight, Columns3, List, Pause, Pencil, Play, Plus, Trash2, Users, X } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageRights } from "@/hooks/usePageRights";
 import { refreshSa, useAddressFilters } from "@/hooks/useLeadActivities";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { SaTabs } from "@/components/sa/SaTabs";
-import { inputCls, isoDay, leadBtn, send } from "@/components/sa/LeadActions";
-import { ADVICE, ago, cost, DeleteDialog, each, Fig, fmtDay, FormDialog, grouped, GridBar, GridSelect, plural, RecordGrid, RecordName, RowMenu, rupees, Spark, type GridCol, type GridGroup, type RowAction } from "@/components/sa/saCells";
+import { leadBtn, send } from "@/components/sa/LeadActions";
+import { ADVICE, ago, cost, DeleteDialog, each, Fig, fmtDay, FormDialog, grouped, GridBar, GridSelect, PeriodPicker, periodOf, plural, RecordGrid, RecordName, RowMenu, rupees, Spark, type GridCol, type GridGroup, type RowAction } from "@/components/sa/saCells";
 import { MasterPage, type DataChangeEvent, type FieldDef, type RecordWithId } from "@/components/MasterPage";
 import { ExportMenu } from "@/components/ExportMenu";
 import { StatusBadge } from "@/components/StatusBadge";
-import { DateInput } from "@/components/ui/date-input";
 import type { ExportColumn } from "@/lib/export";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { translateError } from "@/lib/translateError";
@@ -109,16 +108,6 @@ const CampaignForm: React.FC<{ campaign?: Campaign; start?: Start; onClose: () =
       requestEditId={campaign ? String(campaign.Id) : null} requestEditKey={campaign ? campaign.Id : null} />
   );
 };
-
-// ─── Dates ───────────────────────────────────────────────────────────────────
-
-const monthStart = (by = 0) => { const [y, m] = isoDay().split("-").map(Number); return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 10); };
-const PERIODS: { key: string; label: string; dates: () => { from: string; to: string } }[] = [
-  { key: "", label: "All time", dates: () => ({ from: "", to: "" }) },
-  { key: "month", label: "This month", dates: () => ({ from: monthStart(), to: isoDay() }) },
-  { key: "last", label: "Last month", dates: () => ({ from: monthStart(-1), to: isoDay(-1, monthStart()) }) },
-  { key: "year", label: "This year", dates: () => ({ from: `${isoDay().slice(0, 4)}-01-01`, to: isoDay() }) },
-];
 
 // ─── Cells ───────────────────────────────────────────────────────────────────
 
@@ -423,10 +412,7 @@ const SaCampaignMaster: React.FC = () => {
   const [removing, setRemoving] = useState<Campaign | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const custom = get("period") === "dates";
-  const period = PERIODS.find((p) => p.key === get("period")) ?? PERIODS[0];
-  const { from, to } = custom ? { from: get("from"), to: get("to") } : period.dates();
-  const dates = `${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`;
+  const { from, to, dates, when } = periodOf(get, "all");
   const { data, error } = useQuery<Campaign[]>({
     queryKey: ["sa-campaigns", from, to], queryFn: () => load(`${API}?${dates.slice(1)}`, "Couldn't load the campaigns."), staleTime: 60_000, placeholderData: keepPreviousData,
   });
@@ -462,7 +448,6 @@ const SaCampaignMaster: React.FC = () => {
   const stuck = list.filter((c) => c.Advice === "review" || c.Advice === "audience");
   const anyFilter = ["q", "platformId", "project", "figure", "advice"].some((k) => get(k));
   const clear = () => { setTyped(""); change({ q: "", platformId: "", project: "", figure: "", advice: "" }); };
-  const when = custom ? (from || to ? `${from ? fmtDay(from) : "The start"} to ${to ? fmtDay(to) : "today"}` : "All time") : period.label;
 
   const act = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -478,19 +463,7 @@ const SaCampaignMaster: React.FC = () => {
     },
     rights.canDelete && { label: "Delete", icon: Trash2, danger: true, onClick: () => setRemoving(c) },
   ];
-  const periodBar = (
-    <div className="flex flex-wrap items-center gap-2">
-      <CalendarDays size={14} className="text-muted-foreground" aria-hidden />
-      <select value={custom ? "dates" : period.key} aria-label="Dates" className="h-9 rounded-md border border-border bg-background px-2 text-xs font-medium"
-        onChange={(e) => change(e.target.value === "dates" ? { period: "dates", from: from || monthStart(), to: to || isoDay() } : { period: e.target.value, from: "", to: "" })}>
-        {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}<option value="dates">Choose dates</option>
-      </select>
-      {custom && <>
-        <DateInput aria-label="From" value={from} onChange={(e) => change({ from: e.target.value })} className={`${inputCls} w-36`} />
-        <DateInput aria-label="To" value={to} onChange={(e) => change({ to: e.target.value })} className={`${inputCls} w-36`} />
-      </>}
-    </div>
-  );
+  const periodBar = <PeriodPicker get={get} change={change} usual="all" />;
   const shell = (title: React.ReactNode, subtitle: string, action: React.ReactNode, body: React.ReactNode, crumbs = ["Sales Automation", "Campaigns"]) => (
     <SalesAutoShell breadcrumbs={crumbs} title={title} subtitle={subtitle} action={action}>
       {form && <FormDialog title={form.campaign ? "Edit campaign" : "New campaign"} onClose={() => setForm(null)}><CampaignForm campaign={form.campaign} start={form.start} onClose={() => setForm(null)} onAdded={(id) => change({ open: String(id), tab: "" }, false)} /></FormDialog>}

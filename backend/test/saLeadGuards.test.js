@@ -479,8 +479,14 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(NOT_CALLED_SQL).toContain(limitSql("notCalledDays"));
     });
 
-    test("the partner list carries bank details, so editing a partner keeps them", () => {
-      expect(read("routes/saChannelPartners.js")).toMatch(/SELECT[\s\S]*cp\.BankDetails[\s\S]*FROM dbo\.SaChannelPartner cp/);
+    test("a partner's bank details go only to those who edit partners, money never to a salesperson, and stopping leaves the broker account", () => {
+      const src = read("routes/saChannelPartners.js");
+      expect(src).toMatch(/SELECT[\s\S]*cp\.BankDetails[\s\S]*FROM dbo\.SaChannelPartner cp/);
+      expect(src).toContain("...(canEdit && { BankDetails })");
+      expect(src).toContain("...(money && { BookingValue })");
+      expect(src).toContain("const money = !ownFiguresOnly(req)");
+      expect(src).toContain("money && hasAnyPageAction(req, \"crm-brokerage\", [\"view\"])");
+      expect(src).not.toContain("UPDATE dbo.AccountHeadMaster");
     });
 
     test("a switched-off user is not picked for a lead", () => {
@@ -507,7 +513,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
 
     test("a channel partner is credited with live bookings only", () => {
       const src = fs.readFileSync(path.join(__dirname, "../routes/saChannelPartners.js"), "utf8");
-      expect(src).toContain("LIVE_BOOKING_SQL}");
+      expect(src).toContain("LEAD_RESULT_SQL}");
       expect(src).not.toContain("WHEN l.CrmBookingId IS NOT NULL");
     });
 

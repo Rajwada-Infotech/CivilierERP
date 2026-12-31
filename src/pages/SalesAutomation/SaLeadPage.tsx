@@ -173,7 +173,7 @@ const ConcernDialog: React.FC<{ leadId: number; row?: Concern; onClose: () => vo
 
 /** "3Months" and "JustExploring" as they are stored, in words. */
 type Option = { value: string; label: string };
-const EditField: React.FC<{ field: FieldDef; value: string; onChange: (v: string) => void }> = ({ field, value, onChange }) => {
+const EditField: React.FC<{ field: FieldDef; value: string; saved?: string; onChange: (v: string) => void }> = ({ field, value, saved, onChange }) => {
   const { data } = useQuery<Option[]>({ queryKey: ["sa-lead-field", field.name], queryFn: field.asyncOptions ?? (async () => []), enabled: !!field.asyncOptions, staleTime: 5 * 60_000 });
   const options = data ?? (field.options ?? []).map((o) => ({ value: o, label: spaced(o) }));
   const on = (e: { target: { value: string } }) => onChange(e.target.value);
@@ -182,7 +182,7 @@ const EditField: React.FC<{ field: FieldDef; value: string; onChange: (v: string
       {field.type === "select" ? (
         <select value={value} onChange={on} className={inputCls}>
           <option value="">Not set</option>
-          {value && !options.some((o) => o.value === value) && <option value={value}>{value}</option>}
+          {value && !options.some((o) => o.value === value) && <option value={value}>{saved || value}</option>}
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       ) : field.type === "textarea" ? <textarea rows={3} value={value} onChange={on} className={`${inputCls} resize-none`} />
@@ -200,7 +200,7 @@ const EditDialog: React.FC<{ lead: Values & { Id: number }; title: string; names
   const changed = Object.fromEntries(names.filter((n) => f[n] !== String((lead as Values)[n] ?? "")).map((n) => [n, f[n]]));
   return (
     <FormDialog title={title} leadId={lead.Id} done="Lead updated" canSave={Object.keys(changed).length > 0} onClose={onClose} onSave={() => send(`/api/sa/leads/${lead.Id}`, "PUT", changed, "Couldn't update the lead.")}>
-      {names.map((n) => LEAD_FIELDS.find((x) => x.name === n)!).map((x) => <EditField key={x.name} field={x} value={f[x.name]} onChange={(v) => setF((o) => ({ ...o, [x.name]: v }))} />)}
+      {names.map((n) => LEAD_FIELDS.find((x) => x.name === n)!).map((x) => <EditField key={x.name} field={x} value={f[x.name]} saved={x.name === "ChannelPartnerId" ? (lead as Values).ChannelPartnerName : undefined} onChange={(v) => setF((o) => ({ ...o, [x.name]: v }))} />)}
     </FormDialog>
   );
 };

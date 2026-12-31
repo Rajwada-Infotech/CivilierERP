@@ -141,7 +141,7 @@ function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
     if (text(q.interest) === "none") conds.push("l.Classification IS NULL");
     else if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
     for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["team", "l.AssignedTeamLeadId"], ["campaign", "l.CampaignId"], ["adset", "l.AdSetId"], ["ad", "l.AdId"], ["partner", "l.ChannelPartnerId"], ["lead", "l.Id"]]) {
-      const id = parseId(q[key]);
+      const id = text(q[key]).includes(",") ? null : parseId(q[key]);
       if (id !== null) { request.input(key, sql.Int, id); conds.push(`${column} = @${key}`); }
     }
     // A lead's budget range, or the one end it has, meets the range asked for.
@@ -154,6 +154,8 @@ function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
       if (text(q[key])) { request.input(key, sql.NVarChar(100), text(q[key]) === "none" ? "" : text(q[key])); conds.push(`${column} = @${key}`); }
     }
     for (const [key, column] of [["campaign", "l.CampaignId"], ["ad", "l.AdId"], ["partner", "l.ChannelPartnerId"]]) if (text(q[key]) === "none") conds.push(`${column} IS NULL`);
+    // Several partners, as Channel Partners' totals open them.
+    if (/^\d+(,\d+)+$/.test(text(q.partner))) { request.input("partners", sql.NVarChar(sql.MAX), `[${text(q.partner)}]`); conds.push("l.ChannelPartnerId IN (SELECT TRY_CAST(value AS INT) FROM OPENJSON(@partners))"); }
     if (parseId(q.project) !== null) { request.input("project", sql.Int, parseId(q.project)); conds.push(LEAD_PROJECT_SQL); }
     if (text(q.firstCall)) { request.input("firstCall", sql.NVarChar(10), text(q.firstCall)); conds.push(`EXISTS (SELECT 1 FROM (SELECT 1 AS One) z ${FIRST_CALL_SQL} WHERE called.Band = @firstCall)`); }
     // The day the lead came, was booked (its live booking) or was lost; both ends counted.
