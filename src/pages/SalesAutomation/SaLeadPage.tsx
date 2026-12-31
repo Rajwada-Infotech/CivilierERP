@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import type { FieldDef } from "@/components/MasterPage";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { FormDialog, FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, PersonDialog, REACTIONS, removeLearnt, RescheduleDialog, saveLearnt, send, UnitDialog, unitLine, useFreeUnits, VisitResultDialog, type FreeUnit, type Movable, type Person, type SavedUnit, type Values } from "@/components/sa/LeadActions";
+import { FormDialog, FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, PersonDialog, REACTIONS, removeLearnt, RescheduleDialog, saveLearnt, send, TaskDialog, UnitDialog, unitLine, useFreeUnits, VisitResultDialog, type FreeUnit, type Movable, type Person, type SavedUnit, type Values } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel, stageLabel } from "@/components/sa/leadStages";
 import { budgetText, dueIn, dueText, fmtDay, leadPath, moneyText, plural, saidWords, spaced } from "@/components/sa/saCells";
 import { fields as LEAD_FIELDS } from "@/pages/SalesAutomation/SaLeadManagement";
@@ -167,18 +167,6 @@ const ConcernDialog: React.FC<{ leadId: number; row?: Concern; onClose: () => vo
   return (
     <FormDialog title="Holding it back" leadId={leadId} done="Saved" canSave={!!text.trim()} onClose={onClose} onSave={() => saveLearnt(leadId, "concerns", row?.Id, { Concern: text })} onRemove={row && (() => removeLearnt(leadId, "concerns", row.Id))}>
       <Labelled text="What is holding the customer back?" className="sm:col-span-2"><input value={text} maxLength={300} onChange={(e) => setText(e.target.value)} className={inputCls} placeholder="Parking charge, home loan, possession date…" /></Labelled>
-    </FormDialog>
-  );
-};
-
-const TaskDialog: React.FC<{ leadId: number; onClose: () => void }> = ({ leadId, onClose }) => {
-  const { currentUser } = useAuth();
-  const [f, setF] = useState<Values>({ Title: "", DueDate: isoDay() });
-  return (
-    <FormDialog title="Add task" saveText="Add task" leadId={leadId} done="Task created" canSave={!!f.Title.trim()} onClose={onClose}
-      onSave={() => send(`/api/sa/lead-tasks/lead/${leadId}`, "POST", { Title: f.Title.trim(), DueDate: f.DueDate || null, AssignedTo: currentUser?.id || null, Priority: "Normal" }, "Couldn't create the task.")}>
-      <Labelled text="Task" className="sm:col-span-2"><input value={f.Title} onChange={(e) => setF({ ...f, Title: e.target.value })} className={inputCls} placeholder="Send the price sheet" /></Labelled>
-      <Labelled text="Due on"><DateInput value={f.DueDate} onChange={(e) => setF({ ...f, DueDate: e.target.value })} className={inputCls} /></Labelled>
     </FormDialog>
   );
 };
@@ -543,7 +531,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
       {open === "Send to CRM" && <LeadConfirm title={open} lead={l} onClose={close} onConfirm={() => run(() => send(`/api/sa/leads/${leadId}/convert`, "PUT", {}, "Couldn't update the lead."), "Lead sent to CRM")} />}
       {open === "Reopen Lead" && <LeadConfirm title={open} lead={l} onClose={close} onConfirm={() => run(() => send(`/api/sa/leads/${leadId}`, "PUT", { Status: "FollowUp" }, "Couldn't update the lead."), "Lead reopened")} />}
       {open === "lost" && <LostDialog lead={{ ...lead, Status: l.Status, LostReason: l.LostReason, ContactAgainOn: l.ContactAgainOn }} reasons={j.lostReasons} onClose={close} />}
-      {open === "task" && <TaskDialog leadId={leadId} onClose={close} />}
+      {open === "task" && <TaskDialog lead={{ Id: leadId, CustomerName: l.CustomerName, LeadUid: l.LeadUid, Mobile: l.Mobile }} onClose={close} />}
       {open === "requirement" && <EditDialog lead={l} title="Requirement" names={REQUIREMENT} onClose={close} />}
       {open === "contact" && <EditDialog lead={l} title="Contact and source" names={CONTACT} onClose={close} />}
       {open === "owner" && <OwnerDialog leads={[l]} onClose={close} />}

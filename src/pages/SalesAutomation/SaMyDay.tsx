@@ -12,7 +12,7 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, MatchingUnitsDialog, MessageDialog, RescheduleDialog, send, VisitResultDialog, type ActionLead, type Movable } from "@/components/sa/LeadActions";
+import { isoDay, LeadActionButtons, leadBtn, LeadCallForm, logMissedCall, MatchingUnitsDialog, MessageDialog, RescheduleDialog, send, taskTime, VisitResultDialog, type ActionLead, type Movable } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel } from "@/components/sa/leadStages";
 import { ago, budgetText, dueIn, dueText, fmtDay, leadPath, plural, rupees, saidWords, StageCell } from "@/components/sa/saCells";
 
@@ -63,7 +63,7 @@ const toItems = (d: Day): Item[] => {
       return { ...base(r, r.NextFollowupDate), key: `lead-${r.LeadId}`, kind: "lead", id: r.LeadId, fresh: !r.SaidAt, cold: !!r.GoingCold, stage: r.Status, from: fromText(r), said: r.SaidAt ? `Last call ${ago(r.SaidAt)}: ${saidWords(r.Said, r.SaidOutcome) || r.SaidOutcome || "no note"}` : undefined };
     }),
     ...d.visits.map((r): Item => ({ ...base(r, r.PreferredDate), key: `visit-${r.Id}`, kind: "visit", id: r.Id, time: r.PreferredTime ?? "", what: ["Site visit", r.ProjectName, r.PickupRequired && "Pickup needed"].filter(Boolean).join(" · "), said: r.CustomerNotes })),
-    ...d.tasks.map((r): Item => ({ ...base(r, r.DueDate), key: `task-${r.Id}`, kind: "task", id: r.Id, what: r.Title, said: r.Description })),
+    ...d.tasks.map((r): Item => ({ ...base(r, r.DueDate), key: `task-${r.Id}`, kind: "task", id: r.Id, time: taskTime(r.DueDate), what: r.Title, said: r.Description })),
   ];
 };
 

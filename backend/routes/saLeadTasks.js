@@ -6,10 +6,29 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId, applyLeadScope, applyWorkScope } = require("../services/saAccess");
-const { overdueTaskSql, taskDueAt } = require("../constants/saStatuses");
+const { AFTER_CONTACT_SQL, INDIA_TODAY_SQL, mondaySql, openTaskSql, overdueTaskSql, taskDueAt } = require("../constants/saStatuses");
 
 router.use(apiRateLimit);
 router.use(authMiddleware);
+
+const TASK_PRIORITIES = ["Low", "Normal", "High", "Urgent"];
+const TASK_STATUSES = ["Pending", "InProgress", "Done", "Cancelled"];
+const TODAY = INDIA_TODAY_SQL;
+// The headings of the list, in their order. Each task falls under one.
+const TASK_GROUPS = {
+  Overdue: overdueTaskSql(),
+  Today: `${openTaskSql()} AND t.DueDate >= ${TODAY} AND t.DueDate < DATEADD(DAY, 1, ${TODAY})`,
+  Later: `${openTaskSql()} AND t.DueDate >= DATEADD(DAY, 1, ${TODAY})`,
+  NoDate: `${openTaskSql()} AND t.DueDate IS NULL`,
+  Done: "t.Status = 'Done'",
+  Cancelled: "t.Status = 'Cancelled'",
+};
+// The figures above the list. Pressing one filters the list by the same condition, so they always agree.
+const TASK_FIGURES = { ...TASK_GROUPS, DoneWeek: `t.Status = 'Done' AND t.CompletedAt >= ${mondaySql(TODAY)}` };
+const byRank = (keys, when) => `CASE ${keys.map((k, i) => `WHEN ${when(k)} THEN ${i}`).join(" ")} END`;
+const TASK_ORDER = `${byRank(Object.keys(TASK_GROUPS), (k) => TASK_GROUPS[k])}, CASE WHEN ${openTaskSql()} THEN t.DueDate END,
+  CASE WHEN ${openTaskSql()} THEN NULL ELSE ISNULL(t.CompletedAt, t.UpdatedAt) END DESC,
+  ${byRank([...TASK_PRIORITIES].reverse(), (p) => `t.Priority = '${p}'`)}, t.Id`;
 
 const LEAD_TASK_SELECT = `
   SELECT
@@ -18,6 +37,7 @@ const LEAD_TASK_SELECT = `
     t.CreatedBy, t.CreatedAt, t.UpdatedAt,
     u.name  AS AssigneeName,
     cu.name AS CreatedByName,
+    ${Object.entries(TASK_GROUPS).reduceRight((rest, [k, cond]) => `CASE WHEN ${cond} THEN '${k}' ELSE ${rest} END`, "NULL")} AS Section,
     l.LeadUid, l.CustomerName, l.Mobile, l.Status AS LeadStatus, l.Classification
   FROM dbo.SaLeadTask t
   LEFT JOIN dbo.Users u  ON u.id  = t.AssignedTo
@@ -25,30 +45,47 @@ const LEAD_TASK_SELECT = `
   JOIN  dbo.SaLead l     ON l.Id  = t.LeadId
 `;
 
-// GET / — tasks for current user (or all tasks for admins); ?mine=1 only those given to this person
+// GET / — one page of the tasks this person may see, by when they are due, with the figures. `whose` ("mine": given to
+// them, "given": given by them), `person`, `priority` and `q` narrow everything; `figure` and `status` (open tasks unless
+// asked: Done, Cancelled or all) only the list. `all=1` gives every matching task (export).
 router.get("/", requirePageRight("sa-lead-tasks", "view"), async (req, res) => {
   try {
-    const pool   = getPool();
-    const actor  = actorId(req);
-    const { status, priority, overdue } = req.query;
-
-    const req0 = pool.request();
-    const scope = applyWorkScope(req0, req, "t.AssignedTo");
-    const conditions = ["l.IsActive = 1", scope];
-    if (req.query.mine === "1") {
-      req0.input("actorId", sql.Int, actor);
-      conditions.push("t.AssignedTo = @actorId");
-    }
-    if (status)   { req0.input("status",   sql.NVarChar(20), status);   conditions.push("t.Status = @status"); }
-    if (priority) { req0.input("priority", sql.NVarChar(10), priority); conditions.push("t.Priority = @priority"); }
-    if (overdue === "1") conditions.push(overdueTaskSql());
-
-    const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
-    const result = await req0.query(`${LEAD_TASK_SELECT} ${where} ORDER BY t.DueDate ASC, t.Priority DESC`);
-    res.json(result.recordset);
+    const pool = getPool();
+    const q = req.query;
+    const text = (v) => (typeof v === "string" ? v.trim() : "");
+    // Every request needs its own inputs.
+    const mine = (request) => {
+      const conds = ["l.IsActive = 1", applyWorkScope(request, req, "t.AssignedTo")];
+      if (["mine", "given"].includes(text(q.whose))) {
+        request.input("me", sql.Int, actorId(req));
+        conds.push(text(q.whose) === "mine" ? "t.AssignedTo = @me" : "t.CreatedBy = @me");
+      }
+      const person = parseId(q.person);
+      if (person !== null) { request.input("person", sql.Int, person); conds.push("t.AssignedTo = @person"); }
+      if (TASK_PRIORITIES.includes(text(q.priority))) { request.input("priority", sql.NVarChar(10), text(q.priority)); conds.push("t.Priority = @priority"); }
+      if (text(q.q)) { request.input("q", sql.NVarChar(200), text(q.q)); conds.push("CHARINDEX(@q, CONCAT_WS(' ', t.Title, l.CustomerName, l.Mobile, l.AltMobile, l.LeadUid)) > 0"); }
+      return conds;
+    };
+    const figure = Object.prototype.hasOwnProperty.call(TASK_FIGURES, text(q.figure)) ? TASK_FIGURES[text(q.figure)] : null;
+    const status = text(q.status);
+    const only = figure ?? (status === "all" ? "1=1" : ["Done", "Cancelled"].includes(status) ? TASK_GROUPS[status] : openTaskSql());
+    const listed = (request) => `${mine(request).join(" AND ")} AND (${only})`;
+    const FROM = "FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId";
+    const all = q.all === "1";
+    const pageSize = Math.min(Math.max(parseInt(q.pageSize) || 25, 1), 200);
+    const page = Math.max(parseInt(q.page) || 1, 1);
+    const [rowsReq, countReq, sumReq] = [pool.request(), pool.request(), pool.request()];
+    const [rows, count, sums] = await Promise.all([
+      rowsReq.query(`${LEAD_TASK_SELECT} WHERE ${listed(rowsReq)} ORDER BY ${TASK_ORDER}
+        ${all ? "" : `OFFSET ${(page - 1) * pageSize} ROWS FETCH NEXT ${pageSize} ROWS ONLY`}`),
+      all ? null : countReq.query(`SELECT COUNT(*) AS Total ${FROM} WHERE ${listed(countReq)}`),
+      all ? null : sumReq.query(`SELECT ${Object.entries(TASK_FIGURES).map(([k, cond]) => `ISNULL(SUM(CASE WHEN ${cond} THEN 1 ELSE 0 END), 0) AS ${k}`).join(", ")} ${FROM} WHERE ${mine(sumReq).join(" AND ")}`),
+    ]);
+    if (all) return res.json({ rows: rows.recordset });
+    res.json({ rows: rows.recordset, total: count.recordset[0]?.Total ?? 0, figures: sums.recordset[0] });
   } catch (e) {
     console.error("[sa-lead-tasks] GET error:", e.message);
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: "Couldn't load the lead tasks." });
   }
 });
 
@@ -94,11 +131,10 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-tasks", "create"), async 
 
     const b     = req.body;
     const actor = actorId(req);
-    const VALID_PRIORITIES = ["Low", "Normal", "High", "Urgent"];
 
     if (!b.Title?.trim()) return res.status(400).json({ error: "Title is required" });
-    if (b.Priority && !VALID_PRIORITIES.includes(b.Priority))
-      return res.status(400).json({ error: `Invalid Priority. Must be one of: ${VALID_PRIORITIES.join(", ")}` });
+    if (b.Priority && !TASK_PRIORITIES.includes(b.Priority))
+      return res.status(400).json({ error: `Invalid Priority. Must be one of: ${TASK_PRIORITIES.join(", ")}` });
 
     await pool.request()
       .input("lid",   sql.Int,            lid)
@@ -119,8 +155,10 @@ router.post("/lead/:leadId", requirePageRight("sa-lead-tasks", "create"), async 
   }
 });
 
-// PUT /:id — update task
+// PUT /:id — change a task: only what is sent. `Note`, with a task marked done, is what came of it: it is kept in the
+// lead's history as a note.
 router.put("/:id", requirePageRight("sa-lead-tasks", "edit"), async (req, res) => {
+  let tx;
   try {
     const pool  = getPool();
     const b     = req.body;
@@ -128,36 +166,39 @@ router.put("/:id", requirePageRight("sa-lead-tasks", "edit"), async (req, res) =
     const tid   = parseId(req.params.id);
     if (tid === null) return res.status(400).json({ error: "Invalid id" });
 
-    const VALID_PRIORITIES = ["Low", "Normal", "High", "Urgent"];
-    const VALID_STATUSES = ["Pending", "InProgress", "Done", "Cancelled"];
-    if (b.Priority && !VALID_PRIORITIES.includes(b.Priority))
-      return res.status(400).json({ error: `Invalid Priority. Must be one of: ${VALID_PRIORITIES.join(", ")}` });
-    if (b.Status && !VALID_STATUSES.includes(b.Status))
-      return res.status(400).json({ error: `Invalid Status. Must be one of: ${VALID_STATUSES.join(", ")}` });
+    if (b.Priority && !TASK_PRIORITIES.includes(b.Priority))
+      return res.status(400).json({ error: `Invalid Priority. Must be one of: ${TASK_PRIORITIES.join(", ")}` });
+    if (b.Status && !TASK_STATUSES.includes(b.Status))
+      return res.status(400).json({ error: `Invalid Status. Must be one of: ${TASK_STATUSES.join(", ")}` });
 
     const scopeReq = pool.request().input("id", sql.Int, tid);
     const scope = applyWorkScope(scopeReq, req, "t.AssignedTo");
     const owned = await scopeReq.query(
-      `SELECT 1 AS ok FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId WHERE t.Id = @id AND l.IsActive = 1 AND ${scope}`
+      `SELECT t.LeadId, t.Title FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId WHERE t.Id = @id AND l.IsActive = 1 AND ${scope}`
     );
     if (!owned.recordset.length) return res.status(403).json({ error: "This lead is not in your team's leads, so you can't open it. Ask the marketing head if it should be transferred to you." });
 
-    await pool.request()
+    const note = b.Status === "Done" && typeof b.Note === "string" ? b.Note.trim() : "";
+    const sent = (key) => (Object.prototype.hasOwnProperty.call(b, key) ? 1 : 0);
+    tx = pool.transaction();
+    await tx.begin();
+    await tx.request()
       .input("id",    sql.Int,           tid)
       .input("title", sql.NVarChar(200), b.Title?.trim() || null)
       .input("desc",  sql.NVarChar(sql.MAX), b.Description || null)
       .input("asgn",  sql.Int,           b.AssignedTo ? parseInt(b.AssignedTo) : null)
       .input("due",   sql.DateTime2(3),  taskDueAt(b.DueDate))
       // A status-only update (Mark done / Reopen) sends no DueDate — keep it.
-      // Only a body that carries DueDate (even empty, to clear it) changes it.
-      .input("dueSet", sql.Bit,          Object.prototype.hasOwnProperty.call(b, "DueDate") ? 1 : 0)
+      // Only a body that carries DueDate or Description (even empty, to clear it) changes it.
+      .input("dueSet", sql.Bit,          sent("DueDate"))
+      .input("descSet", sql.Bit,         sent("Description"))
       .input("pri",   sql.NVarChar(10),  b.Priority || null)
       .input("st",    sql.NVarChar(20),  b.Status || null)
       .input("ub",    sql.Int,           actor)
       .query(`
         UPDATE dbo.SaLeadTask SET
           Title       = ISNULL(@title, Title),
-          Description = ISNULL(@desc, Description),
+          Description = CASE WHEN @descSet = 1 THEN @desc ELSE Description END,
           AssignedTo  = ISNULL(@asgn, AssignedTo),
           DueDate     = CASE WHEN @dueSet = 1 THEN @due ELSE DueDate END,
           Priority    = ISNULL(@pri, Priority),
@@ -166,8 +207,16 @@ router.put("/:id", requirePageRight("sa-lead-tasks", "edit"), async (req, res) =
           UpdatedBy   = @ub, UpdatedAt = SYSDATETIME()
         WHERE Id = @id
       `);
+    if (note) {
+      const { LeadId, Title } = owned.recordset[0];
+      await tx.request().input("lid", sql.Int, LeadId).input("summary", sql.NVarChar(sql.MAX), `Task done: ${Title} — ${note}`).input("cb", sql.Int, actor)
+        .query("INSERT INTO dbo.SaLeadActivity (LeadId, ActivityType, Summary, CreatedBy) VALUES (@lid, 'Note', @summary, @cb)");
+      await tx.request().input("lid", sql.Int, LeadId).input("type", sql.NVarChar(30), "Note").input("cl", sql.NVarChar(30), null).input("cb", sql.Int, actor).query(AFTER_CONTACT_SQL);
+    }
+    await tx.commit();
     res.json({ success: true });
   } catch (e) {
+    if (tx) await tx.rollback().catch(() => {});
     console.error("[sa-lead-tasks] PUT error:", e.message);
     res.status(500).json({ error: e.message });
   }

@@ -41,7 +41,7 @@ const ATTENTION: { key: string; label: string; note: string | ((a: Limits) => st
   { key: "goingCold", label: "Interested, going cold", note: (a: Limits) => `Hot or warm, not spoken to for ${plural(a.coldDays, "day")}`, path: leadsPath({ figure: "GoingCold" }), hot: true },
   { key: "visitsToday", label: "Site visits today", note: "Scheduled for today, not yet completed", path: `${SA}/site-visits`, hot: false },
   { key: "toDistribute", label: "Waiting to be distributed", note: "No team lead or no salesperson yet", path: `${SA}/distribution`, hot: false },
-  { key: "tasksOverdue", label: "Tasks overdue", note: "Past their due date, not done", path: `${SA}/lead-tasks`, hot: false },
+  { key: "tasksOverdue", label: "Tasks overdue", note: "Past their due date, not done", path: `${SA}/lead-tasks?figure=Overdue`, hot: false },
   { key: "transfersPending", label: "Transfer requests", note: "Awaiting approval", path: `${SA}/lead-transfers`, hot: false },
 ];
 const OPEN_STAGES = LEAD_STAGES.filter((s) => !LEAD_CLOSED_STATUSES.includes(s.key));

@@ -9,7 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { CallDialog } from "@/components/crm/ContactActionBar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { DateInput } from "@/components/ui/date-input";
+import { DateInput, DateTimeInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { getStatusLabel } from "@/components/StatusBadge";
 import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES } from "@/components/sa/leadStages";
@@ -368,8 +368,8 @@ export const useVisitProjects = () =>
     staleTime: 5 * 60_000,
   });
 
-/** Finds the lead a new visit is for. */
-const PickLead: React.FC<{ onPick: (l: ActionLead) => void }> = ({ onPick }) => {
+/** Finds the lead a new visit or task is for: open leads only, unless `closed`. */
+const PickLead: React.FC<{ onPick: (l: ActionLead) => void; closed?: boolean }> = ({ onPick, closed }) => {
   const [typed, setTyped] = useState("");
   const [q, setQ] = useState("");
   React.useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); }, [typed]);
@@ -378,12 +378,12 @@ const PickLead: React.FC<{ onPick: (l: ActionLead) => void }> = ({ onPick }) => 
     queryFn: () => fetchLeadList<{ rows: (ActionLead & { Status: string; SalespersonName?: string })[] }>(`q=${encodeURIComponent(q)}&pageSize=20`),
     placeholderData: keepPreviousData,
   });
-  const open = (data?.rows ?? []).filter((l) => !LEAD_CLOSED_STATUSES.includes(l.Status)).slice(0, 8);
+  const open = (data?.rows ?? []).filter((l) => closed || !LEAD_CLOSED_STATUSES.includes(l.Status)).slice(0, 8);
   return (
     <div className="space-y-3">
       <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, mobile or lead ID" aria-label="Search leads" className={inputCls} />
       {error ? <p className="text-sm text-red-600">{(error as Error).message}</p> : !data ? <p className="text-sm text-muted-foreground">Loading…</p>
-        : !open.length ? <p className="text-sm text-muted-foreground">No open lead matches.</p> : (
+        : !open.length ? <p className="text-sm text-muted-foreground">{closed ? "No leads match." : "No open lead matches."}</p> : (
           <ul className="divide-y divide-border rounded-lg border border-border max-h-[50vh] overflow-y-auto">
             {open.map((l) => (
               <li key={l.Id}><button type="button" onClick={() => onPick(l)} className="flex w-full items-start justify-between gap-3 px-3 py-2 text-left hover:bg-muted">
@@ -719,11 +719,57 @@ export const OwnerDialog: React.FC<{ leads: (ActionLead & { AssignedSalespersonI
   );
 };
 
+export interface LeadTask {
+  Id: number; LeadId: number; Title: string; Description?: string; AssignedTo?: number; DueDate?: string; Priority: string; Status: string; CompletedAt?: string; Section: string;
+  CreatedBy?: number; CreatedAt?: string; AssigneeName?: string; CreatedByName?: string; LeadUid?: string; CustomerName?: string; Mobile?: string; LeadStatus: string; Classification?: string;
+}
+export const TASKS = "/api/sa/lead-tasks";
+export const TASK_PRIORITIES = ["Low", "Normal", "High", "Urgent"];
+/** The clock time a task is due, as "16:00", or nothing when only a day was given. */
+export const taskTime = (due: unknown) => { const t = String(due ?? "").slice(11, 16); return t > "00:00" ? t : ""; };
+/** Adds a task, or changes one (`task`). Without a lead it asks for one first. */
+export const TaskDialog: React.FC<{ lead?: ActionLead; task?: LeadTask; onClose: () => void }> = ({ lead, task, onClose }) => {
+  const { currentUser } = useAuth();
+  const { data: users = [] } = useSalesUsers();
+  const [picked, setPicked] = useState<ActionLead | undefined>(task ? { Id: task.LeadId, CustomerName: task.CustomerName, LeadUid: task.LeadUid, Mobile: task.Mobile } : lead);
+  const [f, setF] = useState<Values>({
+    Title: task?.Title ?? "", AssignedTo: String(task?.AssignedTo ?? currentUser?.id ?? ""), DueDate: task ? `${ymd(task.DueDate)}${taskTime(task.DueDate) && `T${taskTime(task.DueDate)}`}` : isoDay(),
+    Priority: task?.Priority ?? "Normal", Description: task?.Description ?? "",
+  });
+  const set = (key: string) => (e: { target: { value: string } }) => setF((v) => ({ ...v, [key]: e.target.value }));
+  // Whoever has it now stays in the list, even without a sales role.
+  const holder = f.AssignedTo && !users.some((u) => String(u.Id) === f.AssignedTo);
+  if (!picked) return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogHeader><DialogTitle className="font-heading text-base">Which lead is it for?</DialogTitle></DialogHeader>
+        <PickLead closed onPick={setPicked} />
+      </DialogContent>
+    </Dialog>
+  );
+  return (
+    <FormDialog title={task ? "Edit task" : "New task"} saveText={task ? "Save" : "Add task"} leadId={picked.Id} done={task ? "Task updated" : "Task created"} canSave={!!f.Title.trim()} onClose={onClose}
+      onSave={() => send(task ? `${TASKS}/${task.Id}` : `${TASKS}/lead/${picked.Id}`, task ? "PUT" : "POST", { ...f, Title: f.Title.trim(), AssignedTo: f.AssignedTo || null, DueDate: f.DueDate || null }, task ? "Couldn't update the task." : "Couldn't create the task.")}>
+      <div className="sm:col-span-2"><LeadLine lead={picked} /></div>
+      <Labelled text="Task" className="sm:col-span-2"><input value={f.Title} maxLength={200} onChange={set("Title")} className={inputCls} placeholder="Send the price sheet" /></Labelled>
+      <Labelled text="Assign to">
+        <SearchableNativeSelect value={f.AssignedTo} onChange={set("AssignedTo")} className={inputCls}>
+          {holder && <option value={f.AssignedTo}>{task?.AssigneeName ?? "Me"}</option>}
+          {users.map((u) => <option key={u.Id} value={String(u.Id)}>{String(u.Id) === String(currentUser?.id) ? `${u.Name} (me)` : u.Name}</option>)}
+        </SearchableNativeSelect>
+      </Labelled>
+      <Labelled text="Due"><DateTimeInput value={f.DueDate} onChange={set("DueDate")} className={inputCls} /></Labelled>
+      <Labelled text="Priority"><select value={f.Priority} onChange={set("Priority")} className={inputCls}>{TASK_PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}</select></Labelled>
+      <Labelled text="Notes" className="sm:col-span-2"><textarea rows={2} value={f.Description} onChange={set("Description")} className={`${inputCls} resize-none`} placeholder="Anything the assignee should know" /></Labelled>
+    </FormDialog>
+  );
+};
+
 export type Movable = { kind: "lead" | "visit" | "task"; id: number; lead: ActionLead; time?: string };
 
 const moveTo = (m: Movable, date: string, time: string, reason: string) =>
   m.kind === "visit" ? send(`/api/sa/site-visits/${m.id}`, "PUT", { PreferredDate: date, PreferredTime: time || null, Status: "Rescheduled" }, "Couldn't reschedule the visit.")
-  : m.kind === "task" ? send(`/api/sa/lead-tasks/${m.id}`, "PUT", { DueDate: date }, "Couldn't reschedule the task.")
+  : m.kind === "task" ? send(`/api/sa/lead-tasks/${m.id}`, "PUT", { DueDate: time ? `${date}T${time}` : date }, "Couldn't reschedule the task.")
   // A call has no record of its own: a note with the new date is what moves it, so every move shows in the lead's history.
   : send(`/api/sa/lead-activities/lead/${m.lead.Id}`, "POST", { ActivityType: "Note", Summary: `Follow-up moved to ${fmtDay(date)}${reason.trim() ? ` — ${reason.trim()}` : ""}`, NextFollowupDate: date }, "Couldn't reschedule the call.");
 
@@ -739,7 +785,7 @@ export const RescheduleDialog: React.FC<{ items: Movable[]; onClose: () => void;
 
   const save = async () => {
     setSaving(true);
-    const r = await forEachLead(items, (m) => moveTo(m, date, time, reason));
+    const r = await forEachLead(items, (m) => moveTo(m, date, only ? time : m.time ?? "", reason));
     setSaving(false);
     if (r.done) toast.success(only ? `Moved to ${fmtDay(date)}` : `${r.done} moved to ${fmtDay(date)}`);
     if (r.failed) toast.error(only ? translateError(r.error) : `${r.failed} not moved. ${translateError(r.error)}`);
@@ -751,7 +797,7 @@ export const RescheduleDialog: React.FC<{ items: Movable[]; onClose: () => void;
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle className="font-heading text-base">Reschedule</DialogTitle></DialogHeader>
-        {only ? <LeadLine lead={only.lead} /> : <p className="text-sm text-muted-foreground">{items.length} leads selected</p>}
+        {only ? <LeadLine lead={only.lead} /> : <p className="text-sm text-muted-foreground">{plural(items.length, items[0]?.kind === "task" ? "task" : "lead")} selected</p>}
         <div className="flex flex-wrap gap-1.5">
           {nextDays().map(({ label, value }) => (
             <button key={label} type="button" aria-pressed={date === value} onClick={() => setDate(value)}
@@ -760,7 +806,7 @@ export const RescheduleDialog: React.FC<{ items: Movable[]; onClose: () => void;
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Labelled text="New date"><DateInput value={date} min={isoDay()} onChange={(e) => setDate(e.target.value)} className={inputCls} /></Labelled>
-          {only?.kind === "visit" && <Labelled text="Time"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={inputCls} /></Labelled>}
+          {only && only.kind !== "lead" && <Labelled text="Time"><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={inputCls} /></Labelled>}
           {items.every((m) => m.kind === "lead") && (
             <Labelled text="Reason (optional)" className="col-span-2"><input value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} className={inputCls} /></Labelled>
           )}

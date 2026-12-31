@@ -495,6 +495,22 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(taskDueAt("")).toBeNull();
     });
 
+    test("a task marked done keeps its note in the lead history, in the same save, and clears only what was sent", () => {
+      const src = fs.readFileSync(path.join(__dirname, "../routes/saLeadTasks.js"), "utf8");
+      const put = src.slice(src.indexOf("router.put(\"/:id\""), src.indexOf("router.delete("));
+      expect(put).toContain("await tx.begin()");
+      expect(put).toContain("INSERT INTO dbo.SaLeadActivity");
+      expect(put.indexOf("INSERT INTO dbo.SaLeadActivity")).toBeLessThan(put.indexOf("await tx.commit()"));
+      expect(put).toContain("@descSet = 1");
+      expect(put).toContain("@dueSet = 1");
+    });
+
+    test("a channel partner is credited with live bookings only", () => {
+      const src = fs.readFileSync(path.join(__dirname, "../routes/saChannelPartners.js"), "utf8");
+      expect(src).toContain("LIVE_BOOKING_SQL}");
+      expect(src).not.toContain("WHEN l.CrmBookingId IS NOT NULL");
+    });
+
     test("the dashboard and the tasks list count overdue tasks by the same rule", () => {
       const read = (f) => fs.readFileSync(path.join(__dirname, "../routes", f), "utf8");
       for (const f of ["saDashboard.js", "saLeadTasks.js"]) {

@@ -8,7 +8,7 @@ const authMiddleware = require("../middleware/auth");
 const { requirePageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
 const { applyLeadScope, applyWorkScope, applyHelperScope, actorId } = require("../services/saAccess");
 const { projectPredicate } = require("../services/projectScope");
-const { statusesThatCanMoveTo, openVisitSql, stageChangeSql, AFTER_CONTACT_SQL, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES } = require("../constants/saStatuses");
+const { mondaySql, statusesThatCanMoveTo, openVisitSql, stageChangeSql, AFTER_CONTACT_SQL, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES } = require("../constants/saStatuses");
 const { confirmSiteVisit } = require("../services/saMessaging");
 
 // Move a lead to `to` only if STATUS_TRANSITIONS allows it from its current
@@ -56,8 +56,7 @@ async function visitDateError(pool, visit, before) {
 router.use(authMiddleware);
 
 const TODAY = "CAST(SYSDATETIME() AS DATE)";
-// Monday of this week: day 0 (1 January 1900) was a Monday.
-const MONDAY = `DATEADD(DAY, -(DATEDIFF(DAY, 0, ${TODAY}) % 7), ${TODAY})`;
+const MONDAY = mondaySql(TODAY);
 const OPEN = openVisitSql("v.");
 // The figures above the list. Pressing one filters the list by the same condition, so they always agree.
 const VISIT_FIGURES = {
