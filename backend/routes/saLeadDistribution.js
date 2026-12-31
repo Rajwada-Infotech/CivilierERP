@@ -4,7 +4,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { parseId } = require("../middleware/validateRequest");
-const { distributableStatus, stageChangeSql, CLOSED_LEAD_SQL, LATEST_FOLLOWUP_SQL, TALKED_SQL } = require("../constants/saStatuses");
+const { utcAtSql, distributableStatus, stageChangeSql, CLOSED_LEAD_SQL, LATEST_FOLLOWUP_SQL, TALKED_SQL } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { applyLeadScope, actorId, isSaAdmin } = require("../services/saAccess");
@@ -45,7 +45,7 @@ router.get("/", requirePageRight("sa-lead-distribution", "view"), async (req, re
     const FROM = "FROM dbo.SaLeadDistribution d JOIN dbo.SaLead l ON d.LeadId = l.Id";
     const [rows, count] = await Promise.all([
       rowsReq.query(`
-        SELECT d.Id, d.LeadId, d.ToUserId, d.Level, d.Method, d.DistributedAt, l.LeadUid, l.CustomerName, tu.name AS ToUserName, bu.name AS ByName,
+        SELECT d.Id, d.LeadId, d.ToUserId, d.Level, d.Method, ${utcAtSql("d.DistributedAt")} AS DistributedAt, l.LeadUid, l.CustomerName, tu.name AS ToUserName, bu.name AS ByName,
           sp.name AS SalespersonName, CASE WHEN l.AssignedSalespersonId = d.ToUserId OR (d.Level = 1 AND l.AssignedTeamLeadId = d.ToUserId) THEN 1 ELSE 0 END AS StillTheirs,
           (SELECT MIN(a.CreatedAt) FROM dbo.SaLeadActivity a WHERE a.LeadId = d.LeadId AND a.${TALKED_SQL} AND a.CreatedAt >= d.DistributedAt) AS CalledAt
         ${FROM}
@@ -85,7 +85,7 @@ router.get("/pending", requirePageRight("sa-lead-distribution", "view"), async (
     const [rows, count, sums, today] = await Promise.all([
       rowsReq.query(`
         SELECT l.Id, l.LeadUid, l.CustomerName, l.Mobile, l.Classification, l.BudgetMin, l.BudgetMax, l.BhkPreference, l.PropertyType, l.PreferredLocation, l.SourceType,
-          l.CreatedAt, ${WAITING_SINCE[level]} AS WaitingSince, l.AssignedTeamLeadId, tl.name AS TeamLeadName, p.Name AS PlatformName, c.Name AS CampaignName
+          l.CreatedAt, ${utcAtSql(WAITING_SINCE[level])} AS WaitingSince, l.AssignedTeamLeadId, tl.name AS TeamLeadName, p.Name AS PlatformName, c.Name AS CampaignName
         FROM dbo.SaLead l
         LEFT JOIN dbo.SaSocialMediaPlatform p ON l.PlatformId = p.Id
         LEFT JOIN dbo.SaCampaign c ON l.CampaignId = c.Id
@@ -93,7 +93,7 @@ router.get("/pending", requirePageRight("sa-lead-distribution", "view"), async (
         WHERE ${where(rowsReq)} ${order} ${paged(req.query)}`),
       countReq.query(`SELECT COUNT(*) AS Total FROM dbo.SaLead l WHERE ${where(countReq)}`),
       sumReq.query(`
-        SELECT x.Level, COUNT(*) AS Leads, SUM(CASE WHEN x.Since < DATEADD(DAY, -1, SYSDATETIME()) THEN 1 ELSE 0 END) AS OverDay, MIN(x.Since) AS Oldest
+        SELECT x.Level, COUNT(*) AS Leads, SUM(CASE WHEN x.Since < DATEADD(DAY, -1, SYSDATETIME()) THEN 1 ELSE 0 END) AS OverDay, ${utcAtSql("MIN(x.Since)")} AS Oldest
         FROM (SELECT CASE WHEN ${WAITING[1]} THEN 1 ELSE 2 END AS Level, CASE WHEN ${WAITING[1]} THEN ${WAITING_SINCE[1]} ELSE ${WAITING_SINCE[2]} END AS Since
           FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${applyLeadScope(sumReq, req, "l")} AND ((${WAITING[1]}) OR (${WAITING[2]}))) x
         GROUP BY x.Level`),

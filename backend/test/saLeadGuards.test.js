@@ -502,6 +502,8 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       const history = src.slice(src.indexOf('router.get("/:id/history"'));
       expect(history.match(/\$\{utcAtSql\("[a-z]\.\w+"\)\} AS At/g)).toHaveLength(5);
       expect(history).not.toMatch(/(CreatedAt|DistributedAt|ChangedAt) AS At/);
+      const given = read("routes/saLeadDistribution.js");
+      for (const time of ['utcAtSql("d.DistributedAt")} AS DistributedAt', "utcAtSql(WAITING_SINCE[level])} AS WaitingSince", 'utcAtSql("MIN(x.Since)")} AS Oldest']) expect(given).toContain(time);
     });
 
     test("a switched-off user is not picked for a lead", () => {

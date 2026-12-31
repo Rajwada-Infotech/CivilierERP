@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Search, Settings2, X } from "lucide-react";
-import { fmtIstDateTime } from "@/lib/istTime";
+import { fmtIstDateTime, fmtIstIso } from "@/lib/istTime";
 import { translateError } from "@/lib/translateError";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
@@ -86,7 +86,7 @@ function computeAssignments(
   return out;
 }
 
-const waited = (since: unknown) => { const n = -(dueIn(since) ?? 0); return n <= 0 ? "since today" : n === 1 ? "since yesterday" : plural(n, "day"); };
+const waited = (since: string) => { const n = -(dueIn(fmtIstIso(since)) ?? 0); return n <= 0 ? "since today" : n === 1 ? "since yesterday" : plural(n, "day"); };
 
 /** What was given out, newest first, and whether the customer has been called since. */
 const History: React.FC<{ people: Person[] }> = ({ people }) => {
@@ -361,7 +361,7 @@ const SaLeadDistribution: React.FC = () => {
                           </select>
                         )}
                       </div>
-                      <span title={fmtIstDateTime(l.WaitingSince)} className={`shrink-0 text-right text-xs ${late ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>{level === 1 ? "Came" : "Given"} {ago(l.WaitingSince)}</span>
+                      <span title={fmtIstDateTime(l.WaitingSince)} className={`shrink-0 text-right text-xs ${late ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>{level === 1 ? "Came" : "Given"} {ago(fmtIstIso(l.WaitingSince))}</span>
                     </li>
                   );
                 })}
