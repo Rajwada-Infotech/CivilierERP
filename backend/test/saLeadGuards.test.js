@@ -559,3 +559,43 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     });
   });
 });
+
+describe("A lead sold in CRM", () => {
+  const { openLeadOfCustomer, linkLeadToCustomer, markLeadBooked } = require("../services/saHandoff");
+  const { leadApplicationSql } = require("../constants/saStatuses");
+  const src = (f) => require("fs").readFileSync(require("path").join(__dirname, "..", f), "utf8");
+  // A pool that notes each query and answers the lead lookup with `waiting`.
+  const fake = (waiting) => {
+    const ran = [];
+    return { ran, request: () => ({ input() { return this; }, query: async (q) => { ran.push(q); return { recordset: waiting ? [{ Id: waiting }] : [] }; } }) };
+  };
+
+  test("a new application takes the customer's lead only while it is Converted and no live application uses it", async () => {
+    const db = fake(7);
+    expect(await openLeadOfCustomer(db, 1)).toBe(7);
+    expect(db.ran[0]).toContain("l.Status = 'Converted'");
+    expect(db.ran[0]).toContain(`NOT EXISTS (SELECT 1 ${leadApplicationSql()})`);
+    expect(await openLeadOfCustomer(fake(null), 1)).toBeNull();
+    expect(src("services/crmEntityCreation.js")).toContain("b.LeadId === undefined && b.CustomerId) b.LeadId = await openLeadOfCustomer(");
+  });
+
+  test("a cancelled, expired or deleted application frees the lead, in the code and in the index", () => {
+    expect(leadApplicationSql()).toMatch(/a\.IsActive = 1 AND a\.Status NOT IN \(N'Cancelled', N'Expired'\)/);
+    expect(src("migrations/801-820/805-crm-application-again-after-cancel.sql")).toMatch(/IsActive = 1 AND Status <> N'Cancelled' AND Status <> N'Expired'/);
+  });
+
+  test("a customer with another lead waiting does not take a second one", async () => {
+    const busy = fake(7), free = fake(null);
+    expect(await linkLeadToCustomer(busy, 1, 8, 1)).toBe(false);
+    expect(busy.ran.some((q) => /UPDATE/.test(q))).toBe(false);
+    expect(await linkLeadToCustomer(free, 1, 8, 1)).toBe(true);
+    expect(free.ran[1]).toContain("UPDATE dbo.CrmCustomer SET LeadId = @lid");
+  });
+
+  test("every new booking marks its lead as booked, in the booking's own transaction", async () => {
+    const db = fake(null);
+    await markLeadBooked(db, 3, 4);
+    expect(db.ran[0]).toMatch(/UPDATE dbo\.SaLead SET CrmBookingId = @bid, Status = 'Booking'/);
+    expect(src("services/crmEntityCreation.js")).toMatch(/await markLeadBooked\(tx, [^\n]+\n {4}await tx\.commit\(\);/);
+  });
+});
