@@ -44,9 +44,10 @@ export function FortnightPlot({ rows }: { rows: { date: string; grn: number; po:
           return (
             <g key={r.date} onMouseEnter={() => setHover(i)}>
               <rect x={pad + slot * i} y={0} width={slot} height={H} fill={hover === i ? "var(--blue-wash)" : "transparent"} />
-              {r.po > 0 && <rect x={cx(i) - w - 1} y={base - hp} width={w} height={hp} fill="var(--blue)" fillOpacity={on ? 0.92 : 0.4} />}
+              {/* Two bars sit either side of the day's centre; a lone bar sits on it, so it lines up with its date. */}
+              {r.po > 0 && <rect x={r.grn > 0 ? cx(i) - w - 1 : cx(i) - w / 2} y={base - hp} width={w} height={hp} fill="var(--blue)" fillOpacity={on ? 0.92 : 0.4} />}
               {r.grn > 0 && (
-                <rect x={cx(i) + 1} y={base - hg} width={w} height={hg} fill="url(#mat-hatch)" stroke="var(--ink)" strokeWidth="1" opacity={on ? 1 : 0.4} />
+                <rect x={r.po > 0 ? cx(i) + 1 : cx(i) - w / 2} y={base - hg} width={w} height={hg} fill="url(#mat-hatch)" stroke="var(--ink)" strokeWidth="1" opacity={on ? 1 : 0.4} />
               )}
               {r.po === 0 && r.grn === 0 && (
                 <text x={cx(i)} y={base - 6} textAnchor="middle" fontFamily="DM Sans, sans-serif" fontSize="10" fill="var(--faint)">—</text>

@@ -22,6 +22,15 @@ const HEAD = "font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em
 
 const CHUNK_SIZE = 50;
 
+// Document search: lower-cased text plus the same with every separator dropped, so "PAY 2026 00078" or
+// "pay202600078" still finds PAY-2026-00078.
+const bare = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "");
+const searchText = (t: string) => `${t.toLowerCase()}\u0001${bare(t)}`;
+
+// The project filter's key for a record: its project's name, or NO_PROJECT when it resolves to none.
+const NO_PROJECT = "\u0000none";
+const projectKey = (item: { ProjectName?: string | null }) => item.ProjectName?.trim() || NO_PROJECT;
+
 const ChunkedModuleRows: React.FC<{
   items: InboxItem[];
   groupKey: string;
@@ -103,6 +112,9 @@ const ApprovalInbox: React.FC = () => {
   // module tabs so an approver can pick e.g. "PO + GRN + Payment" at once
   // instead of flipping between one module at a time. Empty = every module.
   const [activeModules, setActiveModules] = useState<string[]>([]);
+  // Projects to show (by the project each record resolves to); empty = every project. NO_PROJECT picks the records
+  // that have none (journals, transfers between companies, ...).
+  const [activeProjects, setActiveProjects] = useState<string[]>([]);
   const [dateSort, setDateSort] = useState<"desc" | "asc">("desc");
   // Free-text search over each item's own document number — separate from
   // the module-type filter above, which only ever matched module *names*
@@ -191,29 +203,35 @@ const ApprovalInbox: React.FC = () => {
   // scans and thousands of Date allocations during filtering/sorting/toggling.
   const indexed = useMemo(() => {
     const countsByModule = new Map<string, number>();
+    const countsByProject = new Map<string, number>();
     const metaByItem = new WeakMap<InboxItem, { ts: number; searchStr: string; key: string }>();
     for (const item of allItems) {
       countsByModule.set(item.Module, (countsByModule.get(item.Module) ?? 0) + 1);
+      const pk = projectKey(item);
+      countsByProject.set(pk, (countsByProject.get(pk) ?? 0) + 1);
       metaByItem.set(item, {
         ts: item.RecordDate ? new Date(item.RecordDate).getTime() || 0 : 0,
-        searchStr: `${(item.Reference ?? "").toLowerCase()}\0${String(item.RecordId)}`,
+        searchStr: searchText(`${item.Reference ?? ""}\0${String(item.RecordId)}\0${item.SourceTransferDocNo ?? ""}`),
         key: `${item.Module}-${item.RecordId}`,
       });
     }
-    return { countsByModule, typesCount: countsByModule.size, metaByItem };
+    return { countsByModule, countsByProject, typesCount: countsByModule.size, metaByItem };
   }, [allItems]);
 
   const activeModuleSet = useMemo(() => new Set(activeModules), [activeModules]);
+  const activeProjectSet = useMemo(() => new Set(activeProjects), [activeProjects]);
 
   const items = useMemo(() => {
     const q = deferredDocSearch.trim().toLowerCase();
+    const qBare = bare(q);
     const hasFilter = activeModuleSet.size > 0;
     const filtered: InboxItem[] = [];
     for (const item of allItems) {
       if (hasFilter && !activeModuleSet.has(item.Module)) continue;
+      if (activeProjectSet.size > 0 && !activeProjectSet.has(projectKey(item))) continue;
       const meta = indexed.metaByItem.get(item);
       if (meta && removedKeys.has(meta.key)) continue;
-      if (q && !(meta?.searchStr.includes(q))) continue;
+      if (q && !(meta && (meta.searchStr.includes(q) || (qBare && meta.searchStr.includes(qBare))))) continue;
       filtered.push(item);
     }
     filtered.sort((a, b) => {
@@ -224,7 +242,7 @@ const ApprovalInbox: React.FC = () => {
       return dateSort === "desc" ? db - da : da - db;
     });
     return filtered;
-  }, [allItems, activeModuleSet, removedKeys, deferredDocSearch, dateSort, indexed]);
+  }, [allItems, activeModuleSet, activeProjectSet, removedKeys, deferredDocSearch, dateSort, indexed]);
 
   // Group into Category -> Module buckets in a single O(N) pass, preserving the
   // fixed CATEGORY_ORDER and within-category sorted order.
@@ -258,6 +276,28 @@ const ApprovalInbox: React.FC = () => {
       });
   }, [items]);
 
+  // A search opens every group holding a match: the groups start collapsed, so a found document sat hidden inside
+  // its closed group and the search looked as if it had found nothing. Runs when the query changes, so a group the
+  // user then closes stays closed; clearing the search puts the groups back as they were.
+  const preSearchGroups = useRef<Set<string> | null>(null);
+  const lastQuery = useRef("");
+  useEffect(() => {
+    const q = deferredDocSearch.trim();
+    if (q === lastQuery.current) return;
+    lastQuery.current = q;
+    if (!q) {
+      if (preSearchGroups.current) setExpandedModuleGroups(preSearchGroups.current);
+      preSearchGroups.current = null;
+      return;
+    }
+    setExpandedModuleGroups((prev) => {
+      if (!preSearchGroups.current) preSearchGroups.current = prev;
+      const next = new Set(prev);
+      for (const g of groupedItems) for (const [mod] of g.modules) next.add(`${g.cat}:${mod}`);
+      return next;
+    });
+  }, [deferredDocSearch, groupedItems]);
+
   // Feeds the nested filter dropdown — every module, grouped by its business
   // category, with an O(1) live pending-count hint per option.
   const moduleFilterOptions: MultiSelectOption[] = useMemo(
@@ -270,6 +310,14 @@ const ApprovalInbox: React.FC = () => {
       })),
     [indexed],
   );
+
+  // Every project that has something waiting, A–Z, with its count; "No project" last.
+  const projectFilterOptions: MultiSelectOption[] = useMemo(() => {
+    const names = Array.from(indexed.countsByProject.keys()).filter((k) => k !== NO_PROJECT).sort((a, b) => a.localeCompare(b));
+    const opts = names.map((name) => ({ id: name, label: name, hint: String(indexed.countsByProject.get(name) || "") }));
+    if (indexed.countsByProject.has(NO_PROJECT)) opts.push({ id: NO_PROJECT, label: "No project", hint: String(indexed.countsByProject.get(NO_PROJECT) || "") });
+    return opts;
+  }, [indexed]);
 
   const handleOptimisticUpdate = useCallback((recordId: string, module: string) => {
     setRemovedKeys((prev) => new Set(prev).add(`${module}-${recordId}`));
@@ -293,6 +341,22 @@ const ApprovalInbox: React.FC = () => {
   }, [queryClient]);
 
   const totalCount = allItems.length;
+
+  // The record that has waited longest (by its own date), for the "Oldest waiting" figure.
+  const oldest = useMemo(() => {
+    let best: InboxItem | null = null;
+    let bestTs = Infinity;
+    for (const item of allItems) {
+      const t = indexed.metaByItem.get(item)?.ts ?? 0;
+      if (t > 0 && t < bestTs) {
+        bestTs = t;
+        best = item;
+      }
+    }
+    if (!best) return null;
+    const days = Math.max(0, Math.floor((Date.now() - bestTs) / 86_400_000));
+    return { days, ref: best.Reference || `${MODULE_CONFIG[best.Module]?.label ?? best.Module} #${best.RecordId}` };
+  }, [allItems, indexed]);
 
   return (
     <>
@@ -318,59 +382,44 @@ const ApprovalInbox: React.FC = () => {
           <div className="statrow" style={{ padding: "16px 16px 18px" }}>
             {[
               { label: "Waiting", value: totalCount, note: totalCount ? "records for you to act on" : "nothing waiting", red: false },
-              { label: "Types", value: indexed.typesCount, note: "kinds of document waiting" },
-              { label: "Showing", value: items.length, note: activeModules.length || docSearch.trim() ? "after search and filter" : "everything" },
+              {
+                label: "Oldest waiting",
+                value: oldest ? `${oldest.days} day${oldest.days === 1 ? "" : "s"}` : "—",
+                note: oldest ? oldest.ref : "nothing waiting",
+              },
+              { label: "Showing", value: items.length, note: activeModules.length || activeProjects.length || docSearch.trim() ? "after search and filter" : "everything" },
             ].map((x) => (
               <div key={x.label}>
                 <p className="label">{x.label}</p>
-                <p className="figure" style={{ fontSize: "clamp(18px, 2vw, 26px)", marginTop: 9 }}>{isLoading ? "…" : x.value.toLocaleString("en-IN")}</p>
-                <p style={{ fontSize: 11.5, color: "var(--graphite)", marginTop: 6 }}>{x.note}</p>
+                <p className="figure" style={{ fontSize: "clamp(18px, 2vw, 26px)", marginTop: 9 }}>{isLoading ? "…" : typeof x.value === "number" ? x.value.toLocaleString("en-IN") : x.value}</p>
+                <p className="truncate" title={x.note} style={{ fontSize: 11.5, color: "var(--graphite)", marginTop: 6 }}>{x.note}</p>
               </div>
             ))}
           </div>
         </div>
-        {/* Nested filter — every approval type, grouped by its business
-            category (Material/Finance/Engineering/Sales-CRM), multi-select
-            so several types (e.g. PO + GRN + Payment) can be picked at once
-            instead of one module at a time. Paired with a date-sort toggle
-            since "filter, then sort" is how this list is actually worked. */}
-        <div className="bg-card" style={{ border: RULE }}>
-        <div className="relative p-3" style={{ borderBottom: "1px solid hsl(var(--foreground) / 0.2)" }}>
-          <Search size={14} className="absolute left-6 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            value={docSearch}
-            onChange={(e) => setDocSearch(e.target.value)}
-            placeholder="Search by document number (e.g. JV-2026-00067)…"
-            className="w-full pl-9 pr-9 h-10 text-sm bg-card border border-foreground/40 focus:border-foreground text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
-          />
-          {docSearch && (
-            <button
-              type="button"
-              onClick={() => setDocSearch("")}
-              className="absolute right-5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors" aria-label="Clear search"
-              title="Clear search"
-            >
-              <X size={13} />
-            </button>
-          )}
-        </div>
-
-        <div className="p-3 space-y-2">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            <span className={LBL}>Filter by type</span>
-            <button
-              onClick={() => setDateSort((s) => (s === "desc" ? "asc" : "desc"))}
-              className={`${KEY} h-7 px-2.5 border border-foreground/40 text-muted-foreground hover:text-foreground hover:border-foreground`}
-              title="Toggle date sort order"
-            >
-              {dateSort === "desc" ? (
-                <ArrowDownWideNarrow size={12} />
-              ) : (
-                <ArrowUpWideNarrow size={12} />
-              )}
-              {dateSort === "desc" ? "Newest first" : "Oldest first"}
-            </button>
+        {/* One compact bar: document search, type filter (nested by category, multi-select), project filter
+            (multi-select) and the date-sort key. On a wide screen they sit on one line; narrower, they wrap. */}
+        <div className="bg-card p-3 grid gap-2 grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center" style={{ border: RULE }}>
+          <div className="relative sm:col-span-2 xl:col-span-1">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              value={docSearch}
+              onChange={(e) => setDocSearch(e.target.value)}
+              placeholder="Search document number (e.g. JV-2026-00067)…"
+              aria-label="Search by document number"
+              className="w-full pl-9 pr-8 h-9 text-xs bg-card border border-foreground/40 focus:border-foreground text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+            />
+            {docSearch && (
+              <button
+                type="button"
+                onClick={() => setDocSearch("")}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors" aria-label="Clear search"
+                title="Clear search"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
           <MultiSelectDropdown
             options={moduleFilterOptions}
@@ -380,7 +429,23 @@ const ApprovalInbox: React.FC = () => {
             searchPlaceholder="Search PO, GRN, Payment…"
             itemNoun="type"
           />
-        </div>
+          <MultiSelectDropdown
+            className="sm:col-span-2 xl:col-span-1"
+            options={projectFilterOptions}
+            value={activeProjects}
+            onChange={setActiveProjects}
+            placeholder="All projects"
+            searchPlaceholder="Search projects…"
+            itemNoun="project"
+          />
+          <button
+            onClick={() => setDateSort((s) => (s === "desc" ? "asc" : "desc"))}
+            className={`${KEY} h-9 px-3 border border-foreground/40 text-muted-foreground hover:text-foreground hover:border-foreground whitespace-nowrap sm:row-start-1 sm:col-start-3 xl:col-start-4`}
+            title="Toggle date sort order"
+          >
+            {dateSort === "desc" ? <ArrowDownWideNarrow size={12} /> : <ArrowUpWideNarrow size={12} />}
+            {dateSort === "desc" ? "Newest first" : "Oldest first"}
+          </button>
         </div>
 
         {/* Content */}
@@ -407,15 +472,15 @@ const ApprovalInbox: React.FC = () => {
               <p className="font-heading text-base font-bold tracking-tight text-foreground">
                 {docSearch.trim()
                   ? `No document matches "${docSearch.trim()}"`
-                  : activeModules.length > 0
-                    ? "No pending items for the selected type(s)"
+                  : activeModules.length > 0 || activeProjects.length > 0
+                    ? "No pending items for the selected filter"
                     : "All clear"}
               </p>
               <p className="text-xs text-muted-foreground mt-1">
                 {docSearch.trim()
                   ? "Clear the search to see the full inbox"
-                  : activeModules.length > 0
-                    ? "Clear the filter to see the full inbox"
+                  : activeModules.length > 0 || activeProjects.length > 0
+                    ? "Clear the filters to see the full inbox"
                     : "No records are awaiting approval right now"}
               </p>
             </div>
