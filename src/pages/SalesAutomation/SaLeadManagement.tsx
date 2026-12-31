@@ -138,7 +138,9 @@ export const fields: FieldDef[] = [
 ];
 
 // The lead form's source fields, reused by Import from file to tag a whole file at once.
-const IMPORT_SOURCE_FIELDS = fields.filter((f) => ["SourceType", "PlatformId", "CampaignId", "AdId", "ChannelPartnerId"].includes(f.name));
+export const IMPORT_SOURCE_FIELDS = fields.filter((f) => ["SourceType", "PlatformId", "CampaignId", "AdId", "ChannelPartnerId"].includes(f.name));
+// Offered as a dropdown in the import template.
+export const IMPORT_LIST_FIELDS = fields.filter((f) => ["PropertyType", "BhkPreference"].includes(f.name));
 
 const exportColumns: ExportColumn[] = [
   { header: "Lead ID", accessor: "LeadUid" },
@@ -451,7 +453,7 @@ const SaLeadManagement: React.FC = () => {
   const addFor = get("addFor");
   useEffect(() => {
     if (!addFor) return;
-    if (canCreate) setForm({ partner: addFor });
+    if (canCreate) setForm(addFor === "new" ? {} : { partner: addFor }); // "new": Add lead on the Stage Board
     change({ addFor: "" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [addFor]);
@@ -770,7 +772,7 @@ const SaLeadManagement: React.FC = () => {
         </table>
       )}
       </CrmSideDrawer>
-      <LeadImportDialog open={importOpen} onClose={() => setImportOpen(false)} sourceFields={IMPORT_SOURCE_FIELDS} />
+      {importOpen && <LeadImportDialog onClose={() => setImportOpen(false)} sourceFields={IMPORT_SOURCE_FIELDS} listFields={IMPORT_LIST_FIELDS} canEdit={canEdit} />}
     </SalesAutoShell>
   );
 };

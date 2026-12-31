@@ -105,6 +105,12 @@ function cleanMobile(raw) {
 }
 const phoneOk = (v) => !normalizePhone(v).error;
 
+/** Two numbers in one cell ("9830012345 / 9830099999", "… or …") → [first, second]; otherwise null. */
+function splitPhones(raw) {
+  const parts = str(raw).split(/[/,&]|(?:\bor\b)/i).map((s) => s.trim()).filter(Boolean);
+  return parts.length >= 2 ? parts : null;
+}
+
 const cleanDigits = (raw) => expandNumber(str(raw)).replace(/[\s\-]/g, "");
 const cleanPan = (raw) => str(raw).replace(/\s/g, "").toUpperCase();
 const cleanEmail = (raw) => str(raw).toLowerCase().trim();
@@ -158,7 +164,7 @@ function cleanAmount(raw) {
   let s = str(raw).toLowerCase().replace(/₹|rs\.?|inr|\/-/g, "").replace(/,/g, "").trim();
   if (!s) return { value: null };
   let mult = 1;
-  if (/(lakh|lac|lakhs|lacs)$/.test(s)) { mult = 100000; s = s.replace(/(lakhs?|lacs?)$/, "").trim(); }
+  if (/(lakhs?|lacs?|\dl|\d l)$/.test(s)) { mult = 100000; s = s.replace(/(lakhs?|lacs?|l)$/, "").trim(); }
   else if (/(crore|cr|crores)$/.test(s)) { mult = 10000000; s = s.replace(/(crores?|cr)$/, "").trim(); }
   const n = Number(s);
   return Number.isFinite(n) && n >= 0 ? { value: Math.round(n * mult * 100) / 100 } : { value: undefined };
@@ -204,13 +210,11 @@ function cleanRow(cells) {
   // Multi-phone in a single cell handling (e.g., "9830012345 / 9830099999" or "9830012345, 9830099999")
   let rawMob = c.Mobile;
   let rawAlt = c.AltMobile;
-  if (rawMob && /[/,&]|(?:\bor\b)/i.test(rawMob)) {
-    const parts = rawMob.split(/[/,&]|(?:\bor\b)/i).map((s) => s.trim()).filter(Boolean);
-    if (parts.length >= 2) {
-      rawMob = parts[0];
-      if (!rawAlt) rawAlt = parts[1];
-      warnings.push(`Split multiple phone numbers from single cell: "${parts[0]}" and "${parts[1]}"`);
-    }
+  const parts = splitPhones(rawMob);
+  if (parts) {
+    rawMob = parts[0];
+    if (!rawAlt) rawAlt = parts[1];
+    warnings.push(`Split multiple phone numbers from single cell: "${parts[0]}" and "${parts[1]}"`);
   }
 
   d.Mobile = cleanMobile(rawMob);
@@ -858,6 +862,10 @@ module.exports = {
   FIELDS,
   MAX_ROWS,
   cleanRow,
+  cleanMobile,
+  cleanDate,
+  cleanAmount,
+  splitPhones,
   analyze,
   apply,
   insertCrmCustomer,

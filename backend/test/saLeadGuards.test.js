@@ -599,3 +599,40 @@ describe("A lead sold in CRM", () => {
     expect(src("services/crmEntityCreation.js")).toMatch(/await markLeadBooked\(tx, [^\n]+\n {4}await tx\.commit\(\);/);
   });
 });
+
+describe("Lead import reads a file the way people write it", () => {
+  const { rowToLead, budgetOf, receivedOn } = require("../routes/saLeadImport");
+  const { IMPORT_FIELDS, headingKey, headingsOf } = require("../constants/saLeadImport");
+
+  test("budgets in lakh and crore, ranges and limits", () => {
+    expect(budgetOf("50 lakh")).toEqual({ min: 5000000 });
+    expect(budgetOf("₹ 50,00,000")).toEqual({ min: 5000000 });
+    expect(budgetOf("50_lakhs_-_75_lakhs")).toEqual({ min: 5000000, max: 7500000 });
+    expect(budgetOf("50-75 lakh")).toEqual({ min: 5000000, max: 7500000 });
+    expect(budgetOf("50 lakh to 1.2 cr")).toEqual({ min: 5000000, max: 12000000 });
+    expect(budgetOf("under 1 cr")).toEqual({ max: 10000000 });
+    expect(budgetOf("call me")).toBeNull();
+  });
+
+  test("a date is day first, and its day is India's", () => {
+    expect(receivedOn("05/08/2026").day).toBe("2026-08-05");
+    expect(receivedOn("2026-08-15T23:30:00+0000").day).toBe("2026-08-16");
+    expect(receivedOn("08/15/2026")).toBeNull();
+  });
+
+  test("what can't be read is kept in the remarks, with a warning", () => {
+    const heads = ["First", "Last", "Phone", "Budget", "On", "Which floor?"];
+    const map = { First: "FirstName", Last: "LastName", Phone: "Mobile", Budget: "BudgetMin", On: "CapturedAt", "Which floor?": "__remarks" };
+    const { lead, warnings } = rowToLead(heads, map, ["Asha", "Roy", "p:+919830012345 / 98300 99999", "call me", "08/15/2026", "4th"]);
+    expect(lead).toMatchObject({ CustomerName: "Asha Roy", Mobile: "9830012345", AltMobile: "9830099999" });
+    expect(lead.CustomerRemarks.split("\n")).toEqual(["Which floor?: 4th", "Budget from: call me", "Received on: 08/15/2026"]);
+    expect(warnings).toHaveLength(3);
+  });
+
+  test("the template's own headings are recognised, each by one field", () => {
+    for (const f of IMPORT_FIELDS) {
+      const heading = headingKey(`${f.label}${f.required ? " *" : ""}`);
+      expect(IMPORT_FIELDS.find((x) => headingsOf(x).some((h) => headingKey(h) === heading)).key).toBe(f.key);
+    }
+  });
+});

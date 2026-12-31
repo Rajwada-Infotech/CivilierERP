@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { buildWorkbook, downloadBlob, readWorkbook, type XlsxCell, type XlsxSheet } from "@/lib/xlsxBook";
-import { parseDelimitedAuto } from "@/lib/sheetFile";
+import { parseDelimitedAuto, readSheetFile } from "@/lib/sheetFile";
 import { isValidPhone, PHONE_HINT } from "@/lib/phone";
 
 const API = "/api/crm/customers";
@@ -20,7 +20,9 @@ export type ImportField = {
   label: string;
   required?: boolean;
   description?: string;
-  category?: "Identity" | "Contact" | "Address" | "Financial" | "Co-Applicant" | "Other";
+  category?: string;
+  /** Headings this field is recognised by, when the server sends them. */
+  aliases?: string[];
 };
 
 export type ImportRow = {
@@ -193,7 +195,9 @@ const FIELD_ALIASES: Record<string, string[]> = {
 
 const norm = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-function excelCol(i: number) {
+const aliasesOf = (f: ImportField) => f.aliases?.map(norm) ?? FIELD_ALIASES[f.key] ?? [norm(f.label), norm(f.key)];
+
+export function excelCol(i: number) {
   let n = i + 1;
   let out = "";
   while (n > 0) {
@@ -215,7 +219,7 @@ function autoDetectHeaderIndex(rows: string[][], fields: ImportField[]): number 
     let score = 0;
     const cleanCells = row.map(norm);
     fields.forEach((f) => {
-      const aliases = FIELD_ALIASES[f.key] || [norm(f.label), norm(f.key)];
+      const aliases = aliasesOf(f);
       if (cleanCells.some((c) => aliases.includes(c))) {
         score += f.required ? 10 : 2;
       }
@@ -239,7 +243,7 @@ function autoMapColumns(headers: string[], fields: ImportField[]): Record<string
 
     for (const field of fields) {
       if (mappedFields.has(field.key)) continue;
-      const aliases = FIELD_ALIASES[field.key] || [norm(field.label), norm(field.key)];
+      const aliases = aliasesOf(field);
       if (aliases.includes(nh)) {
         mapping[String(colIdx)] = field.key;
         mappedFields.add(field.key);
@@ -312,26 +316,16 @@ async function downloadTemplate(fields: ImportField[]) {
 
 // ── Export Exception Rows to Excel ───────────────────────────────────────────
 
-async function exportSkippedAndFailedRows(
-  rows: PreviewRow[],
-  applyResults: ApplyResult["results"] | undefined,
-  fields: ImportField[]
+export async function exportNotImported(
+  targetRows: { rowNo: number; status: string; reason: string; data: Record<string, string> }[],
+  exportFields: ImportField[],
+  filePrefix: string,
 ) {
-  const resultMap = new Map<number, { result: string; reason?: string }>();
-  (applyResults || []).forEach((res) => resultMap.set(res.rowNo, { result: res.result, reason: res.reason }));
-
-  const targetRows = rows.filter((r) => {
-    if (r.status === "error") return true;
-    const res = resultMap.get(r.rowNo);
-    return res && (res.result === "failed" || res.result === "skipped");
-  });
-
   if (!targetRows.length) {
     toast.info("No failed or skipped rows to export.");
     return;
   }
 
-  const exportFields = fields.filter((f) => !["FirstName", "LastName", "AddressLine1", "AddressLine2"].includes(f.key));
   const header: XlsxCell[] = [
     { v: "Row #", s: "header" },
     { v: "Status", s: "header" },
@@ -339,18 +333,12 @@ async function exportSkippedAndFailedRows(
     ...exportFields.map((f) => ({ v: f.label, s: "header" } as XlsxCell)),
   ];
 
-  const dataRows: XlsxCell[][] = targetRows.map((r) => {
-    const res = resultMap.get(r.rowNo);
-    const status = res?.result || r.status;
-    const reason = res?.reason || (r.errors || []).join("; ") || r.reason || "Skipped";
-
-    return [
-      r.rowNo,
-      status.toUpperCase(),
-      reason,
-      ...exportFields.map((f) => r.data[f.key] || ""),
-    ];
-  });
+  const dataRows: XlsxCell[][] = targetRows.map((r) => [
+    r.rowNo,
+    r.status.toUpperCase(),
+    r.reason,
+    ...exportFields.map((f) => r.data[f.key] ?? ""),
+  ]);
 
   const widths = [10, 16, 45, ...exportFields.map((f) => Math.max(f.label.length + 4, 15))];
 
@@ -363,13 +351,24 @@ async function exportSkippedAndFailedRows(
     },
   ]);
 
-  downloadBlob(blob, `Customer_Import_Exceptions_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  downloadBlob(blob, `${filePrefix}_${new Date().toISOString().slice(0, 10)}.xlsx`);
   toast.success(`Exported ${targetRows.length} exception rows for review.`);
+}
+
+/** The customer rows that weren't saved, with why. */
+function exportSkippedAndFailedRows(rows: PreviewRow[], applyResults: ApplyResult["results"], fields: ImportField[]) {
+  const resultMap = new Map(applyResults.map((res) => [res.rowNo, res]));
+  const targetRows = rows.flatMap((r) => {
+    const res = resultMap.get(r.rowNo);
+    if (r.status !== "error" && res?.result !== "failed" && res?.result !== "skipped") return [];
+    return [{ rowNo: r.rowNo, status: res?.result || r.status, reason: res?.reason || (r.errors || []).join("; ") || r.reason || "Skipped", data: r.data }];
+  });
+  return exportNotImported(targetRows, fields.filter((f) => !["FirstName", "LastName", "AddressLine1", "AddressLine2"].includes(f.key)), "Customer_Import_Exceptions");
 }
 
 // ── Stat Badge ───────────────────────────────────────────────────────────────
 
-function StatBadge({
+export function StatBadge({
   label,
   value,
   tone = "default",
@@ -407,29 +406,32 @@ function StatBadge({
 
 // ── Side-by-Side Visual Diff Modal Component ─────────────────────────────────
 
-function VisualDiffModal({
-  row,
-  onClose,
+export type DiffField = { key: string; label: string; dbKey?: string };
+
+const CUSTOMER_DIFF_FIELDS: DiffField[] = [
+  { key: "CustomerName", label: "Customer Name" },
+  { key: "Mobile", label: "Mobile" },
+  { key: "AltMobile", label: "Alternate Mobile" },
+  { key: "Email", label: "Email" },
+  { key: "PanNo", label: "PAN" },
+  { key: "AadhaarNo", label: "Aadhaar" },
+  { key: "DateOfBirth", label: "Date of Birth" },
+  { key: "Occupation", label: "Occupation" },
+  { key: "PermanentAddress", label: "Address", dbKey: "Address" },
+  { key: "PermanentCity", label: "City", dbKey: "City" },
+];
+
+export function VisualDiffModal({
+  rowNo, matched, current, incoming, fields: fieldsToCompare, onClose,
 }: {
-  row: PreviewRow;
+  rowNo: number;
+  /** Who the row matched: "Customer CUST-… (Name) via Mobile". */
+  matched: React.ReactNode;
+  current: Record<string, string>;
+  incoming: Record<string, string>;
+  fields: DiffField[];
   onClose: () => void;
 }) {
-  const current = row.match?.current || {};
-  const incoming = row.data || {};
-
-  const fieldsToCompare = [
-    { key: "CustomerName", label: "Customer Name" },
-    { key: "Mobile", label: "Mobile" },
-    { key: "AltMobile", label: "Alternate Mobile" },
-    { key: "Email", label: "Email" },
-    { key: "PanNo", label: "PAN" },
-    { key: "AadhaarNo", label: "Aadhaar" },
-    { key: "DateOfBirth", label: "Date of Birth" },
-    { key: "Occupation", label: "Occupation" },
-    { key: "PermanentAddress", label: "Address", dbKey: "Address" },
-    { key: "PermanentCity", label: "City", dbKey: "City" },
-  ];
-
   return (
     <div className="fixed inset-0 z-[260] flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <div
@@ -440,10 +442,10 @@ function VisualDiffModal({
           <div>
             <h3 className="text-sm font-bold flex items-center gap-2 text-foreground">
               <GitCompare size={16} className="text-primary" />
-              Side-by-Side Comparison: Existing DB vs Incoming Row #{row.rowNo}
+              Side-by-Side Comparison: Existing DB vs Incoming Row #{rowNo}
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Matched with Customer <strong className="text-foreground">{row.match?.customerNo}</strong> ({row.match?.name}) via {row.match?.by.join(", ")}
+              Matched with {matched}
             </p>
           </div>
           <button onClick={onClose} className="p-1 rounded hover:bg-muted text-muted-foreground">
@@ -451,7 +453,7 @@ function VisualDiffModal({
           </button>
         </div>
 
-        <div className="rounded-xl border border-border overflow-hidden">
+        <div className="rounded-xl border border-border overflow-x-auto max-h-[60vh] overflow-y-auto">
           <table className="w-full text-xs">
             <thead className="bg-muted/60 text-muted-foreground border-b border-border">
               <tr>
@@ -511,6 +513,609 @@ function VisualDiffModal({
   );
 }
 
+// ── Shared by every import window (customers here, leads in components/sa/LeadImportDialog) ──
+
+/** Reads a table from a file, pasted text or a link, and finds its heading row. onHeaders gets the headings each time they change. */
+export function useSheetSource({ fields, onHeaders, onReset, onRemote }: {
+  fields: ImportField[];
+  onHeaders: (headers: string[]) => void;
+  onReset?: () => void;
+  onRemote?: (host: string) => void;
+}) {
+  const [sourceType, setSourceType] = useState<string>("file");
+  const [pastedText, setPastedText] = useState("");
+  const [remoteUrl, setRemoteUrl] = useState("");
+  const [fetchingRemote, setFetchingRemote] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [allSheets, setAllSheets] = useState<Record<string, string[][]>>({});
+  const [selectedSheet, setSelectedSheet] = useState<string>("");
+  const [rawRows, setRawRows] = useState<string[][]>([]);
+  const [headerRowIdx, setHeaderRowIdx] = useState<number>(0);
+  const [headers, setHeaders] = useState<string[]>([]);
+
+  const pickHeaderRow = (rows: string[][], idx: number) => {
+    const seen = new Map<string, number>();
+    const clean = (rows[idx] || []).map((h, i) => {
+      const name = String(h ?? "").trim() || `Column ${excelCol(i)}`;
+      const n = (seen.get(name) ?? 0) + 1;
+      seen.set(name, n);
+      return n > 1 ? `${name} (${n})` : name; // two columns with one heading stay two columns
+    });
+    setHeaderRowIdx(idx);
+    setHeaders(clean);
+    onHeaders(clean);
+  };
+
+  const load = (rows: string[][]) => {
+    if (!rows?.length) {
+      toast.warning("Selected sheet contains no rows.");
+      return;
+    }
+    setRawRows(rows);
+    pickHeaderRow(rows, autoDetectHeaderIndex(rows, fields));
+  };
+
+  const handleFileChange = async (f: File | null) => {
+    setFile(f);
+    setPastedText("");
+    setAllSheets({});
+    setSelectedSheet("");
+    setRawRows([]);
+    onReset?.();
+    if (!f) return;
+    try {
+      if (/\.xlsx$/i.test(f.name)) {
+        const sheets = await readWorkbook(await f.arrayBuffer());
+        const first = Object.keys(sheets)[0];
+        if (!first) throw new Error("No readable sheets found in this workbook.");
+        setAllSheets(sheets);
+        setSelectedSheet(first);
+        load(sheets[first]);
+      } else if (/\.(csv|tsv|txt)$/i.test(f.name)) {
+        const rows = await readSheetFile(f);
+        if (!rows.length) throw new Error("File is empty.");
+        load(rows);
+      } else {
+        throw new Error("Supported formats: .xlsx, .csv, .tsv, .txt");
+      }
+    } catch (e: any) {
+      setFile(null);
+      toast.error(e.message || "Couldn't parse file.");
+    }
+  };
+
+  const handleSheetSelect = (name: string) => {
+    setSelectedSheet(name);
+    if (allSheets[name]) load(allSheets[name]);
+  };
+
+  const handlePasteChange = (text: string) => {
+    setPastedText(text);
+    setFile(null);
+    setAllSheets({});
+    setSelectedSheet("");
+    const rows = text.trim() ? parseDelimitedAuto(text).rows : [];
+    if (rows.length) load(rows);
+    else setRawRows([]);
+  };
+
+  const handleFetchRemoteUrl = async () => {
+    if (!remoteUrl.trim()) return;
+    setFetchingRemote(true);
+    try {
+      let fetchUrl = remoteUrl.trim();
+      // A Google Sheets link is read as CSV — the tab it points to, not always the first one.
+      if (/docs\.google\.com\/spreadsheets\/d\//i.test(fetchUrl) && !/export\?format=csv/i.test(fetchUrl)) {
+        const gid = fetchUrl.match(/[?#&]gid=(\d+)/)?.[1];
+        fetchUrl = `${fetchUrl.replace(/\/(edit|view|htmlview).*$/, "")}/export?format=csv${gid ? `&gid=${gid}` : ""}`;
+      }
+      const res = await fetch(fetchUrl);
+      if (!res.ok) throw await failure(res, `HTTP Error ${res.status}: Could not fetch remote file`);
+      const { rows } = parseDelimitedAuto(await res.text());
+      if (!rows.length) throw new Error("Remote URL returned empty data.");
+      load(rows);
+      onRemote?.(new URL(fetchUrl).hostname);
+      toast.success(`Fetched ${rows.length} rows from remote link.`);
+    } catch (e: any) {
+      toast.error(e.message || "Couldn't fetch remote spreadsheet.");
+    } finally {
+      setFetchingRemote(false);
+    }
+  };
+
+  const handleHeaderRowChange = (idx: number) => {
+    if (idx >= 0 && idx < rawRows.length) pickHeaderRow(rawRows, idx);
+  };
+
+  const sampleRows = useMemo(() => rawRows.slice(headerRowIdx + 1, headerRowIdx + 4), [rawRows, headerRowIdx]);
+
+  return {
+    sourceType, setSourceType, pastedText, remoteUrl, setRemoteUrl, fetchingRemote, file, allSheets, selectedSheet,
+    rawRows, headerRowIdx, headers, sampleRows, load, handleFileChange, handleSheetSelect, handlePasteChange,
+    handleFetchRemoteUrl, handleHeaderRowChange,
+  };
+}
+
+/** Step 1: where the rows come from, which sheet, and which row holds the headings. children sit beside the heading row. */
+export function ImportSourceStep({ source, noun, pasteExample, extra, children }: {
+  source: ReturnType<typeof useSheetSource>;
+  noun: string;
+  pasteExample: string;
+  extra?: { key: string; tab: React.ReactNode; body: React.ReactNode };
+  children?: React.ReactNode;
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const {
+    sourceType, setSourceType, pastedText, remoteUrl, setRemoteUrl, fetchingRemote, file, allSheets, selectedSheet,
+    rawRows, headerRowIdx, handleFileChange, handleSheetSelect, handlePasteChange, handleFetchRemoteUrl, handleHeaderRowChange,
+  } = source;
+  return (
+    <div className="space-y-6 max-w-4xl mx-auto">
+      {/* Source Selector Tabs */}
+      <div className={`grid gap-1.5 rounded-xl bg-muted/40 p-1 border border-border ${extra ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-1 sm:grid-cols-3"}`}>
+        <button
+          type="button"
+          onClick={() => setSourceType("file")}
+          className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-all ${
+            sourceType === "file" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Upload size={13} /> Spreadsheet File
+        </button>
+        <button
+          type="button"
+          onClick={() => setSourceType("paste")}
+          className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-all ${
+            sourceType === "paste" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Clipboard size={13} /> Paste Clipboard
+        </button>
+        {extra && (
+          <button
+            type="button"
+            onClick={() => setSourceType(extra.key)}
+            className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-all ${
+              sourceType === extra.key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {extra.tab}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setSourceType("url")}
+          className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-all ${
+            sourceType === "url" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Globe size={13} /> Google Sheets / URL
+        </button>
+      </div>
+
+      {/* Source 1: Local File */}
+      {sourceType === "file" && (
+        <div
+          onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => { e.preventDefault(); handleFileChange(e.dataTransfer.files?.[0] ?? null); }}
+          className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all ${
+            file
+              ? "border-primary bg-primary/5"
+              : "border-border hover:border-primary/60 hover:bg-muted/20"
+          }`}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.csv,.tsv,.txt"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0] ?? null;
+              e.target.value = ""; // so the same file can be picked again after correcting it
+              if (f) handleFileChange(f);
+            }}
+          />
+          <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-3">
+            <Upload size={22} />
+          </div>
+          <h3 className="text-sm font-semibold text-foreground mb-1">
+            {file ? file.name : `Select or drag and drop ${noun} file`}
+          </h3>
+          <p className="text-xs text-muted-foreground mb-3">
+            Supports Microsoft Excel (.xlsx), CSV (.csv), or Tab-Delimited (.tsv, .txt)
+          </p>
+          {file && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300">
+              <CheckCircle2 size={13} /> {rawRows.length} total rows recognized
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Source 2: Clipboard Paste */}
+      {sourceType === "paste" && (
+        <div className="space-y-2">
+          <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+            <span>Paste tabular data copied from Excel, Google Sheets, or web portals:</span>
+            <span className="text-muted-foreground font-normal">Auto-detects tabs or commas</span>
+          </label>
+          <textarea
+            rows={8}
+            value={pastedText}
+            onChange={(e) => handlePasteChange(e.target.value)}
+            placeholder={pasteExample}
+            className="w-full text-xs font-mono rounded-xl border border-border bg-background p-3 resize-y focus:ring-1 focus:ring-primary"
+          />
+          {rawRows.length > 0 && (
+            <p className="text-xs text-emerald-600 font-medium flex items-center gap-1">
+              <CheckCircle2 size={13} /> {rawRows.length} rows recognized from pasted text.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Source 3: the page's own source, when it has one */}
+      {extra && sourceType === extra.key && extra.body}
+
+      {/* Source 4: Remote Google Sheets / Web CSV URL */}
+      {sourceType === "url" && (
+        <div className="space-y-4 rounded-2xl border border-border p-6 bg-muted/20">
+          <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+            <Globe size={16} className="text-primary" />
+            <span>Enter Live Public Google Sheets Link or Web CSV URL:</span>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="url"
+              value={remoteUrl}
+              onChange={(e) => setRemoteUrl(e.target.value)}
+              placeholder={`https://docs.google.com/spreadsheets/d/.../edit or https://example.com/${noun}s.csv`}
+              className="flex-1 text-xs border border-border rounded-xl px-3 py-2 bg-background"
+            />
+            <button
+              type="button"
+              disabled={fetchingRemote || !remoteUrl.trim()}
+              onClick={handleFetchRemoteUrl}
+              className="btn-module text-white text-xs font-semibold px-4 py-2 rounded-xl disabled:opacity-50"
+            >
+              {fetchingRemote ? <Loader2 size={13} className="animate-spin" /> : "Fetch Live Data"}
+            </button>
+          </div>
+          <p className="text-[0.6875rem] text-muted-foreground">
+            Tip: For Google Sheets, make sure the sheet is shared as "Anyone with link can view". We'll automatically export it as CSV.
+          </p>
+          {rawRows.length > 0 && (
+            <p className="text-xs text-emerald-600 font-medium">
+              ✓ Successfully loaded {rawRows.length} rows from remote spreadsheet!
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Multi-Sheet Selector */}
+      {Object.keys(allSheets).length > 1 && (
+        <div className="rounded-xl border border-border p-4 bg-muted/20 space-y-2">
+          <label className="text-xs font-semibold text-foreground block">
+            Workbook contains multiple sheets. Choose active sheet:
+          </label>
+          <div className="flex gap-2 flex-wrap">
+            {Object.entries(allSheets).map(([shName, shRows]) => (
+              <button
+                key={shName}
+                type="button"
+                onClick={() => handleSheetSelect(shName)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                  selectedSheet === shName
+                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                    : "border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {shName} ({shRows.length} rows)
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Header Row Index Offset */}
+      {rawRows.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-border p-4 bg-muted/10">
+          <div>
+            <label className="text-xs font-semibold text-foreground block mb-1">
+              Header Row Location:
+            </label>
+            <select
+              value={headerRowIdx}
+              onChange={(e) => handleHeaderRowChange(parseInt(e.target.value, 10))}
+              className="w-full text-xs border border-border rounded-lg px-3 py-2 bg-background"
+            >
+              {rawRows.slice(0, 15).map((row, idx) => (
+                <option key={idx} value={idx}>
+                  Row {idx + 1}: {row.slice(0, 4).filter(Boolean).join(" | ") || "(Empty row)"}
+                </option>
+              ))}
+            </select>
+            <p className="text-[0.6875rem] text-muted-foreground mt-1">
+              Auto-detected header row. Change if your file has title banners at the top.
+            </p>
+          </div>
+
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Step 2's table: each column of the file, a look at what is in it, and the field it goes into. */
+export function MappingTable({ headers, sampleRows, fields, valueOf, onMap, target, mainKeys }: {
+  headers: string[];
+  sampleRows: string[][];
+  fields: ImportField[];
+  valueOf: (colIdx: number) => string;
+  onMap: (colIdx: number, fieldKey: string) => void;
+  target: string;
+  mainKeys: string[];
+}) {
+  return (
+    <div className="rounded-xl border border-border overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead className="bg-muted/50 text-muted-foreground border-b border-border">
+          <tr>
+            <th className="text-left px-4 py-2.5 font-semibold w-12">Col</th>
+            <th className="text-left px-4 py-2.5 font-semibold w-56">Spreadsheet Column</th>
+            <th className="text-left px-4 py-2.5 font-semibold">Sample Data (First 3 Rows)</th>
+            <th className="text-left px-4 py-2.5 font-semibold w-80">Map to {target} Field</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {headers.map((hdr, colIdx) => {
+            const currentField = valueOf(colIdx);
+            const samples = sampleRows.map((r) => r[colIdx]).filter(Boolean);
+
+            return (
+              <tr key={colIdx} className="hover:bg-muted/10 transition-colors">
+                <td className="px-4 py-3 font-mono text-muted-foreground">{excelCol(colIdx)}</td>
+                <td className="px-4 py-3 font-semibold text-foreground">{hdr}</td>
+                <td className="px-4 py-3 text-muted-foreground">
+                  {samples.length > 0 ? (
+                    <div className="flex gap-1.5 flex-wrap">
+                      {samples.map((s, si) => (
+                        <span key={si} className="px-2 py-0.5 rounded bg-muted text-[0.6875rem] font-mono truncate max-w-[200px]">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground/40 italic">Empty in sample rows</span>
+                  )}
+                </td>
+                <td className="px-4 py-3">
+                  <select
+                    value={currentField}
+                    onChange={(e) => onMap(colIdx, e.target.value)}
+                    aria-label={`${target} field for ${hdr}`}
+                    className={`w-full text-xs border rounded-lg px-2.5 py-1.5 bg-background font-medium ${
+                      mainKeys.includes(currentField)
+                        ? "border-emerald-500 text-emerald-700 dark:text-emerald-400 font-semibold"
+                        : currentField
+                        ? "border-primary/50 text-foreground"
+                        : "border-border text-muted-foreground"
+                    }`}
+                  >
+                    <option value="">[ Do Not Import / Skip ]</option>
+                    {fields.map((f) => (
+                      <option key={f.key} value={f.key}>
+                        {f.label} {f.required ? " *" : ""} ({f.category || "General"})
+                      </option>
+                    ))}
+                  </select>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export type EditField = { key: string; label: string; wide?: boolean };
+
+const CUSTOMER_EDIT_FIELDS: EditField[] = [
+  { key: "CustomerName", label: "Customer Name *", wide: true },
+  { key: "Mobile", label: "Mobile" },
+  { key: "AltMobile", label: "Alternate Mobile" },
+  { key: "PanNo", label: "PAN Card" },
+  { key: "AadhaarNo", label: "Aadhaar" },
+  { key: "Email", label: "Email", wide: true },
+  { key: "PermanentAddress", label: "Permanent Address", wide: true },
+  { key: "PermanentCity", label: "City" },
+  { key: "PermanentPincode", label: "Pincode" },
+  { key: "CoApplicantName", label: "Co-Applicant Name" },
+  { key: "CoApplicantRelation", label: "Co-Applicant Relation" },
+];
+
+/** Corrects one checked row without going back to the file. */
+export function RowEditModal({ rowNo, data, fields, saving, onSave, onClose }: {
+  rowNo: number;
+  data: Record<string, string>;
+  fields: EditField[];
+  saving?: boolean;
+  onSave: (data: Record<string, string>) => void;
+  onClose: () => void;
+}) {
+  const [values, setValues] = useState(data);
+  return (
+    <div className="fixed inset-0 z-[250] flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+      <form
+        className="w-full max-w-lg rounded-2xl border border-border bg-background p-5 shadow-xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave(Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v ?? "").trim()])));
+        }}
+      >
+        <div className="flex items-center justify-between border-b border-border pb-3">
+          <h3 className="text-sm font-semibold flex items-center gap-1.5">
+            <Pencil size={14} className="text-primary" /> Edit Row #{rowNo}
+          </h3>
+          <button type="button" onClick={onClose} aria-label="Close" className="p-1 rounded hover:bg-muted text-muted-foreground">
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 text-xs max-h-[60vh] overflow-y-auto pr-1">
+          {fields.map((f) => (
+            <label key={f.key} className={f.wide ? "col-span-2" : ""}>
+              <span className="font-semibold block mb-1">{f.label}</span>
+              <input
+                type="text"
+                value={values[f.key] ?? ""}
+                onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                className={`w-full border border-border rounded-lg px-2.5 py-1.5 bg-background ${f.key === "PanNo" ? "uppercase" : ""}`}
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="flex justify-end gap-2 pt-3 border-t border-border">
+          <button type="button" onClick={onClose} className="px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-muted">
+            Cancel
+          </button>
+          <button type="submit" disabled={saving} className="btn-module text-white text-xs font-semibold px-4 py-1.5 rounded-lg disabled:opacity-40">
+            Save Changes
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/**
+ * The window around the four steps. Rendered into <body>: inside the page it sat under the page header and the
+ * sidebar. Closes only with ✕ / Cancel — a stray click outside must not throw away an uploaded, mapped file.
+ */
+export function ImportFrame({ label, subtitle, step, busy, onTemplate, onBack, onClose, primary, overlays, children }: {
+  label: string;
+  subtitle: string;
+  step: 1 | 2 | 3 | 4;
+  busy: boolean;
+  onTemplate: () => void;
+  onBack: () => void;
+  onClose: () => void;
+  primary: React.ReactNode;
+  overlays?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-5" role="dialog" aria-modal="true" aria-label={label}>
+      <div
+        className="w-full max-w-6xl max-h-[94vh] flex flex-col rounded-2xl border border-border bg-background shadow-2xl overflow-hidden"
+      >
+        {/* Top Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-border bg-muted/20">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold shadow-xs">
+              <FileSpreadsheet size={20} />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
+                {label}
+                <span className="text-[0.6875rem] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                  Step {step} of 4
+                </span>
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                {subtitle}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onTemplate}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
+            >
+              <Download size={13} /> Download Template (.xlsx)
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+              aria-label="Close"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Step Indicator Bar */}
+        <div className="grid grid-cols-4 border-b border-border text-xs bg-muted/10">
+          {[
+            { n: 1, label: "1. Choose source" },
+            { n: 2, label: "2. Match columns" },
+            { n: 3, label: "3. Check & confirm" },
+            { n: 4, label: "4. Result" },
+          ].map((st) => (
+            <div
+              key={st.n}
+              className={`py-2 px-3 text-center font-medium border-r last:border-r-0 border-border transition-colors ${
+                step === st.n
+                  ? "bg-primary/10 text-primary border-b-2 border-b-primary font-semibold"
+                  : step > st.n
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : "text-muted-foreground opacity-60"
+              }`}
+            >
+              {st.label}
+            </div>
+          ))}
+        </div>
+
+        {/* Main Body */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+          {children}
+        </div>
+
+        {/* Bottom Navigation Buttons */}
+        <div className="flex items-center justify-between flex-wrap gap-2 px-4 sm:px-6 py-4 border-t border-border bg-muted/10">
+          <div>
+            {step > 1 && step < 4 && (
+              <button
+                type="button"
+                onClick={() => onBack()}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
+              >
+                <ArrowLeft size={13} /> Back
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={busy}
+              className="px-4 py-2 text-xs font-medium rounded-xl border border-border hover:bg-muted text-muted-foreground transition-all"
+            >
+              {step === 4 ? "Done & Return" : "Cancel"}
+            </button>
+
+            {primary}
+          </div>
+        </div>
+        {overlays}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 // ── Main Dialog Component ────────────────────────────────────────────────────
 
 export function CrmCustomerImportDialog({
@@ -520,29 +1125,12 @@ export function CrmCustomerImportDialog({
   onClose: () => void;
   onImported: () => void;
 }) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   // Wizard state: 1 = Source, 2 = Mapping, 3 = Preview & Validate, 4 = Results
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
 
   const [fields, setFields] = useState<ImportField[]>(DEFAULT_FIELDS);
-  const [sourceType, setSourceType] = useState<"file" | "paste" | "leads" | "url">("file");
-  const [pastedText, setPastedText] = useState("");
-  const [remoteUrl, setRemoteUrl] = useState("");
-  const [fetchingRemote, setFetchingRemote] = useState(false);
   const [fetchingLeads, setFetchingLeads] = useState(false);
   const [availableLeadsCount, setAvailableLeadsCount] = useState<number | null>(null);
-
-  const [file, setFile] = useState<File | null>(null);
-
-  // Multi-sheet support
-  const [allSheets, setAllSheets] = useState<Record<string, string[][]>>({});
-  const [selectedSheet, setSelectedSheet] = useState<string>("");
-
-  // Raw table from file/paste/remote
-  const [rawRows, setRawRows] = useState<string[][]>([]);
-  const [headerRowIdx, setHeaderRowIdx] = useState<number>(0);
-  const [headers, setHeaders] = useState<string[]>([]);
 
   // Column mapping: colIndex (as string) → fieldKey
   const [columnMapping, setColumnMapping] = useState<Record<string, string>>({});
@@ -567,6 +1155,14 @@ export function CrmCustomerImportDialog({
   const [editingRow, setEditingRow] = useState<PreviewRow | null>(null);
   const [diffRow, setDiffRow] = useState<PreviewRow | null>(null);
 
+  const source = useSheetSource({
+    fields,
+    onHeaders: (h) => setColumnMapping(autoMapColumns(h, fields)),
+    onReset: () => { setPreview(null); setApplied(null); },
+    onRemote: (host) => setSourceTag(`Remote URL: ${host}`),
+  });
+  const { sourceType, file, rawRows, headerRowIdx, headers, sampleRows } = source;
+
   // Load field metadata & converted leads count from server
   useEffect(() => {
     fetchWithAuth(`${API}/import/fields`)
@@ -588,107 +1184,6 @@ export function CrmCustomerImportDialog({
       })
       .catch(() => {});
   }, []);
-
-  // ── Source Loader: Local File ─────────────────────────────────────────────
-
-  const handleFileChange = async (f: File | null) => {
-    setFile(f);
-    setPastedText("");
-    setAllSheets({});
-    setSelectedSheet("");
-    setRawRows([]);
-    setPreview(null);
-    setApplied(null);
-    if (!f) return;
-
-    try {
-      if (/\.(xlsx)$/i.test(f.name)) {
-        const buf = await f.arrayBuffer();
-        const sheets = await readWorkbook(buf);
-        const sheetNames = Object.keys(sheets);
-        if (!sheetNames.length) throw new Error("No readable sheets found in this workbook.");
-        setAllSheets(sheets);
-        const firstSheet = sheetNames[0];
-        setSelectedSheet(firstSheet);
-        setupSheetData(sheets[firstSheet]);
-      } else if (/\.(csv|tsv|txt)$/i.test(f.name)) {
-        const text = await f.text();
-        const parsed = parseDelimitedAuto(text);
-        if (!parsed.rows.length) throw new Error("File is empty.");
-        setRawRows(parsed.rows);
-        initHeaderAndMapping(parsed.rows);
-      } else {
-        throw new Error("Supported formats: .xlsx, .csv, .tsv, .txt");
-      }
-    } catch (e: any) {
-      toast.error(e.message || "Couldn't parse file.");
-    } finally {
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
-  };
-
-  const setupSheetData = (rows: string[][]) => {
-    if (!rows || !rows.length) {
-      toast.warning("Selected sheet contains no rows.");
-      return;
-    }
-    setRawRows(rows);
-    initHeaderAndMapping(rows);
-  };
-
-  const handleSheetSelect = (sheetName: string) => {
-    setSelectedSheet(sheetName);
-    if (allSheets[sheetName]) {
-      setupSheetData(allSheets[sheetName]);
-    }
-  };
-
-  // ── Source Loader: Clipboard Paste ────────────────────────────────────────
-
-  const handlePasteChange = (text: string) => {
-    setPastedText(text);
-    setFile(null);
-    setAllSheets({});
-    setSelectedSheet("");
-    if (!text.trim()) {
-      setRawRows([]);
-      return;
-    }
-    const parsed = parseDelimitedAuto(text);
-    if (parsed.rows.length > 0) {
-      setRawRows(parsed.rows);
-      initHeaderAndMapping(parsed.rows);
-    }
-  };
-
-  // ── Source Loader: Remote Web / Google Sheets URL ─────────────────────────
-
-  const handleFetchRemoteUrl = async () => {
-    if (!remoteUrl.trim()) return;
-    setFetchingRemote(true);
-    try {
-      let fetchUrl = remoteUrl.trim();
-      // Handle Google Sheets URL format conversion
-      if (/docs\.google\.com\/spreadsheets\/d\//i.test(fetchUrl) && !/export\?format=csv/i.test(fetchUrl)) {
-        fetchUrl = fetchUrl.replace(/\/edit.*$/, "") + "/export?format=csv";
-      }
-
-      const res = await fetch(fetchUrl);
-      if (!res.ok) throw await failure(res, `HTTP Error ${res.status}: Could not fetch remote file`);
-      const text = await res.text();
-      const parsed = parseDelimitedAuto(text);
-      if (!parsed.rows.length) throw new Error("Remote URL returned empty data.");
-
-      setRawRows(parsed.rows);
-      initHeaderAndMapping(parsed.rows);
-      setSourceTag(`Remote URL: ${new URL(fetchUrl).hostname}`);
-      toast.success(`Fetched ${parsed.rows.length} rows from remote link.`);
-    } catch (e: any) {
-      toast.error(e.message || "Couldn't fetch remote spreadsheet.");
-    } finally {
-      setFetchingRemote(false);
-    }
-  };
 
   // ── Source Loader: Fetch directly from Converted Leads Pool ───────────────
 
@@ -721,9 +1216,7 @@ export function CrmCustomerImportDialog({
         l.CustomerRemarks || "",
       ]);
 
-      const fullRows = [leadHeaders, ...leadRows];
-      setRawRows(fullRows);
-      initHeaderAndMapping(fullRows);
+      source.load([leadHeaders, ...leadRows]);
       setSourceTag("Converted Leads Pool Migration");
       toast.success(`Loaded ${leads.length} converted leads into the import staging grid.`);
     } catch (e: any) {
@@ -731,26 +1224,6 @@ export function CrmCustomerImportDialog({
     } finally {
       setFetchingLeads(false);
     }
-  };
-
-  const initHeaderAndMapping = (rows: string[][]) => {
-    const detectedIdx = autoDetectHeaderIndex(rows, fields);
-    setHeaderRowIdx(detectedIdx);
-    const rawHeader = rows[detectedIdx] || [];
-    const cleanHeader = rawHeader.map((h, i) => (h && h.trim() ? h.trim() : `Column ${excelCol(i)}`));
-    setHeaders(cleanHeader);
-    const autoMap = autoMapColumns(cleanHeader, fields);
-    setColumnMapping(autoMap);
-  };
-
-  const handleHeaderRowChange = (newIdx: number) => {
-    if (newIdx < 0 || newIdx >= rawRows.length) return;
-    setHeaderRowIdx(newIdx);
-    const rawHeader = rawRows[newIdx] || [];
-    const cleanHeader = rawHeader.map((h, i) => (h && h.trim() ? h.trim() : `Column ${excelCol(i)}`));
-    setHeaders(cleanHeader);
-    const autoMap = autoMapColumns(cleanHeader, fields);
-    setColumnMapping(autoMap);
   };
 
   // ── Step 2: Mapping Helpers ──────────────────────────────────────────────
@@ -763,10 +1236,6 @@ export function CrmCustomerImportDialog({
   const mappedCount = useMemo(() => {
     return Object.values(columnMapping).filter(Boolean).length;
   }, [columnMapping]);
-
-  const sampleRows = useMemo(() => {
-    return rawRows.slice(headerRowIdx + 1, headerRowIdx + 4);
-  }, [rawRows, headerRowIdx]);
 
   const convertMappedToImportRows = (): ImportRow[] => {
     const importRows: ImportRow[] = [];
@@ -993,176 +1462,98 @@ export function CrmCustomerImportDialog({
     toast.success(`Row #${editingRow.rowNo} corrected & re-validated.`);
   };
 
-  // Rendered into <body>: inside the page it sat under the page header and
-  // the sidebar. Closes only with ✕ / Cancel — a stray click outside must not
-  // throw away an uploaded, mapped file.
-  return createPortal(
-    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-5" role="dialog" aria-modal="true" aria-label="Import customers">
-      <div
-        className="w-full max-w-6xl max-h-[94vh] flex flex-col rounded-2xl border border-border bg-background shadow-2xl overflow-hidden"
-      >
-        {/* Top Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-muted/20">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold shadow-xs">
-              <FileSpreadsheet size={20} />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold tracking-tight text-foreground flex items-center gap-2">
-                Import customers
-                <span className="text-[0.6875rem] font-medium px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                  Step {step} of 4
-                </span>
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                From an Excel or CSV file, a copied table or converted leads. Every row is checked first — nothing is saved until you confirm.
-              </p>
-            </div>
-          </div>
+  return (
+    <ImportFrame
+      label="Import customers"
+      subtitle="From an Excel or CSV file, a copied table or converted leads. Every row is checked first — nothing is saved until you confirm."
+      step={step}
+      busy={checking || applying}
+      onTemplate={() => downloadTemplate(fields)}
+      onBack={() => setStep((n) => (n - 1) as 1 | 2 | 3)}
+      onClose={onClose}
+      primary={(
+        <>
+            {step === 1 && (
+              <button
+                type="button"
+                disabled={rawRows.length === 0}
+                onClick={() => setStep(2)}
+                className="btn-module inline-flex items-center gap-1.5 text-white text-xs font-semibold px-5 py-2 rounded-xl disabled:opacity-40 transition-all shadow-sm"
+              >
+                Next: Map Columns <ArrowRight size={13} />
+              </button>
+            )}
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => downloadTemplate(fields)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
-            >
-              <Download size={13} /> Download Template (.xlsx)
-            </button>
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-              aria-label="Close"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
+            {step === 2 && (
+              <button
+                type="button"
+                disabled={!isNameMapped || checking}
+                onClick={runPreview}
+                className="btn-module inline-flex items-center gap-1.5 text-white text-xs font-semibold px-5 py-2 rounded-xl disabled:opacity-40 transition-all shadow-sm"
+              >
+                {checking ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                Check rows
+              </button>
+            )}
 
-        {/* Step Indicator Bar */}
-        <div className="grid grid-cols-4 border-b border-border text-xs bg-muted/10">
-          {[
-            { n: 1, label: "1. Choose source" },
-            { n: 2, label: "2. Match columns" },
-            { n: 3, label: "3. Check & confirm" },
-            { n: 4, label: "4. Result" },
-          ].map((st) => (
-            <div
-              key={st.n}
-              className={`py-2 px-3 text-center font-medium border-r last:border-r-0 border-border transition-colors ${
-                step === st.n
-                  ? "bg-primary/10 text-primary border-b-2 border-b-primary font-semibold"
-                  : step > st.n
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : "text-muted-foreground opacity-60"
-              }`}
-            >
-              {st.label}
-            </div>
-          ))}
-        </div>
+            {step === 3 && (
+              <button
+                type="button"
+                disabled={applying || approvedCount === 0 || activeErrorsCount > 0 || (!willCreate && !willTouchExisting)}
+                onClick={handleApply}
+                className="btn-module inline-flex items-center gap-1.5 text-white text-xs font-semibold px-5 py-2 rounded-xl disabled:opacity-40 transition-all shadow-sm"
+              >
+                {applying ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                {willCreate || willTouchExisting ? `Import ${willCreate} new${willTouchExisting ? ` + ${willTouchExisting} existing` : ""}` : "Nothing to import"}
+              </button>
+            )}
 
-        {/* Main Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            {step === 4 && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="btn-module text-white text-xs font-semibold px-6 py-2 rounded-xl shadow-sm"
+              >
+                Done & View Customers
+              </button>
+            )}
+        </>
+      )}
+      overlays={(
+        <>
+        {/* Side-by-Side Diff Modal */}
+        {diffRow && (
+          <VisualDiffModal
+            rowNo={diffRow.rowNo}
+            matched={<>Customer <strong className="text-foreground">{diffRow.match?.customerNo}</strong> ({diffRow.match?.name}) via {diffRow.match?.by.join(", ")}</>}
+            current={diffRow.match?.current || {}}
+            incoming={diffRow.data || {}}
+            fields={CUSTOMER_DIFF_FIELDS}
+            onClose={() => setDiffRow(null)}
+          />
+        )}
+          {editingRow && (
+            <RowEditModal
+              rowNo={editingRow.rowNo}
+              data={editingRow.data}
+              fields={CUSTOMER_EDIT_FIELDS}
+              onSave={saveInlineEdit}
+              onClose={() => setEditingRow(null)}
+            />
+          )}
+        </>
+      )}
+    >
           {/* STEP 1: Source & Sheet Selection */}
           {step === 1 && (
-            <div className="space-y-6 max-w-4xl mx-auto">
-              {/* Source Selector Tabs */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-muted/40 p-1 border border-border">
-                <button
-                  type="button"
-                  onClick={() => setSourceType("file")}
-                  className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-all ${
-                    sourceType === "file" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Upload size={13} /> Spreadsheet File
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSourceType("paste")}
-                  className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-all ${
-                    sourceType === "paste" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Clipboard size={13} /> Paste Clipboard
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSourceType("leads")}
-                  className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-all ${
-                    sourceType === "leads" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <UserCheck size={13} /> Converted Leads {availableLeadsCount !== null ? `(${availableLeadsCount})` : ""}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSourceType("url")}
-                  className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition-all ${
-                    sourceType === "url" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  <Globe size={13} /> Google Sheets / URL
-                </button>
-              </div>
-
-              {/* Source 1: Local File */}
-              {sourceType === "file" && (
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all ${
-                    file
-                      ? "border-primary bg-primary/5"
-                      : "border-border hover:border-primary/60 hover:bg-muted/20"
-                  }`}
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".xlsx,.xls,.csv,.tsv,.txt"
-                    className="hidden"
-                    onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-                  />
-                  <div className="w-12 h-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-3">
-                    <Upload size={22} />
-                  </div>
-                  <h3 className="text-sm font-semibold text-foreground mb-1">
-                    {file ? file.name : "Select or drag and drop customer file"}
-                  </h3>
-                  <p className="text-xs text-muted-foreground mb-3">
-                    Supports Microsoft Excel (.xlsx, .xls), CSV (.csv), or Tab-Delimited (.tsv, .txt)
-                  </p>
-                  {file && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300">
-                      <CheckCircle2 size={13} /> {rawRows.length} total rows recognized
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {/* Source 2: Clipboard Paste */}
-              {sourceType === "paste" && (
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                    <span>Paste tabular data copied from Excel, Google Sheets, or web portals:</span>
-                    <span className="text-muted-foreground font-normal">Auto-detects tabs or commas</span>
-                  </label>
-                  <textarea
-                    rows={8}
-                    value={pastedText}
-                    onChange={(e) => handlePasteChange(e.target.value)}
-                    placeholder="Customer Name&#9;Mobile&#9;Email&#9;PAN&#10;Rahul Sharma&#9;9830012345&#9;rahul@example.com&#9;ABCDE1234F"
-                    className="w-full text-xs font-mono rounded-xl border border-border bg-background p-3 resize-y focus:ring-1 focus:ring-primary"
-                  />
-                  {rawRows.length > 0 && (
-                    <p className="text-xs text-emerald-600 font-medium flex items-center gap-1">
-                      <CheckCircle2 size={13} /> {rawRows.length} rows recognized from pasted text.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Source 3: Converted Leads Pool */}
-              {sourceType === "leads" && (
+            <ImportSourceStep
+              source={source}
+              noun="customer"
+              pasteExample={"Customer Name\tMobile\tEmail\tPAN\nRahul Sharma\t9830012345\trahul@example.com\tABCDE1234F"}
+              extra={{
+                key: "leads",
+                tab: <><UserCheck size={13} /> Converted Leads {availableLeadsCount !== null ? `(${availableLeadsCount})` : ""}</>,
+                body: (
                 <div className="rounded-2xl border border-border p-6 bg-muted/20 text-center space-y-4">
                   <div className="w-12 h-12 rounded-2xl bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300 flex items-center justify-center mx-auto">
                     <UserCheck size={24} />
@@ -1191,91 +1582,9 @@ export function CrmCustomerImportDialog({
                     </p>
                   )}
                 </div>
-              )}
-
-              {/* Source 4: Remote Google Sheets / Web CSV URL */}
-              {sourceType === "url" && (
-                <div className="space-y-4 rounded-2xl border border-border p-6 bg-muted/20">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                    <Globe size={16} className="text-primary" />
-                    <span>Enter Live Public Google Sheets Link or Web CSV URL:</span>
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="url"
-                      value={remoteUrl}
-                      onChange={(e) => setRemoteUrl(e.target.value)}
-                      placeholder="https://docs.google.com/spreadsheets/d/.../edit or https://example.com/customers.csv"
-                      className="flex-1 text-xs border border-border rounded-xl px-3 py-2 bg-background"
-                    />
-                    <button
-                      type="button"
-                      disabled={fetchingRemote || !remoteUrl.trim()}
-                      onClick={handleFetchRemoteUrl}
-                      className="btn-module text-white text-xs font-semibold px-4 py-2 rounded-xl disabled:opacity-50"
-                    >
-                      {fetchingRemote ? <Loader2 size={13} className="animate-spin" /> : "Fetch Live Data"}
-                    </button>
-                  </div>
-                  <p className="text-[0.6875rem] text-muted-foreground">
-                    Tip: For Google Sheets, make sure the sheet is shared as "Anyone with link can view". We'll automatically export it as CSV.
-                  </p>
-                  {rawRows.length > 0 && (
-                    <p className="text-xs text-emerald-600 font-medium">
-                      ✓ Successfully loaded {rawRows.length} rows from remote spreadsheet!
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Multi-Sheet Selector */}
-              {Object.keys(allSheets).length > 1 && (
-                <div className="rounded-xl border border-border p-4 bg-muted/20 space-y-2">
-                  <label className="text-xs font-semibold text-foreground block">
-                    Workbook contains multiple sheets. Choose active sheet:
-                  </label>
-                  <div className="flex gap-2 flex-wrap">
-                    {Object.entries(allSheets).map(([shName, shRows]) => (
-                      <button
-                        key={shName}
-                        type="button"
-                        onClick={() => handleSheetSelect(shName)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
-                          selectedSheet === shName
-                            ? "border-primary bg-primary text-primary-foreground shadow-sm"
-                            : "border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {shName} ({shRows.length} rows)
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Header Row Index Offset */}
-              {rawRows.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-border p-4 bg-muted/10">
-                  <div>
-                    <label className="text-xs font-semibold text-foreground block mb-1">
-                      Header Row Location:
-                    </label>
-                    <select
-                      value={headerRowIdx}
-                      onChange={(e) => handleHeaderRowChange(parseInt(e.target.value, 10))}
-                      className="w-full text-xs border border-border rounded-lg px-3 py-2 bg-background"
-                    >
-                      {rawRows.slice(0, 15).map((row, idx) => (
-                        <option key={idx} value={idx}>
-                          Row {idx + 1}: {row.slice(0, 4).filter(Boolean).join(" | ") || "(Empty row)"}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-[0.6875rem] text-muted-foreground mt-1">
-                      Auto-detected header row. Change if your file has title banners at the top.
-                    </p>
-                  </div>
-
+                ),
+              }}
+            >
                   <div>
                     <label className="text-xs font-semibold text-foreground block mb-1">
                       Campaign / Sourcing Tag (Audit Provenance):
@@ -1291,9 +1600,7 @@ export function CrmCustomerImportDialog({
                       Appended to customer notes for complete source attribution.
                     </p>
                   </div>
-                </div>
-              )}
-            </div>
+            </ImportSourceStep>
           )}
 
           {/* STEP 2: Interactive Column Mapper */}
@@ -1324,71 +1631,15 @@ export function CrmCustomerImportDialog({
               </div>
 
               {/* Mapping Table */}
-              <div className="rounded-xl border border-border overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50 text-muted-foreground border-b border-border">
-                    <tr>
-                      <th className="text-left px-4 py-2.5 font-semibold w-12">Col</th>
-                      <th className="text-left px-4 py-2.5 font-semibold w-56">Spreadsheet Column</th>
-                      <th className="text-left px-4 py-2.5 font-semibold">Sample Data (First 3 Rows)</th>
-                      <th className="text-left px-4 py-2.5 font-semibold w-80">Map to CRM Field</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {headers.map((hdr, colIdx) => {
-                      const colKey = String(colIdx);
-                      const currentField = columnMapping[colKey] || "";
-                      const samples = sampleRows.map((r) => r[colIdx]).filter(Boolean);
-
-                      return (
-                        <tr key={colIdx} className="hover:bg-muted/10 transition-colors">
-                          <td className="px-4 py-3 font-mono text-muted-foreground">{excelCol(colIdx)}</td>
-                          <td className="px-4 py-3 font-semibold text-foreground">{hdr}</td>
-                          <td className="px-4 py-3 text-muted-foreground">
-                            {samples.length > 0 ? (
-                              <div className="flex gap-1.5 flex-wrap">
-                                {samples.map((s, si) => (
-                                  <span key={si} className="px-2 py-0.5 rounded bg-muted text-[0.6875rem] font-mono truncate max-w-[200px]">
-                                    {s}
-                                  </span>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground/40 italic">Empty in sample rows</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3">
-                            <select
-                              value={currentField}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setColumnMapping((prev) => ({
-                                  ...prev,
-                                  [colKey]: val,
-                                }));
-                              }}
-                              className={`w-full text-xs border rounded-lg px-2.5 py-1.5 bg-background font-medium ${
-                                currentField === "CustomerName" || currentField === "FirstName"
-                                  ? "border-emerald-500 text-emerald-700 dark:text-emerald-400 font-semibold"
-                                  : currentField
-                                  ? "border-primary/50 text-foreground"
-                                  : "border-border text-muted-foreground"
-                              }`}
-                            >
-                              <option value="">[ Do Not Import / Skip ]</option>
-                              {fields.map((f) => (
-                                <option key={f.key} value={f.key}>
-                                  {f.label} {f.required ? " *" : ""} ({f.category || "General"})
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <MappingTable
+                headers={headers}
+                sampleRows={sampleRows}
+                fields={fields}
+                valueOf={(i) => columnMapping[String(i)] || ""}
+                onMap={(i, key) => setColumnMapping((prev) => ({ ...prev, [String(i)]: key }))}
+                target="CRM"
+                mainKeys={["CustomerName", "FirstName"]}
+              />
 
               {/* Default Settings */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-border p-4 bg-muted/10">
@@ -1781,237 +2032,6 @@ export function CrmCustomerImportDialog({
               </div>
             </div>
           )}
-        </div>
-
-        {/* Bottom Navigation Buttons */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-border bg-muted/10">
-          <div>
-            {step > 1 && step < 4 && (
-              <button
-                type="button"
-                onClick={() => setStep((s) => (s - 1) as any)}
-                disabled={checking || applying}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
-              >
-                <ArrowLeft size={13} /> Back
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={checking || applying}
-              className="px-4 py-2 text-xs font-medium rounded-xl border border-border hover:bg-muted text-muted-foreground transition-all"
-            >
-              {step === 4 ? "Done & Return" : "Cancel"}
-            </button>
-
-            {step === 1 && (
-              <button
-                type="button"
-                disabled={rawRows.length === 0}
-                onClick={() => setStep(2)}
-                className="btn-module inline-flex items-center gap-1.5 text-white text-xs font-semibold px-5 py-2 rounded-xl disabled:opacity-40 transition-all shadow-sm"
-              >
-                Next: Map Columns <ArrowRight size={13} />
-              </button>
-            )}
-
-            {step === 2 && (
-              <button
-                type="button"
-                disabled={!isNameMapped || checking}
-                onClick={runPreview}
-                className="btn-module inline-flex items-center gap-1.5 text-white text-xs font-semibold px-5 py-2 rounded-xl disabled:opacity-40 transition-all shadow-sm"
-              >
-                {checking ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                Check rows
-              </button>
-            )}
-
-            {step === 3 && (
-              <button
-                type="button"
-                disabled={applying || approvedCount === 0 || activeErrorsCount > 0 || (!willCreate && !willTouchExisting)}
-                onClick={handleApply}
-                className="btn-module inline-flex items-center gap-1.5 text-white text-xs font-semibold px-5 py-2 rounded-xl disabled:opacity-40 transition-all shadow-sm"
-              >
-                {applying ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
-                {willCreate || willTouchExisting ? `Import ${willCreate} new${willTouchExisting ? ` + ${willTouchExisting} existing` : ""}` : "Nothing to import"}
-              </button>
-            )}
-
-            {step === 4 && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="btn-module text-white text-xs font-semibold px-6 py-2 rounded-xl shadow-sm"
-              >
-                Done & View Customers
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Side-by-Side Diff Modal */}
-        {diffRow && (
-          <VisualDiffModal
-            row={diffRow}
-            onClose={() => setDiffRow(null)}
-          />
-        )}
-
-        {/* Quick Inline Row Editing Modal */}
-        {editingRow && (
-          <div className="fixed inset-0 z-[250] flex items-center justify-center bg-black/50 p-4" onClick={() => setEditingRow(null)}>
-            <div
-              className="w-full max-w-lg rounded-2xl border border-border bg-background p-5 shadow-xl space-y-4"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <h3 className="text-sm font-semibold flex items-center gap-1.5">
-                  <Pencil size={14} className="text-primary" /> Edit Row #{editingRow.rowNo}
-                </h3>
-                <button onClick={() => setEditingRow(null)} className="p-1 rounded hover:bg-muted text-muted-foreground">
-                  <X size={15} />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs max-h-[60vh] overflow-y-auto pr-1">
-                <div className="col-span-2">
-                  <label className="font-semibold block mb-1">Customer Name *</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.CustomerName || ""}
-                    id="edit_CustomerName"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Mobile</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.Mobile || ""}
-                    id="edit_Mobile"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Alternate Mobile</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.AltMobile || ""}
-                    id="edit_AltMobile"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">PAN Card</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.PanNo || ""}
-                    id="edit_PanNo"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background uppercase"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Aadhaar</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.AadhaarNo || ""}
-                    id="edit_AadhaarNo"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="font-semibold block mb-1">Email</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.Email || ""}
-                    id="edit_Email"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-                <div className="col-span-2">
-                  <label className="font-semibold block mb-1">Permanent Address</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.PermanentAddress || ""}
-                    id="edit_PermanentAddress"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">City</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.PermanentCity || ""}
-                    id="edit_PermanentCity"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Pincode</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.PermanentPincode || ""}
-                    id="edit_PermanentPincode"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Co-Applicant Name</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.CoApplicantName || ""}
-                    id="edit_CoApplicantName"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold block mb-1">Co-Applicant Relation</label>
-                  <input
-                    type="text"
-                    defaultValue={editingRow.data.CoApplicantRelation || ""}
-                    id="edit_CoApplicantRelation"
-                    className="w-full border border-border rounded-lg px-2.5 py-1.5 bg-background"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setEditingRow(null)}
-                  className="px-3 py-1.5 text-xs rounded-lg border border-border hover:bg-muted"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const updated = { ...editingRow.data };
-                    [
-                      "CustomerName", "Mobile", "AltMobile", "PanNo", "AadhaarNo",
-                      "Email", "PermanentAddress", "PermanentCity", "PermanentPincode",
-                      "CoApplicantName", "CoApplicantRelation"
-                    ].forEach((k) => {
-                      const el = document.getElementById(`edit_${k}`) as HTMLInputElement | null;
-                      if (el) updated[k] = el.value.trim();
-                    });
-                    saveInlineEdit(updated);
-                  }}
-                  className="btn-module text-white text-xs font-semibold px-4 py-1.5 rounded-lg"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  , document.body);
+    </ImportFrame>
+  );
 }
