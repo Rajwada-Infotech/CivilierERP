@@ -88,7 +88,7 @@ const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePage
           </span>
           <span className="flex-1" />
           <span className="font-heading text-xs tabular-nums text-muted-foreground">
-            {detail.line.breakdown.length
+            {detail.line.breakdown.length && detail.line.unitName
               ? `BOQ breakdown ${detail.line.breakdown.length} type${detail.line.breakdown.length === 1 ? "" : "s"} · ${detail.line.breakdown.reduce((n, b) => n + b.count, 0).toLocaleString("en-IN")} nos · checked one by one`
               : `BOQ quantity ${detail.line.quantity.toLocaleString("en-IN")} ${detail.line.uom || ""} · ${detail.line.unitName ? `checked per ${detail.line.unitName.toLowerCase()}` : "checked as one line"}`}
           </span>

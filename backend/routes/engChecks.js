@@ -485,7 +485,9 @@ async function ensureTypedUnits(pool, line, activityId, unitName) {
 // never used. Returns a note when the quantity can't be turned into units.
 async function ensureUnits(pool, line, activityId, unitName) {
   if (line.Status !== "Approved") return null;
-  if (line.breakdown.length) return ensureTypedUnits(pool, line, activityId, unitName);
+  // A breakdown splits the line only when the activity is checked per unit; checked once for the whole line, it stays
+  // one unit (the code below makes it and drops typed units nobody has used).
+  if (line.breakdown.length && unitName) return ensureTypedUnits(pool, line, activityId, unitName);
   // Without a breakdown only a count can become units: an area or a volume says nothing about how many there are.
   if (unitName && !COUNT_UOM.test(String(line.UomName || "").trim())) {
     return `This line is measured in ${line.UomName || "an area"}, not in numbers. Break it down by type in the BOQ (types from Engineering → Work Types) to check it ${unitName.toLowerCase()} by ${unitName.toLowerCase()}.`;
@@ -548,7 +550,7 @@ router.get("/boq/:boqId/line/:activityId", requirePageRight(PAGE, "view"), async
     // Broken down: units in breakdown order, type by type, then any left over from before. Otherwise by number.
     const typeOrder = new Map(line.breakdown.map((t, i) => [t.type, i]));
     const countOf = new Map(line.breakdown.map((t) => [t.type, t.count]));
-    const typed = line.breakdown.length > 0;
+    const typed = line.breakdown.length > 0 && !!template.unitName;
     const beyond = (u) => typed
       ? !(u.UnitType != null && u.TypeNo <= (countOf.get(u.UnitType) || 0))
       : (!!template.unitName && u.UnitNo > qty) || (!template.unitName && u.UnitType != null);
