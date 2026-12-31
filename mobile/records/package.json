@@ -74,13 +74,15 @@
     "image-size": ">=2.0.2",
     "@expo/fingerprint": {
       "minimatch": {
-        ".": "^11.0.1",
+        ".": "^11.0.26",
         "brace-expansion": ">=5.0.8"
       }
     },
     "follow-redirects": ">=1.16.2",
-    "minimatch@>=7": "^11.0.1",
-    "glob@>=9": "^14.0.2",
-    "css-what": "^8.1.0"
+    "minimatch@>=7": "^11.0.26",
+    "glob@>=9": "^15.0.14",
+    "css-what": "^8.1.0",
+    "node-forge": ">=1.6.0",
+    "css-select": "^7.0.0"
   }
 }
