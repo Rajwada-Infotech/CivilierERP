@@ -321,7 +321,7 @@ router.get("/tasks", requirePageRight(PAGE, "view"), async (req, res) => {
     const r = await request.query(`
       SELECT t.Id, t.Title, t.Description, t.Frequency, t.AssigneeId, au.name AS AssigneeName,
              t.ParentTaskId, pt.Title AS ParentTitle,
-             t.StartDate, t.EndDate, t.IsActive, t.CreatedAt, cb.name AS CreatedByName,
+             t.StartDate, t.EndDate, t.IsActive, t.CreatedAt, cb.name AS CreatedByName, t.ReminderTime, t.ReminderDay,
              ISNULL(c.Updated, 0) AS UpdatedCount, ISNULL(c.Missing, 0) AS MissingCount, ISNULL(c.Pending, 0) AS PendingCount,
              ISNULL(c.NotUpdated, 0) AS NotUpdatedCount,
              cur.Id AS CurrentEntryId, cur.Status AS CurrentStatus, cur.PeriodStart AS CurrentStart, cur.PeriodEnd AS CurrentEnd
@@ -346,6 +346,7 @@ router.get("/tasks", requirePageRight(PAGE, "view"), async (req, res) => {
       parentTaskId: t.ParentTaskId ?? null, parentTitle: t.ParentTitle ?? null,
       startDate: ymd(t.StartDate), endDate: ymd(t.EndDate), isActive: !!t.IsActive,
       createdAt: t.CreatedAt, createdByName: t.CreatedByName ?? null,
+      reminderTime: fr.hhmm(t.ReminderTime), reminderDay: t.ReminderDay ?? null,
       counts: { updated: t.UpdatedCount, notUpdated: t.NotUpdatedCount, missing: t.MissingCount, pending: t.PendingCount },
       current: t.CurrentEntryId
         ? { id: t.CurrentEntryId, status: t.CurrentStatus, label: fr.periodLabel(t.Frequency, ymd(t.CurrentStart), ymd(t.CurrentEnd)) }
@@ -378,6 +379,25 @@ function readTaskBody(body, { creating }) {
   return out;
 }
 
+/**
+ * The task's own reminder from the body: { time: "HH:mm" | null, day: number | null }. Daily takes a time only;
+ * Weekly a weekday (1 = Monday … 7 = Sunday) and a time; Monthly a day of the month (1–31) and a time. No time means
+ * no reminder of its own (the standard ones apply).
+ */
+function readReminder(body, frequency) {
+  const raw = body?.reminderTime == null ? "" : String(body.reminderTime).trim();
+  if (!raw) return { time: null, day: null };
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(raw);
+  if (!m) throw new fr.FollowupError("The reminder time isn't a time (HH:mm).");
+  if (frequency === "Daily") return { time: raw, day: null };
+  const day = parseInt(body?.reminderDay, 10);
+  const max = frequency === "Weekly" ? 7 : 31;
+  if (!Number.isInteger(day) || day < 1 || day > max) {
+    throw new fr.FollowupError(frequency === "Weekly" ? "Choose the weekday for the reminder." : "Choose the day of the month for the reminder.");
+  }
+  return { time: raw, day };
+}
+
 /** The parent must exist and must not be the task itself or one of its own sub-tasks (no loops). */
 async function checkParent(pool, taskId, parentTaskId) {
   if (parentTaskId == null) return;
@@ -397,6 +417,7 @@ async function checkParent(pool, taskId, parentTaskId) {
 router.post("/tasks", requirePageRight(PAGE, "create"), async (req, res) => {
   try {
     const b = readTaskBody(req.body, { creating: true });
+    const reminder = readReminder(req.body, b.frequency);
     const pool = getPool();
     await checkParent(pool, null, b.parentTaskId);
     const r = await pool.request()
@@ -404,10 +425,12 @@ router.post("/tasks", requirePageRight(PAGE, "create"), async (req, res) => {
       .input("Frequency", sql.NVarChar(10), b.frequency).input("AssigneeId", sql.Int, b.assigneeId)
       .input("StartDate", sql.Date, b.startDate).input("EndDate", sql.Date, b.endDate)
       .input("ParentTaskId", sql.Int, b.parentTaskId).input("CreatedBy", sql.Int, userIdOf(req))
+      .input("ReminderTime", sql.VarChar(5), reminder.time).input("ReminderDay", sql.TinyInt, reminder.day)
       .query(`
-        INSERT INTO dbo.FollowUpRecurringTask (Title, Description, Frequency, AssigneeId, StartDate, EndDate, ParentTaskId, CreatedBy)
+        INSERT INTO dbo.FollowUpRecurringTask (Title, Description, Frequency, AssigneeId, StartDate, EndDate, ParentTaskId, CreatedBy, ReminderTime, ReminderDay)
         OUTPUT INSERTED.Id
-        VALUES (@Title, @Description, @Frequency, @AssigneeId, @StartDate, @EndDate, @ParentTaskId, @CreatedBy)`);
+        VALUES (@Title, @Description, @Frequency, @AssigneeId, @StartDate, @EndDate, @ParentTaskId, @CreatedBy,
+                CAST(@ReminderTime AS TIME(0)), @ReminderDay)`);
     const id = r.recordset[0].Id;
     await fr.generateEntries(pool, { taskId: id });
     await fr.sendReminders(pool).catch((e) => console.error("[followup-recurring] reminders after create:", e.message));
@@ -428,9 +451,13 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     const isActive = req.body?.isActive !== false;
     const pool = getPool();
     const cur = (await pool.request().input("Id", sql.Int, id).query(
-      "SELECT Id, StartDate, AssigneeId, Frequency FROM dbo.FollowUpRecurringTask WHERE Id = @Id")).recordset[0];
+      "SELECT Id, StartDate, AssigneeId, Frequency, ReminderTime, ReminderDay FROM dbo.FollowUpRecurringTask WHERE Id = @Id")).recordset[0];
     if (!cur) return res.status(404).json({ error: "Task not found" });
     if (b.endDate && b.endDate < fr.toYmd(cur.StartDate)) throw new fr.FollowupError("The end date is before the start date.");
+    // A client that doesn't send the reminder at all (an older app) leaves it as it is.
+    const reminder = req.body && "reminderTime" in req.body
+      ? readReminder(req.body, cur.Frequency)
+      : { time: fr.hhmm(cur.ReminderTime), day: cur.ReminderDay ?? null };
     await checkParent(pool, id, b.parentTaskId);
 
     await fr.closeEndedEntries(pool); // what has ended is Missing before anything is withdrawn
@@ -445,10 +472,12 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
         .input("AssigneeId", sql.Int, b.assigneeId).input("EndDate", sql.Date, b.endDate)
         .input("IsActive", sql.Bit, isActive ? 1 : 0).input("ParentTaskId", sql.Int, b.parentTaskId)
         .input("UpdatedBy", sql.Int, userIdOf(req))
+        .input("ReminderTime", sql.VarChar(5), reminder.time).input("ReminderDay", sql.TinyInt, reminder.day)
         .query(`
           UPDATE dbo.FollowUpRecurringTask
           SET Title = @Title, Description = @Description, AssigneeId = @AssigneeId, EndDate = @EndDate,
-              ParentTaskId = @ParentTaskId, IsActive = @IsActive, UpdatedBy = @UpdatedBy, UpdatedAt = SYSUTCDATETIME()
+              ParentTaskId = @ParentTaskId, IsActive = @IsActive, UpdatedBy = @UpdatedBy, UpdatedAt = SYSUTCDATETIME(),
+              ReminderTime = CAST(@ReminderTime AS TIME(0)), ReminderDay = @ReminderDay
           WHERE Id = @Id;
           UPDATE dbo.FollowUpRecurringEntry SET AssigneeId = @AssigneeId,
                  OpenReminderAt = CASE WHEN AssigneeId = @AssigneeId THEN OpenReminderAt END,

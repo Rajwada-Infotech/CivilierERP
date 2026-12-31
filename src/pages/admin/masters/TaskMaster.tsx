@@ -29,8 +29,9 @@ import {
 } from "@/components/ui/command";
 import { DateInput, DateTimeInput } from "@/components/ui/date-input";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
-import { FREQUENCIES, createRecurringTask, getRecurringTasks, type Frequency, type RecurringTask } from "@/api/followupRecurringApi";
+import { FREQUENCIES, createRecurringTask, getRecurringTasks, recurringTaskNo, type Frequency, type RecurringTask } from "@/api/followupRecurringApi";
 import { RecurringTools, type RecurringAction } from "@/pages/followup/recurring/RecurringTools";
+import { RecurringReminderInput, emptyReminder, reminderBody, reminderProblem, reminderText, type ReminderValue } from "@/pages/followup/recurring/RecurringReminderInput";
 
 const API = "/api/task-master";
 const PRIORITIES = ["Very Important", "Important", "Normal"];
@@ -743,10 +744,17 @@ const fields: FieldDef[] = [
   { name: "department", label: "Department", type: "select", asyncOptions: fetchDepartmentOptions },
   { name: "dueDate", label: "Due Date", type: "date" },
   {
+    // One-time: a date and time. Repeating: a time of day (Daily), a weekday and time (Weekly) or a day of the month
+    // and time (Monthly), held here as { time, day } until the task is saved.
     name: "reminderAt",
-    label: "Reminder Date & Time",
+    label: "Reminder",
     type: "custom",
-    render: (props) => <ReminderDateTimeInput {...props} />,
+    render: (props) => {
+      const repeat = repeatOf(props.formData.repeat);
+      if (!repeat) return <ReminderDateTimeInput {...props} value={typeof props.value === "string" ? props.value : ""} />;
+      const v = props.value && typeof props.value === "object" ? (props.value as ReminderValue) : emptyReminder();
+      return <RecurringReminderInput frequency={repeat.frequency as Frequency} value={v} onChange={props.onChange} />;
+    },
   },
   { name: "caseNumber", label: "Case Number", type: "text", placeholder: "Manual entry" },
   { name: "assignedTo", label: "Assignee", type: "select", asyncOptions: fetchAssigneeOptions },
@@ -818,7 +826,7 @@ function RepeatField({ value, onChange, formData }: { value: unknown; onChange: 
       {r.frequency && (
         <p className="text-[0.6875rem] text-muted-foreground">
           Saved as a recurring task: the assignee posts one update with a live photo every {r.frequency === "Daily" ? "day" : r.frequency === "Weekly" ? "week" : "month"} (leave "until" empty for no end).
-          The subject, details and assignee are used; the document, company, project, due date, reminder and priority are not.
+          The subject, details, assignee and reminder are used; the document, company, project, due date and priority are not.
         </p>
       )}
     </div>
@@ -992,7 +1000,7 @@ const TaskMaster: React.FC = () => {
     })).concat(recurringTasks.map((t: RecurringTask) => ({
       _id: `rt-${t.id}`,
       __recurring: true,
-      taskNo: "",
+      taskNo: recurringTaskNo(t.id),
       subject: t.title,
       details: t.description ?? "",
       department: "",
@@ -1003,7 +1011,12 @@ const TaskMaster: React.FC = () => {
       priority: "",
       status: t.isActive ? "Active" : "Stopped",
       parentTaskId: t.parentTaskId != null ? `rt-${t.parentTaskId}` : "",
-      parentTaskNo: t.parentTitle ?? "",
+      parentTaskNo: t.parentTaskId != null ? `${recurringTaskNo(t.parentTaskId)}${t.parentTitle ? ` · ${t.parentTitle}` : ""}` : "",
+      startDate: t.startDate ?? "",
+      reminderLabel: reminderText(t.frequency, t.reminderTime, t.reminderDay),
+      endDate: t.endDate ?? "",
+      currentPeriod: t.current ? `${t.current.label}: ${t.current.status === "NotUpdated" ? "not updated" : t.current.status.toLowerCase()}` : "",
+      updatesSummary: `${t.counts.updated} updated · ${t.counts.notUpdated} not updated · ${t.counts.missing} missed · ${t.counts.pending} pending`,
       createdByName: t.createdByName ?? "",
       createdAt: t.createdAt ?? "",
       repeats: t.frequency,
@@ -1079,7 +1092,7 @@ const TaskMaster: React.FC = () => {
     // r.reminderAt is "YYYY-MM-DDTHH:mm" from <DateTimeInput>,
     // parsed as local time — new Date() does that correctly with no "Z"
     // suffix; toISOString() then converts it to UTC for storage.
-    ReminderAt: r.reminderAt ? new Date(r.reminderAt).toISOString() : null,
+    ReminderAt: typeof r.reminderAt === "string" && r.reminderAt ? new Date(r.reminderAt).toISOString() : null,
     EntryTypeId: r.entryTypeId || null,
     LinkedTypeOfDocId: r.linkedTypeOfDocId ? parseInt(r.linkedTypeOfDocId) : null,
     LinkedDocRecordId: r.linkedDocId ? parseInt(r.linkedDocId) : null,
@@ -1093,7 +1106,11 @@ const TaskMaster: React.FC = () => {
       const r = event.record as Record<string, any>;
       if (!r.assignedTo) throw new Error("Choose the assignee: a repeating task needs someone to post its updates.");
       if (repeat.end && repeat.end < repeat.start) throw new Error("The end date can't be before the start.");
+      const reminder = r.reminderAt && typeof r.reminderAt === "object" ? (r.reminderAt as ReminderValue) : emptyReminder();
+      const reminderError = reminderProblem(repeat.frequency as Frequency, reminder);
+      if (reminderError) throw new Error(reminderError);
       await createRecurringTask({
+        ...reminderBody(repeat.frequency as Frequency, reminder),
         title: String(r.subject ?? "").trim(),
         description: String(r.details ?? "").trim(),
         frequency: repeat.frequency as Frequency,
@@ -1326,7 +1343,7 @@ const TaskMaster: React.FC = () => {
           canDelete={rights.canDelete}
           gridCols={3}
           fields={formFields}
-          isRowLocked={(row) => (row.__recurring ? "A repeating task: use the buttons on its row" : null)}
+          ownRowButtons={(row) => !!row.__recurring}
           columns={columns}
           columnRenderers={{
             subject: (value, row) => {
@@ -1374,7 +1391,7 @@ const TaskMaster: React.FC = () => {
                 </span>
               );
             },
-            taskNo: (value, row) => (row.__recurring ? <span className="text-xs text-muted-foreground">—</span> : <span>{value as string}</span>),
+            taskNo: (value) => <span>{value as string}</span>,
             parentTaskNo: (value, row) => {
               const subtaskCount = subtaskCounts.get(String(row._id)) ?? 0;
               if (value) {
@@ -1496,6 +1513,25 @@ const TaskMaster: React.FC = () => {
           }}
           viewConfig={{
             title: "Task Details",
+            // A repeating task has none of a one-off task's case, priority or document fields: show its own instead.
+            fieldsFor: (row) =>
+              row.__recurring
+                ? [
+                    { key: "taskNo", label: "Task No." },
+                    { key: "subject", label: "Subject" },
+                    { key: "details", label: "Details", wide: true },
+                    { key: "repeats", label: "Repeats" },
+                    { key: "assigneeName", label: "Assignee" },
+                    { key: "startDate", label: "Starts" },
+                    { key: "endDate", label: "Ends", render: (v) => <p className="text-sm text-foreground">{(v as string) || "No end date"}</p> },
+                    { key: "reminderLabel", label: "Reminder", render: (v) => <p className="text-sm text-foreground">{(v as string) || "Standard reminders"}</p> },
+                    { key: "currentPeriod", label: "Current period" },
+                    { key: "status", label: "Status" },
+                    { key: "updatesSummary", label: "Updates so far", wide: true },
+                    { key: "parentTaskNo", label: "Parent Task" },
+                    { key: "createdByName", label: "Created By" },
+                  ]
+                : null,
             fields: [
               { key: "taskNo", label: "Task No." },
               { key: "subject", label: "Subject" },
