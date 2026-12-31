@@ -2,7 +2,7 @@
 // took, and one step per thing that happened — at work, travel, office visit, outside, snap, no location.
 import React, { useState } from "react";
 import { AlertTriangle, Briefcase, Building2, Car, Coffee, LogIn, LogOut, MapPinOff, Navigation } from "lucide-react";
-import type { AttendanceMovement, AttendanceRecord } from "@/api/employeeAttendanceApi";
+import type { AttendanceMovement, AttendanceRecord, LocationPointAudit } from "@/api/employeeAttendanceApi";
 import { HR_HEAD, HR_LBL, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
 import { fmtDuration, fmtTimeIst } from "@/lib/attendanceFormat";
 
@@ -30,8 +30,9 @@ function movementStep(m: AttendanceMovement): Pick<DayStep, "kind" | "title" | "
   if (m.kind === "Visit") return { kind: "visit", title: `At ${m.locationName ?? "another office"}`, note: "Office visit" };
   if (m.kind === "Travel") {
     return {
-      kind: "travel", title: m.toPlace ? `${m.fromPlace ?? "Office"} → ${m.toPlace}` : `Left ${m.fromPlace ?? "the office"}, not at an office yet`,
-      note: join("Travel between offices", m.reason, m.timeUnknown && "exact travel time not known, no location around then"), unknown: !!m.timeUnknown,
+      kind: "travel", title: m.toPlace && m.toPlace === m.fromPlace ? `Out, then back at ${m.toPlace}` : m.toPlace ? `${m.fromPlace ?? "Office"} → ${m.toPlace}` : `Left ${m.fromPlace ?? "the office"}, not at an office yet`,
+      note: join("Travel between offices", m.reason, m.timeUnknown && "exact travel time not known, no location around then",
+        m.leftAfter && `last seen at ${m.fromPlace ?? "the office"} at ${fmtTimeIst(m.start)}, may have left a little later`), unknown: !!m.timeUnknown,
     };
   }
   const noReason = m.skipped ? "Employee skipped the reason" : "Employee has not given a reason";
@@ -45,7 +46,7 @@ function movementStep(m: AttendanceMovement): Pick<DayStep, "kind" | "title" | "
 
 /** Every step of the day in time order, with the time in between shown as "At work". */
 // eslint-disable-next-line react-refresh/only-export-components
-export function daySteps(rec: AttendanceRecord, movements: AttendanceMovement[], now = Date.now()) {
+export function daySteps(rec: AttendanceRecord, movements: AttendanceMovement[], points: LocationPointAudit[] = [], now = Date.now()) {
   const start = Date.parse(rec.inTime);
   const end = rec.outTime ? Date.parse(rec.outTime) : Math.max(start + 60_000, Math.min(now, start + 20 * 3_600_000));
   const clamp = (t: number) => Math.min(end, Math.max(start, t));
@@ -64,8 +65,22 @@ export function daySteps(rec: AttendanceRecord, movements: AttendanceMovement[],
   items.sort((a, b) => a.start - b.start || a.end - b.end);
   const steps: DayStep[] = [];
   let at = start, place = rec.inWorkLocation?.name ?? null;
+  // Good readings inside one of the employee's own offices: they may move between their offices without a trip.
+  const seen = points.filter((p) => p.result === "Inside" && p.locationName && p.accuracyM != null && p.accuracyM <= 50)
+    .map((p) => ({ t: Date.parse(p.at), name: p.locationName as string })).sort((a, b) => a.t - b.t);
   const work = (to: number) => {
-    if (to - at >= 60_000) steps.push({ key: `w${at}`, kind: "work", title: place ? `At work, ${place}` : "At work", start: at, end: to, open: !rec.outTime && to === end });
+    const add = (from: number, till: number) => {
+      if (till - from >= 60_000) steps.push({ key: `w${from}`, kind: "work", title: place ? `At work, ${place}` : "At work", start: from, end: till, open: !rec.outTime && till === end });
+    };
+    let from = at;
+    const here = seen.filter((p) => p.t >= at && p.t < to);
+    here.forEach((p, i) => {
+      // Two readings in a row at the other office, so one stray reading never moves anybody.
+      if (p.name === place || here[i + 1]?.name !== p.name) return;
+      if (p.t - from >= 60_000) { add(from, p.t); from = p.t; }
+      place = p.name;
+    });
+    add(from, to);
   };
   for (const { after, ...s } of items) {
     if (s.ignored) continue;
@@ -97,9 +112,9 @@ function Row({ color, icon: Icon, time, title, note, warn, right, last }: {
   );
 }
 
-export function DayTimeline({ rec, movements }: { rec: AttendanceRecord; movements: AttendanceMovement[] }) {
+export function DayTimeline({ rec, movements, points }: { rec: AttendanceRecord; movements: AttendanceMovement[]; points?: LocationPointAudit[] }) {
   const [showIgnored, setShowIgnored] = useState(false);
-  const { start, end, steps, ignored } = daySteps(rec, movements);
+  const { start, end, steps, ignored } = daySteps(rec, movements, points);
   const span = Math.max(60_000, end - start);
   const pct = (t: number) => `${((t - start) / span) * 100}%`;
   const clock = (t: number) => fmtTimeIst(new Date(t).toISOString());
