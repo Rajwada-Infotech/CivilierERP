@@ -1,10 +1,10 @@
 // Attendance Records → "Present / Absent": every active employee on one day, by group. The dashboard's Present today and
 // Absent today open it. A present employee opens that day's punches; an absent one can be given attendance.
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { getDayRoll, type DayState } from "@/api/employeeAttendanceApi";
 import { fmtTimeIst, todayIstDate } from "@/lib/attendanceFormat";
+import { useBackState } from "@/hooks/useBackMemory";
 import { DateInput } from "@/components/ui/date-input";
 import { HR_FIELD, HR_LBL, HR_NUM, HR_RULE, hrCard } from "@/components/hrpayroll/HrUi";
 import { KEY_LINE } from "@/components/sheet/sheetParts";
@@ -15,8 +15,8 @@ export function DayRoll({ start, companyId, department, search, canEdit, onAdd, 
   start: DayState; companyId?: number; department?: string; search: string; canEdit: boolean; onAdd: (date: string, employeeId: number) => void; onOpenDay: (attendanceId: number) => void;
 }) {
   const today = todayIstDate();
-  const [date, setDate] = useState(today);
-  const [state, setState] = useState<DayState>(start);
+  const [date, setDate] = useBackState("day-roll-date", today);
+  const [state, setState] = useBackState<DayState>("day-roll-state", start);
   const f = { date, ...(companyId && { companyId }), ...(department && { department }) };
   const { data, isLoading, isError, error } = useQuery({ queryKey: ["hr-attendance", "day-roll", f], queryFn: () => getDayRoll(f), staleTime: 60_000 });
   const q = search.trim().toLowerCase();

@@ -205,7 +205,8 @@ const recordSelect = (auto) => `
          a.InTime, a.OutTime, a.IsHrEdited,
          a.InLatitude, a.InLongitude, a.InAccuracyM, a.OutLatitude, a.OutLongitude, a.OutAccuracyM,
          (SELECT COUNT(*) FROM dbo.EmployeeAttendanceMovement m WHERE m.AttendanceId = a.AttendanceId
-            AND (m.Kind = N'LocationOff' OR (m.Kind = N'Outside' AND m.HasVisit = 0 AND m.Reason IS NULL AND m.EndAt IS NOT NULL))
+            AND (m.Kind = N'LocationOff' OR (m.Kind = N'Outside' AND m.HasVisit = 0 AND m.Reason IS NULL AND m.EndAt IS NOT NULL
+              AND NOT ${require("./attendanceMovement").visitCopySql("m")}))
             ${auto.dismissed ? "AND ISNULL(m.AutoDismissed, 0) = 0" : ""}) AS MovementAlerts,
          ${auto.out ? "a.AutoOutAt, a.AutoOutNote, a.MissedOutReason, a.MissedOutReasonAt," : ""}
          a.InLocationId, inl.LocationName AS InLocationName, a.InDistanceM, a.OutLocationId, outl.LocationName AS OutLocationName, a.OutDistanceM,
@@ -294,19 +295,20 @@ async function loadAwayTime(pool, attendanceIds) {
     movementReview = !!t.r;
   }
   if (movementCols === "none") return [];
+  const { isWorkReason, loadReasons, visitCopySql } = require("./attendanceMovement");
   const r = await pool.request().query(`
-    SELECT m.MovementId, m.AttendanceId, m.Kind, m.StartAt, m.EndAt, m.Reason, a.InTime, a.OutTime
+    SELECT CASE WHEN m.Kind = N'Outside' AND ${visitCopySql("m")} THEN 1 ELSE 0 END AS VisitCopy, m.MovementId, m.AttendanceId, m.Kind, m.StartAt, m.EndAt, m.Reason, a.InTime, a.OutTime
            ${movementReview ? ", m.ReviewDecision, m.Cause" : ", NULL AS ReviewDecision, NULL AS Cause"}
     FROM dbo.EmployeeAttendanceMovement m JOIN dbo.EmployeeAttendance a ON a.AttendanceId = m.AttendanceId
     WHERE m.AttendanceId IN (${attendanceIds.map((i) => Number(i)).join(",")}) AND m.EndAt IS NOT NULL
       AND (m.Kind IN (N'LocationOff', N'TrackingLost') OR (m.Kind = N'Outside' AND m.HasVisit = 0))
       ${movementCols === "audit" ? "AND ISNULL(m.AutoDismissed, 0) = 0" : ""}`);
   // A trip outside for work (site visit, client meeting, bank work, material purchase) is duty, not break.
-  const { isWorkReason, loadReasons } = require("./attendanceMovement");
   await loadReasons(pool);
   // HR reviewed a tracking interruption as work → not away time.
   // HR's (or the automatic) decision wins; otherwise a work reason makes a trip duty.
-  return r.recordset.filter((x) => (x.ReviewDecision ? x.ReviewDecision !== "Work" : !(x.Kind === "Outside" && isWorkReason(x.Reason))));
+  // A second copy of a trip that took in an office visit is that same trip: not away time either.
+  return r.recordset.filter((x) => (x.ReviewDecision ? x.ReviewDecision !== "Work" : !(x.Kind === "Outside" && (x.VisitCopy || isWorkReason(x.Reason)))));
 }
 
 /** Computed records for the filters (newest first). `status` filters on the derived status / "flagged". */

@@ -191,7 +191,20 @@ async function closeTrip(pool, trip, at, c) {
 const trackingLostMin = () => require("./hrSettings").get("trackingGapMinutes");
 const seen = new Map(); // employeeId → { platform, at: Date, flagged }
 
-async function recordPoints(pool, employeeId, points, platform) {
+// One employee's uploads are handled one after another. The phone often sends several at once (after a gap it empties
+// its queue); side by side, each would find no open trip and open its own copy of the same trip and visit.
+// In memory is enough: the backend runs as one process.
+const queues = new Map(); // employeeId → the last queued piece of work
+function inTurn(employeeId, work) {
+  const run = (queues.get(employeeId) || Promise.resolve()).then(work);
+  const tail = run.catch(() => {});
+  queues.set(employeeId, tail);
+  tail.then(() => { if (queues.get(employeeId) === tail) queues.delete(employeeId); });
+  return run;
+}
+
+const recordPoints = (pool, employeeId, points, platform) => inTurn(employeeId, () => recordPointsNow(pool, employeeId, points, platform));
+async function recordPointsNow(pool, employeeId, points, platform) {
   const res = await recordPoints_(pool, employeeId, points, platform);
   if (res && res.__lostAttendance) { const id = res.__lostAttendance; delete res.__lostAttendance; await autoReview(pool, id).catch(() => {}); }
   return res;
@@ -324,15 +337,24 @@ async function recordPoints_(pool, employeeId, points, platform) {
 }
 
 /**
+ * SQL condition: this trip outside (alias `m`) is a second copy of a trip that did take in an office visit — same day,
+ * started within two minutes of it and overlapping. Uploads handled side by side (before 30 Dec 2026) could save the
+ * copy without its visit; it is the same journey, so it is neither away time nor something to explain.
+ */
+const visitCopySql = (m) => `EXISTS (SELECT 1 FROM dbo.EmployeeAttendanceMovement cp WHERE cp.AttendanceId = ${m}.AttendanceId AND cp.MovementId <> ${m}.MovementId
+  AND cp.Kind = N'Outside' AND cp.HasVisit = 1 AND ABS(DATEDIFF(second, cp.StartAt, ${m}.StartAt)) <= 120
+  AND cp.StartAt < ISNULL(${m}.EndAt, '9999-12-31') AND ${m}.StartAt < ISNULL(cp.EndAt, '9999-12-31'))`;
+
+/**
  * What the app must ask a reason for: finished Outside trips with no office visit, and any location-off spell (also
  * while still off). Skipped ones are not asked again — HR sees them highlighted.
  */
 async function pending(pool, employeeId) {
   const r = await pool.request().input("E", sql.Int, employeeId).query(`
-    SELECT MovementId, Kind, StartAt, EndAt FROM dbo.EmployeeAttendanceMovement
+    SELECT MovementId, Kind, StartAt, EndAt FROM dbo.EmployeeAttendanceMovement m
     WHERE EmployeeId = @E AND Reason IS NULL AND Skipped = 0 AND StartAt >= DATEADD(day, -7, SYSUTCDATETIME())
       ${(await hasAudit(pool)) ? "AND AutoDismissed = 0" : ""}
-      AND ((Kind = N'Outside' AND EndAt IS NOT NULL AND HasVisit = 0) OR Kind = N'LocationOff'
+      AND ((Kind = N'Outside' AND EndAt IS NOT NULL AND HasVisit = 0 AND NOT ${visitCopySql("m")}) OR Kind = N'LocationOff'
            OR (Kind = N'TrackingLost' AND ${require("./hrSettings").get("askGapReason") === 1 ? "1 = 1" : (await hasReview(pool)) ? "EndAt IS NOT NULL AND ReviewDecision IS NULL" : "1 = 0"}))
     ORDER BY StartAt`);
   return r.recordset.map((x) => ({
@@ -342,7 +364,8 @@ async function pending(pool, employeeId) {
 }
 
 /** The phone's location was switched off (enabled=false) or on again while the employee is punched in. */
-async function locationStatus(pool, employeeId, { enabled, at }) {
+const locationStatus = (pool, employeeId, status) => inTurn(employeeId, () => locationStatusNow(pool, employeeId, status));
+async function locationStatusNow(pool, employeeId, { enabled, at }) {
   const when = at ? new Date(at) : new Date();
   if (Number.isNaN(+when) || +when > Date.now() + 60_000) throw new MovementError("Invalid time.");
   const a = await openAttendance(pool, employeeId);
@@ -441,7 +464,8 @@ async function list(pool, attendanceId) {
     SELECT m.MovementId, m.Kind, m.LocationId, w.LocationName, m.StartAt, m.EndAt, m.HasVisit, m.Reason, m.ReasonAt, m.Skipped
            ${(await hasAudit(pool)) ? `, m.ConfirmNote, m.AutoDismissed, m.DismissNote,
              lb.Lat AS BeforeLat, lb.Lng AS BeforeLng, lb.PointAt AS BeforeAt, lbw.LocationName AS BeforePlace,
-             fa.Lat AS AfterLat, fa.Lng AS AfterLng, fa.PointAt AS AfterAt, faw.LocationName AS AfterPlace` : ""}
+             fa.Lat AS AfterLat, fa.Lng AS AfterLng, fa.PointAt AS AfterAt, faw.LocationName AS AfterPlace,
+             lf.PointAt AS LeftAt, lf.LocationName AS LeftPlace` : ""}
            ${(await hasReview(pool)) ? ", m.Cause, m.ReviewDecision, m.ReviewReason, m.ReviewedBy, m.ReviewedAt" : ""}
     FROM dbo.EmployeeAttendanceMovement m LEFT JOIN dbo.WorkLocationMaster w ON w.LocationId = m.LocationId
     ${(await hasAudit(pool)) ? `
@@ -450,7 +474,10 @@ async function list(pool, attendanceId) {
     LEFT JOIN dbo.WorkLocationMaster lbw ON lbw.LocationId = lb.LocationId
     OUTER APPLY (SELECT TOP 1 CAST(p.Lat AS FLOAT) AS Lat, CAST(p.Lng AS FLOAT) AS Lng, p.PointAt, p.LocationId FROM dbo.EmployeeLocationPoint p
                  WHERE p.AttendanceId = m.AttendanceId AND m.EndAt IS NOT NULL AND p.PointAt >= m.EndAt AND p.Result NOT IN (N'LowAccuracy', N'Ignored', N'Jump') ORDER BY p.PointAt) fa
-    LEFT JOIN dbo.WorkLocationMaster faw ON faw.LocationId = fa.LocationId` : ""}
+    LEFT JOIN dbo.WorkLocationMaster faw ON faw.LocationId = fa.LocationId
+    -- Where the employee was last really seen before a trip: the reading that opened the trip itself never counts.
+    OUTER APPLY (SELECT TOP 1 p.PointAt, w2.LocationName FROM dbo.EmployeeLocationPoint p JOIN dbo.WorkLocationMaster w2 ON w2.LocationId = p.LocationId
+                 WHERE m.Kind = N'Outside' AND p.AttendanceId = m.AttendanceId AND p.PointAt < m.StartAt AND p.Result IN (N'Inside', N'Office') ORDER BY p.PointAt DESC) lf` : ""}
     WHERE m.AttendanceId = @A ORDER BY m.StartAt, m.MovementId`);
   const at = (lat, lng, t, place) => (lat == null ? null : { lat: Number(lat), lng: Number(lng), at: new Date(t).toISOString(), place: place || null });
   return splitTrips(r.recordset.map((x) => ({
@@ -465,6 +492,7 @@ async function list(pool, attendanceId) {
     review: x.ReviewDecision ? { decision: x.ReviewDecision, reason: x.ReviewReason || null, by: x.ReviewedBy || null, at: x.ReviewedAt ? new Date(x.ReviewedAt).toISOString() : null } : null,
     lastBefore: at(x.BeforeLat, x.BeforeLng, x.BeforeAt, x.BeforePlace),
     firstAfter: at(x.AfterLat, x.AfterLng, x.AfterAt, x.AfterPlace),
+    leftFrom: x.LeftAt ? { place: x.LeftPlace || null, at: new Date(x.LeftAt).toISOString() } : null,
     // Needs HR's eye: location switched off, or a trip outside without a reason (skipped or not given).
     alert: x.Kind === "LocationOff" || x.Kind === "TrackingLost" || (x.Kind === "Outside" && !x.HasVisit && !x.Reason && !!x.EndAt && !x.AutoDismissed),
   })));
@@ -476,7 +504,31 @@ async function list(pool, attendanceId) {
  * Each leg is kind "Travel" with from / to places; the visits stay as they are. Display only — nothing is stored.
  */
 const GAP_TOUCH_MS = 2 * 60_000;
-function splitTrips(rows) {
+const COPY_MS = 2 * 60_000;
+/**
+ * Days saved before uploads were handled in turn can hold the same trip or visit two or three times: same kind and
+ * place, started within two minutes of each other and overlapping. One is shown, ending at the earliest end (the first
+ * reading that ended it; the copies were closed by later readings). Trips outside with no office visit are left alone:
+ * each of those is counted, explained and reviewed on its own.
+ */
+function dropCopies(rows) {
+  const from = (m) => Date.parse(m.start), to = (m) => (m.end ? Date.parse(m.end) : Infinity);
+  const visits = rows.filter((m) => m.kind === "Visit");
+  const tookInVisit = (m) => visits.some((v) => from(v) >= from(m) && from(v) <= to(m));
+  const out = [];
+  for (const m of rows) {
+    const can = m.kind === "Visit" || (m.kind === "Outside" && tookInVisit(m));
+    const i = can ? out.findIndex((o) => o.kind === m.kind && (o.locationId ?? o.locationName ?? null) === (m.locationId ?? m.locationName ?? null)
+      && Math.abs(from(o) - from(m)) <= COPY_MS && from(m) < to(o) && from(o) < to(m) && (o.kind === "Visit" || tookInVisit(o))) : -1;
+    if (i < 0) { out.push(m); continue; }
+    const first = to(m) < to(out[i]) ? m : out[i];
+    out[i] = { ...out[i], end: first.end, seconds: first.end ? Math.max(0, Math.round((to(first) - from(out[i])) / 1000)) : null, firstAfter: first.firstAfter, reason: out[i].reason ?? m.reason ?? null };
+  }
+  return out;
+}
+
+function splitTrips(all) {
+  const rows = dropCopies(all);
   const visits = rows.filter((m) => m.kind === "Visit");
   const gaps = rows.filter((m) => m.kind === "TrackingLost" || m.kind === "LocationOff");
   const out = [];
@@ -488,20 +540,28 @@ function splitTrips(rows) {
     if (!inside.length) { out.push(m); continue; }
     // A leg that touches a tracking gap (no location / location off) has no readings to time it: its duration is
     // unknown, not 0 s. Shown as "time unknown", never as a made-up travel time.
-    const leg = (i, from, to, fromPlace, toPlace, label) => {
+    const touchesGap = (f, t) => gaps.some((g) => Date.parse(g.start) <= t + 60_000 && (g.end ? Date.parse(g.end) : Infinity) >= f - GAP_TOUCH_MS);
+    const leg = (i, from, to, fromPlace, toPlace, text) => {
       const f = Date.parse(from), t = to ? Date.parse(to) : Infinity;
-      const unknown = gaps.some((g) => Date.parse(g.start) <= t + 60_000 && (g.end ? Date.parse(g.end) : Infinity) >= f - GAP_TOUCH_MS);
+      const unknown = touchesGap(f, t) || t <= f; // no reading on the way: the time isn't known, it isn't 0 s
+      const label = fromPlace && fromPlace === toPlace ? `Out, then back at ${toPlace}` : text;
       return {
         ...m, kind: "Travel", movementId: m.movementId * 100 + i, tripId: m.movementId, start: from, end: to,
         seconds: to && !unknown ? Math.max(0, Math.round((t - f) / 1000)) : null, timeUnknown: unknown,
-        fromPlace, toPlace, legLabel: unknown ? `${label} (time unknown — tracking gap)` : label, alert: false, hasVisit: true,
+        fromPlace, toPlace, legLabel: unknown ? `${label} (time unknown)` : label, alert: false, hasVisit: true,
       };
     };
-    const home = m.lastBefore?.place || "office";
-    out.push(leg(0, m.start, inside[0].start, home, inside[0].locationName, `Travel to ${inside[0].locationName ?? "another office"}`));
+    const home = m.leftFrom?.place || m.lastBefore?.place || "office";
+    const first = inside[0], arrived = Date.parse(first.start);
+    // The first usable reading of the trip was already inside the office: the employee set off some time after they were
+    // last seen, so the travel is shown from then (leftAfter), unless a tracking gap makes that a guess.
+    const late = Date.parse(m.start) >= arrived && m.leftFrom && Date.parse(m.leftFrom.at) < arrived && !touchesGap(Date.parse(m.leftFrom.at), arrived);
+    if (!(Date.parse(m.start) >= arrived && home === first.locationName))
+      out.push({ ...leg(0, late ? m.leftFrom.at : m.start, first.start, home, first.locationName, `Travel to ${first.locationName ?? "another office"}`), leftAfter: !!late });
     inside.forEach((v, i) => {
       const next = inside[i + 1];
       if (!v.end) return; // still at this office
+      if (next && Date.parse(next.start) < Date.parse(v.end)) return; // offices overlap: no travel in between
       if (next) out.push(leg(i + 1, v.end, next.start, v.locationName, next.locationName, `Travel to ${next.locationName ?? "another office"}`));
       else if (m.end) out.push(leg(i + 1, v.end, m.end, v.locationName, m.firstAfter?.place || home, `Travel back to ${m.firstAfter?.place || home}`));
       else out.push(leg(i + 1, v.end, null, v.locationName, null, "Outside — not at an office"));
@@ -687,4 +747,4 @@ async function trackingEvent(pool, employeeId, event) {
     .query("UPDATE dbo.EmployeeAttendanceMovement SET Cause = @C WHERE AttendanceId = @A AND Kind IN (N'TrackingLost', N'LocationOff') AND EndAt IS NULL");
 }
 
-module.exports = { splitTrips, reasonList, loadReasons, forgetReasons, autoReview, autoDecision, trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };
+module.exports = { visitCopySql, splitTrips, inTurn, reasonList, loadReasons, forgetReasons, autoReview, autoDecision, trackingEvent, hasReview, WORK_REASONS, isWorkReason, sites, sweepTrackingLost, startTrackingLostSweep, forgetLocations, myVisits, recordPoints, pending, locationStatus, skip, giveReason, closeAll, list, points, MovementError, classify };

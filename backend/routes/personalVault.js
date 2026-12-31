@@ -43,6 +43,19 @@ const upload = multer({
   limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB per file — no type restriction
 });
 
+// The mobile apps upload through expo/fetch, which percent-encodes the multipart filename ("unknown 2.jpeg" arrives
+// as "unknown%202.jpeg") and multer keeps it as sent. Decode it when it is valid percent-encoding; anything else
+// (a browser upload, a name that merely contains "%") is kept as it came.
+function uploadedName(name) {
+  const raw = String(name || "file");
+  if (!/%[0-9A-Fa-f]{2}/.test(raw)) return raw;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 const SALT_ROUNDS = 12;
 const UNLOCK_TOKEN_TTL = "30m";
 
@@ -161,7 +174,7 @@ router.post("/upload", upload.array("file", 20), async (req, res) => {
         .request()
         .input("OwnerId", sql.Int, uid)
         .input("FolderName", sql.NVarChar(200), folderName)
-        .input("FileName", sql.NVarChar(300), f.originalname)
+        .input("FileName", sql.NVarChar(300), uploadedName(f.originalname))
         .input("MimeType", sql.NVarChar(150), f.mimetype || null)
         .input("FileSize", sql.Int, f.size)
         .input("FileData", sql.VarBinary(sql.MAX), f.buffer).query(`
@@ -169,7 +182,7 @@ router.post("/upload", upload.array("file", 20), async (req, res) => {
           OUTPUT INSERTED.Id
           VALUES (@OwnerId, @FolderName, @FileName, @MimeType, @FileSize, @FileData)
         `);
-      inserted.push({ id: result.recordset[0].Id, filename: f.originalname });
+      inserted.push({ id: result.recordset[0].Id, filename: uploadedName(f.originalname) });
     }
     res.json({ folderName, files: inserted, hasPassword: !!folder?.PasswordHash });
   } catch (err) {

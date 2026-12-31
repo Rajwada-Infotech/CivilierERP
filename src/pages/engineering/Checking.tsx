@@ -137,17 +137,18 @@ const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePage
               </div>
             )}
           </div>
-          <div className="overflow-x-auto">
+          {/* Scrolls inside its own box so the checks row stays on top while the piles scroll under it. */}
+          <div className="overflow-auto max-h-[calc(100vh-11rem)]">
             <table className="w-full text-sm" style={{ minWidth: 180 + checks.length * 120 }}>
               <thead>
                 <tr>
-                  <th className={`${LBL} text-left px-3 py-2 sticky left-0 bg-card`} style={{ borderBottom: "1px solid hsl(var(--foreground) / 0.25)" }}>{unitWord}</th>
+                  <th className={`${LBL} text-left px-3 py-2 sticky left-0 top-0 z-30 bg-card`} style={{ boxShadow: "inset 0 -1px 0 hsl(var(--foreground) / 0.25)" }}>{unitWord}</th>
                   {checks.map((c, i) => (
-                    <th key={c.checkTypeId} className={`${LBL} text-left px-3 py-2 whitespace-nowrap`} style={{ borderBottom: "1px solid hsl(var(--foreground) / 0.25)" }} title={c.isActive ? undefined : "Inactive in Check Master"}>
+                    <th key={c.checkTypeId} className={`${LBL} text-left px-3 py-2 whitespace-nowrap sticky top-0 z-20 bg-card`} style={{ boxShadow: "inset 0 -1px 0 hsl(var(--foreground) / 0.25)" }} title={c.isActive ? undefined : "Inactive in Check Master"}>
                       <span className="tabular-nums">{i + 1}</span> · <span className={c.isActive ? "text-foreground" : ""}>{c.name}</span>
                     </th>
                   ))}
-                  <th className={`${LBL} text-right px-3 py-2`} style={{ borderBottom: "1px solid hsl(var(--foreground) / 0.25)" }}>Material</th>
+                  <th className={`${LBL} text-right px-3 py-2 sticky top-0 z-20 bg-card`} style={{ boxShadow: "inset 0 -1px 0 hsl(var(--foreground) / 0.25)" }}>Material</th>
                 </tr>
               </thead>
               <tbody>
@@ -155,10 +156,10 @@ const LineGrid: React.FC<{ detail: LineDetail; rights: ReturnType<typeof usePage
                   <React.Fragment key={u.id}>
                   {/* A line broken down by type in the BOQ: a band at the start of each type. */}
                   {u.type && u.type !== list[i - 1]?.type && (
-                    <tr className="border-b border-foreground/25 bg-foreground/[0.03]">
-                      <td colSpan={checks.length + 2} className="px-3 py-1.5 sticky left-0">
-                        <span className={`${LBL} text-foreground`}>{u.type}</span>
-                        <span className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground ml-2">
+                    <tr>
+                      <td colSpan={checks.length + 2} className="px-3 pt-4 pb-2 bg-muted border-y border-foreground/40">
+                        <span className="font-heading text-sm font-bold uppercase tracking-[0.06em] text-foreground">{u.type}</span>
+                        <span className="font-heading text-xs font-semibold tabular-nums text-muted-foreground ml-2.5">
                           {(detail.line.breakdown.find((b) => b.type === u.type)?.count ?? rows.filter((x) => x.type === u.type).length).toLocaleString("en-IN")} nos
                         </span>
                       </td>

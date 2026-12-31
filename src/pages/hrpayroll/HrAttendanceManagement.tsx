@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarCheck, Loader2, Pencil, Plus, Trash2, Save } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { useBackMemory, useOnChange, useSaveBackMemory } from "@/hooks/useBackMemory";
 import { usePageRights } from "@/hooks/usePageRights";
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
 import { hrCard, HR_FIELD, HR_HEAD, HR_LBL, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
@@ -245,39 +246,6 @@ function TrackingReview({ items, attendanceId, canEdit }: { items: AttendanceMov
   );
 }
 
-export function MovementLog({ items }: { items: AttendanceMovement[] }) {
-  return (
-    <div className="bg-card p-4" style={{ border: HR_RULE }}>
-      <p className={`${HR_HEAD} mb-3`}>Movement while on duty <span className="text-xs text-muted-foreground font-normal normal-case tracking-normal">— from the app's location</span></p>
-      {!items.length && <p className="text-sm text-muted-foreground">No movement recorded yet. Trips outside the office, visits to other offices and location-off times appear here when the employee uses the Employee Portal App 1.1.0 or newer.</p>}
-      {items.length > 0 && (
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead><tr className={`${HR_LBL} text-left`}><th className="py-1.5 pr-3">What</th><th className="py-1.5 pr-3">From</th><th className="py-1.5 pr-3">To</th><th className="py-1.5 pr-3">Time</th><th className="py-1.5">Reason</th></tr></thead>
-          <tbody>
-            {items.map((m) => (
-              <tr key={m.movementId} className={`border-t border-foreground/10 align-top ${m.alert ? "bg-amber-500/10" : ""} ${m.autoDismissed ? "opacity-60" : ""}`}>
-                <td className="py-2 pr-3">{m.kind === "TrackingLost" ? <span className="text-destructive font-semibold">Tracking stopped (app closed)</span> : m.kind === "LocationOff" ? <span className="text-destructive font-semibold">Location turned off</span> : m.kind === "Visit" ? <span><b>{m.locationName ?? "Other office"}</b> <span className="text-xs text-muted-foreground">visit</span></span> : m.kind === "Travel" ? <span className="text-sky-700 dark:text-sky-400 font-semibold">{m.legLabel}{m.fromPlace ? <span className="block text-[0.6875rem] font-normal text-muted-foreground">from {m.fromPlace}</span> : null}</span> : <span className="text-amber-700 dark:text-amber-400 font-semibold">Outside office</span>}
-                  {m.confirmNote && m.kind !== "Travel" && <span className="block max-w-[22rem] text-[0.6875rem] font-normal text-muted-foreground">Confirmed: {m.confirmNote}</span>}</td>
-                <td className="py-2 pr-3 tabular-nums">{fmtTimeIst(m.start)}</td>
-                <td className="py-2 pr-3 tabular-nums">{m.end ? fmtTimeIst(m.end) : <span className="text-muted-foreground">{m.kind === "LocationOff" || m.kind === "TrackingLost" ? "still off" : "still there"}</span>}</td>
-                <td className="py-2 pr-3 tabular-nums">{m.seconds != null ? fmtDuration(m.seconds) : "—"}</td>
-                <td className="py-2">{m.autoDismissed ? <span className="text-muted-foreground">Ignored — {m.dismissNote ?? "GPS drift"}</span>
-                  : m.kind === "Visit" ? <span className="text-muted-foreground">Office visit</span>
-                  : m.kind === "Travel" ? <span className="text-muted-foreground">{m.reason ?? "Travel between offices"}</span>
-                  : m.reason ?? (m.hasVisit ? <span className="text-muted-foreground">Went to another office</span>
-                  : m.skipped ? <span className="text-destructive font-semibold">Skipped — no reason given</span>
-                  : m.end || m.kind === "LocationOff" || m.kind === "TrackingLost" ? <span className="text-destructive">Reason not given yet</span> : "—")}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      )}
-    </div>
-  );
-}
-
 const POINT_TONE: Record<string, string> = { Inside: "text-emerald-700 dark:text-emerald-400", Outside: "text-amber-700 dark:text-amber-400", Office: "text-sky-700 dark:text-sky-400",
   Uncertain: "text-muted-foreground", LowAccuracy: "text-destructive", Jump: "text-destructive", Ignored: "text-muted-foreground" };
 /** Every GPS point of the day with its accuracy, distance and how it was judged (why a trip was or was not confirmed). */
@@ -401,12 +369,11 @@ export function RecordDetail({ id, canEdit }: { id: number; canEdit: boolean }) 
               <span className="text-xs text-muted-foreground">{[rec.companyName, rec.department, rec.projectName].filter(Boolean).join(" · ") || "—"}</span>
             </div>
 
-            <DayTimeline rec={rec} movements={data?.movements ?? []} />
+            <DayTimeline rec={rec} movements={data?.movements ?? []} points={data?.points} />
 
             <PunchEvidence rec={rec} />
 
             <TrackingReview items={data?.movements ?? []} attendanceId={id} canEdit={canEdit} />
-            <MovementLog items={data?.movements ?? []} />
             <LocationPointsLog points={data?.points ?? []} />
 
             {canEdit && (
@@ -584,6 +551,18 @@ function AddRecordDialog({ initial, onClose, onAdded }: { initial: { date: strin
   );
 }
 
+/** The dates of a period button. */
+function presetRange(p: Exclude<Preset, "custom">, today: string) {
+  if (p === "today") return { from: today, to: today };
+  if (p === "week") return { from: periodRange("weekly", today).from, to: today };
+  if (p === "month") return { from: periodRange("monthly", today).from, to: today };
+  return periodRange("monthly", addDays(periodRange("monthly", today).from, -1));
+}
+interface Kept {
+  preset: Preset; from: string; to: string; employeeId: string; companyId: string; department: string; projectId: string; status: string;
+  search: string; moreFilters: boolean; view: View; pgDays: number; pgEmp: number; pageSize: number;
+}
+
 export default function HrAttendanceManagement({ embedded = false, statusRows = [], markedByHr, alerts }: {
   embedded?: boolean; statusRows?: DayStatusRow[]; markedByHr?: React.ReactNode; alerts?: React.ReactNode;
 } = {}) {
@@ -594,17 +573,19 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const [params] = useSearchParams();
   const dayParam = params.get("day");
 
-  const [preset, setPreset] = useState<Preset>("month");
-  const [from, setFrom] = useState(periodRange("monthly", today).from);
-  const [to, setTo] = useState(today);
-  const [employeeId, setEmployeeId] = useState("");
-  const [companyId, setCompanyId] = useState("");
-  const [department, setDepartment] = useState("");
-  const [projectId, setProjectId] = useState("");
-  const [status, setStatus] = useState("");
-  const [search, setSearch] = useState("");
-  const [moreFilters, setMoreFilters] = useState(false);
-  const [view, setView] = useState<View>(dayParam ? "roll" : "employees");
+  // Back from a day's page returns to the same period, filters, list and page (hooks/useBackMemory.ts).
+  const kept = useBackMemory<Kept>("hr-attendance");
+  const [preset, setPreset] = useState<Preset>(kept?.preset ?? "month");
+  const [from, setFrom] = useState(() => (kept?.preset === "custom" ? kept.from : presetRange(kept?.preset ?? "month", today).from));
+  const [to, setTo] = useState(() => (kept?.preset === "custom" ? kept.to : presetRange(kept?.preset ?? "month", today).to));
+  const [employeeId, setEmployeeId] = useState(kept?.employeeId ?? "");
+  const [companyId, setCompanyId] = useState(kept?.companyId ?? "");
+  const [department, setDepartment] = useState(kept?.department ?? "");
+  const [projectId, setProjectId] = useState(kept?.projectId ?? "");
+  const [status, setStatus] = useState(kept?.status ?? "");
+  const [search, setSearch] = useState(kept?.search ?? "");
+  const [moreFilters, setMoreFilters] = useState(kept?.moreFilters ?? false);
+  const [view, setView] = useState<View>(kept?.view ?? (dayParam ? "roll" : "employees"));
   // A day opens as its own page (timeline, movement, correction).
   const navigate = useNavigate();
   const openDay = (id: number) => navigate(`/hr-payroll/attendance-day/${id}`);
@@ -616,10 +597,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
 
   const applyPreset = (p: Preset) => {
     setPreset(p);
-    if (p === "today") { setFrom(today); setTo(today); }
-    if (p === "week") { setFrom(periodRange("weekly", today).from); setTo(today); }
-    if (p === "month") { setFrom(periodRange("monthly", today).from); setTo(today); }
-    if (p === "lastMonth") { const r = periodRange("monthly", addDays(periodRange("monthly", today).from, -1)); setFrom(r.from); setTo(r.to); }
+    if (p !== "custom") { const r = presetRange(p, today); setFrom(r.from); setTo(r.to); }
   };
 
   const filters: HrFilters = useMemo(() => ({
@@ -631,10 +609,12 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const { data: opts } = useQuery({ queryKey: ["hr-attendance-filters"], queryFn: getHrFilterOptions });
   // Server-side paging (one page at a time). One employee's days stay a single list (≤ ~31 a month) so their
   // week-off / holiday / absent rows can be merged in.
-  const [pgDays, setPgDays] = useState(1);
-  const [pgEmp, setPgEmp] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  useEffect(() => { setPgDays(1); setPgEmp(1); }, [filters, search]);
+  const [pgDays, setPgDays] = useState(kept?.pgDays ?? 1);
+  const [pgEmp, setPgEmp] = useState(kept?.pgEmp ?? 1);
+  const [pageSize, setPageSize] = useState(kept?.pageSize ?? 20);
+  // A changed filter starts at page 1; the first render keeps the page it came back to.
+  useOnChange([filters, search], () => { setPgDays(1); setPgEmp(1); });
+  useSaveBackMemory("hr-attendance", { preset, from, to, employeeId, companyId, department, projectId, status, search, moreFilters, view, pgDays, pgEmp, pageSize } satisfies Kept);
   const searchQ = search.trim();
   const daysPaged = !employeeId;
   const { data: recPage, isFetching: f1 } = useQuery({ queryKey: ["hr-attendance", "records-page", filters, pgDays, pageSize, searchQ], placeholderData: keepPreviousData,
@@ -1014,5 +994,5 @@ export function DayMovement({ employeeId, date }: { employeeId: number; date: st
     return /permission|forbidden|access|403/i.test(msg) ? <p className="text-sm text-muted-foreground">Movement is visible to users with the Punch details right.</p> : <p className="text-sm text-destructive">{msg}</p>;
   }
   if (id == null) return <p className="text-sm text-muted-foreground">No punch on this day, so no movement.</p>;
-  return <MovementLog items={recQ.data?.movements ?? []} />;
+  return recQ.data?.record ? <DayTimeline rec={recQ.data.record} movements={recQ.data.movements ?? []} points={recQ.data.points} /> : null;
 }

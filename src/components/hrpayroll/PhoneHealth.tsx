@@ -3,7 +3,7 @@
 // notifications, app version). Worst first, so HR knows whose phone settings to fix.
 import { fmtMinutes } from "@/lib/attendanceFormat";
 import { ServerPager } from "@/components/ServerPager";
-import { useEffect, useState } from "react";
+import { useBackState, useOnChange } from "@/hooks/useBackMemory";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getPhoneHealth } from "@/api/employeeAttendanceApi";
 import { HR_FIELD, HR_LBL } from "@/components/hrpayroll/HrUi";
@@ -16,10 +16,10 @@ const Mark = ({ ok, label }: { ok: boolean | null | undefined; label: string }) 
 );
 
 export function PhoneHealth() {
-  const [days, setDays] = useState(30);
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(20);
-  useEffect(() => setPage(1), [days]);
+  const [days, setDays] = useBackState("phones-days", 30);
+  const [page, setPage] = useBackState("phones-page", 1);
+  const [size, setSize] = useBackState("phones-size", 20);
+  useOnChange(days, () => setPage(1));
   const { data, isLoading } = useQuery({ queryKey: ["hr-attendance", "phone-health", days, page, size], placeholderData: keepPreviousData, queryFn: () => getPhoneHealth(days, page, size) });
   const rows = data?.rows ?? [];
   const bad = data?.summary?.bad ?? 0;

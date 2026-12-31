@@ -90,7 +90,7 @@ export interface LocationPointAudit {
 }
 export interface AttendanceMovement {
   movementId: number;
-  kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost" | "Travel"; legLabel?: string | null; timeUnknown?: boolean; fromPlace?: string | null; toPlace?: string | null;
+  kind: "Outside" | "Visit" | "LocationOff" | "TrackingLost" | "Travel"; legLabel?: string | null; timeUnknown?: boolean; /** Travel shown from the last time the employee was seen, no reading on the way. */ leftAfter?: boolean; fromPlace?: string | null; toPlace?: string | null;
   locationId: number | null;
   locationName: string | null;
   start: string;

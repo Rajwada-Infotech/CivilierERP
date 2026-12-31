@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, expect, it, vi } from "vitest";
 import { getNoPunchDays } from "@/api/employeeAttendanceApi";
+import { clearBackMemory } from "@/hooks/useBackMemory";
 import { NotMarkedDays } from "./NotMarkedDays";
 
 const row = (date: string, employeeId: number, employeeName: string, o = {}) => ({ date, employeeId, employeeName, employeeCode: `E${employeeId}`, companyName: "Co", department: "Site", state: "Absent", note: "No punch", marked: null, needsAction: false, ...o });
@@ -9,8 +11,9 @@ vi.mock("@/api/employeeAttendanceApi", async (real) => ({ ...(await real<object>
   row("2026-12-29", 1, "Asha", { needsAction: true }), row("2026-12-28", 1, "Asha", { marked: "Absent", note: "Marked by HR" }), row("2026-12-28", 2, "Bimal", { state: "Leave", note: "Sick leave" }), row("2026-12-27", 2, "Bimal", { state: "Week off", note: null })]) }));
 
 const onAdd = vi.fn();
-const ui = (o = {}) => <QueryClientProvider client={client}><NotMarkedDays from="2026-12-01" to="2026-12-29" search="" canEdit onAdd={onAdd} {...o} /></QueryClientProvider>;
+const ui = (o = {}) => <QueryClientProvider client={client}><MemoryRouter><NotMarkedDays from="2026-12-01" to="2026-12-29" search="" canEdit onAdd={onAdd} {...o} /></MemoryRouter></QueryClientProvider>;
 let client = new QueryClient();
+beforeEach(clearBackMemory);
 
 it("opens on what needs action; HR's status shows in the other groups; Add uses that row's day", async () => {
   client = new QueryClient();
