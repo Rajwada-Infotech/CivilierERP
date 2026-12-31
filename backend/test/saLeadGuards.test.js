@@ -489,6 +489,14 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(src).not.toContain("UPDATE dbo.AccountHeadMaster");
     });
 
+    test("an activity is changed only by who may see it, a sent message never, and what each person did is not for a salesperson", () => {
+      const src = read("routes/saLeadActivities.js");
+      expect(src.match(/await changeable\(pool, req, id\)/g)).toHaveLength(2);
+      expect(src).toContain("if (found.Sent) return res.status(409)");
+      expect(src).toContain("if (!isSaAdmin(req) && !isSaTeamLead(req)) return res.status(403)");
+      expect(src).toContain('applyWorkScope(request, req, "a.CreatedBy")');
+    });
+
     test("a switched-off user is not picked for a lead", () => {
       expect(read("services/saDistributionEngine.js")).toContain("ISNULL(u.discontinue, 0) = 0");
     });

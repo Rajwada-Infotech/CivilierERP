@@ -7,14 +7,6 @@ import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 // A call is logged through /api/sa/inquiry (LeadCallForm), anything else through this endpoint.
 const ACTIVITIES_API = "/api/sa/lead-activities";
 
-export interface LeadActivityPayload {
-  ActivityType: string;
-  Direction?: string | null;
-  Outcome?: string | null;
-  Summary: string;
-  NextFollowupDate?: string | null;
-}
-
 export function useLeadActivityHistory(leadId: number | null | undefined) {
   return useQuery({
     queryKey: ["sa-lead-activity-history", leadId],
@@ -78,30 +70,6 @@ export async function fetchLeadList<T>(query: string): Promise<T> {
   const res = await fetchWithAuth(`/api/sa/leads/list?${query}`);
   if (!res.ok) throw await failure(res, "Couldn't load the leads.");
   return res.json();
-}
-
-export function useLogLeadActivity() {
-  const qc = useQueryClient();
-  const [saving, setSaving] = useState(false);
-
-  const logActivity = async (leadId: number, payload: LeadActivityPayload): Promise<boolean> => {
-    setSaving(true);
-    try {
-      const res = await fetchWithAuth(`${ACTIVITIES_API}/lead/${leadId}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.error || "Couldn't log the activity.");
-      await refreshSa(qc);
-      return true;
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return { logActivity, saving };
 }
 
 export type LeadMessageChannel = "SMS" | "WhatsApp" | "Email";

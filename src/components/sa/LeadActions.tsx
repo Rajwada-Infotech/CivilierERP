@@ -69,7 +69,7 @@ const same = (list: string[]) => list.map((v) => ({ value: v, label: v }));
 // What an outcome says about interest. A call back later doesn't replace an interest already known.
 const interestFrom = (outcome: string, now?: string) =>
   outcome === "Not Interested" ? "NotInterested" : outcome === "Call Back Later" && !now ? "CallBackLater" : "";
-const CONTACT_TYPES = ["Call", "WhatsApp", "Meeting", "Email", "SMS", "Note"];
+export const CONTACT_TYPES = ["Call", "WhatsApp", "Meeting", "Email", "SMS", "Note"];
 const nextDays = () => [["Tomorrow", 1], ["In 3 days", 3], ["Next week", 7]].map(([label, days]) => ({ label: String(label), value: isoDay(Number(days)) }));
 
 /** The one form for what happened with a customer: what it was, what they said, how interested they are and when to call
@@ -164,6 +164,19 @@ export const LeadCallForm: React.FC<{ leadId: number; interest?: string; onLogge
   );
 };
 
+/** Logs what happened with a lead. Without one it asks for the lead first. */
+export const LogDialog: React.FC<{ lead?: ActionLead & { Classification?: string }; onClose: () => void }> = ({ lead, onClose }) => {
+  const [picked, setPicked] = useState(lead);
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogHeader><DialogTitle className="font-heading text-base">{!picked ? "Which lead is it for?" : lead ? "Log a call" : "Log activity"}</DialogTitle></DialogHeader>
+        {picked ? <><LeadLine lead={picked} /><LeadCallForm leadId={picked.Id} interest={picked.Classification} onLogged={onClose} /></> : <PickLead closed onPick={setPicked} />}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
 const LeadLine: React.FC<{ lead: ActionLead }> = ({ lead }) => (
   <div className="rounded-lg border border-border bg-muted/30 px-3 py-2">
     <p className="text-sm font-medium text-foreground">{lead.CustomerName}</p>
@@ -204,13 +217,7 @@ export const LeadActionButtons: React.FC<{ lead: ActionLead & { Classification?:
 
       {open === "call" && <CallDialog applicantName={lead.CustomerName || ""} mobile={lead.Mobile!} onClose={close} />}
       {open === "visit" && <ScheduleVisitDialog lead={lead} onClose={close} />}
-      <Dialog open={open === "log"} onOpenChange={(o) => { if (!o) close(); }}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader><DialogTitle className="font-heading text-base">Log a call</DialogTitle></DialogHeader>
-          <LeadLine lead={lead} />
-          <LeadCallForm leadId={lead.Id} interest={lead.Classification} onLogged={close} />
-        </DialogContent>
-      </Dialog>
+      {open === "log" && <LogDialog lead={lead} onClose={close} />}
     </>
   );
 };
