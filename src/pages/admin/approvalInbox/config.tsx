@@ -18,6 +18,8 @@ export interface InboxItem {
   RecordId: string;
   Reference: string | null;
   RecordDate: string | null;
+  /** When the record was entered (a backlog entry can carry a much older document date). */
+  CreatedAt?: string | null;
   Status: string;
   /** CRM bookings: where a send-back may go from its stage, comma-separated, default first (SEND_BACK_TARGETS). */
   SendBackTo?: string | null;

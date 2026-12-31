@@ -210,7 +210,9 @@ const ApprovalInbox: React.FC = () => {
       const pk = projectKey(item);
       countsByProject.set(pk, (countsByProject.get(pk) ?? 0) + 1);
       metaByItem.set(item, {
-        ts: item.RecordDate ? new Date(item.RecordDate).getTime() || 0 : 0,
+        // When the record was entered (its document date only where a module keeps no created time): the Date column
+        // shows it, the date sort and "Oldest waiting" go by it.
+        ts: (item.CreatedAt || item.RecordDate) ? new Date((item.CreatedAt || item.RecordDate)!).getTime() || 0 : 0,
         searchStr: searchText(`${item.Reference ?? ""}\0${String(item.RecordId)}\0${item.SourceTransferDocNo ?? ""}`),
         key: `${item.Module}-${item.RecordId}`,
       });
@@ -342,7 +344,9 @@ const ApprovalInbox: React.FC = () => {
 
   const totalCount = allItems.length;
 
-  // The record that has waited longest (by its own date), for the "Oldest waiting" figure.
+  // The record that has waited longest, for the "Oldest waiting" figure: counted from when it was entered, not its
+  // document date (a backlog receipt dated 2024 but keyed in last week has waited a week). Falls back to the
+  // document date where a module has no created time.
   const oldest = useMemo(() => {
     let best: InboxItem | null = null;
     let bestTs = Infinity;
@@ -491,7 +495,7 @@ const ApprovalInbox: React.FC = () => {
                 <div className="ai-row ai-row-head flex-1 grid gap-2 pl-3 pr-4 py-2.5">
                 {[
                   "Module / Ref",
-                  "Date",
+                  "Entered",
                   "Created by",
                   "Party / Transfer",
                   "Project",
