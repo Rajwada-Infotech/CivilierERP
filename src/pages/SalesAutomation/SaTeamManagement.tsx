@@ -493,11 +493,11 @@ const SaTeamManagement: React.FC = () => {
       {tab === "limits" && <LimitsTab canSet={isAdmin && canDoAction("sa-teams", "edit")} />}
 
       {tab === "teams" && <>
-      {isAdmin && freeLeads === 0 && (
+      {isAdmin && options.data && freeLeads === 0 && (
         <div role="note" className="flex gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3">
           <Info size={16} className="text-muted-foreground shrink-0 mt-0.5" aria-hidden />
           <p className="text-sm text-muted-foreground">
-            Every team lead already heads a team, so a new team can't be saved yet. Give another user the <span className="text-foreground font-medium">Sales Team Lead</span> role in Users, then add the team here.
+            {leads.length ? "Every team lead already heads a team, so a new team can't be saved yet. Give another user the" : "There is no team lead yet. Give a user the"} <span className="text-foreground font-medium">Sales Team Lead</span> role in Users, then add the team here.
           </p>
         </div>
       )}
