@@ -22,7 +22,7 @@
   "dependencies": {
     "@hyzyla/pdfium": "^3.0.1",
     "adbkit-apkreader": "^3.2.0",
-    "axios": "^1.20.0",
+    "axios": "^1.22.0",
     "bcrypt": "^6.0.0",
     "compression": "^1.8.1",
     "cors": "^2.8.6",
@@ -95,7 +95,10 @@
     "proxy-addr": ">=2.0.8",
     "@azure/msal-node": "^7.1.1",
     "follow-redirects": ">=1.16.2",
-    "minimatch@>=7": "^11.0.1",
-    "glob@>=9": "^14.0.2"
+    "minimatch@>=7": "^11.0.26",
+    "glob@>=9": "^15.0.14",
+    "@rushstack/node-core-library": {
+      "semver": "^7.8.6"
+    }
   }
 }

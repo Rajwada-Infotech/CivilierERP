@@ -19,7 +19,7 @@ export const LEAD_STAGES: LeadStage[] = [
   { key: "New",            label: "New",             hint: "Awaiting a rep",        path: "/sales-automation/distribution",    hex: "#64748b", boardClass: "border-slate-400 bg-slate-50 dark:bg-slate-900/30" },
   { key: "Assigned",       label: "Assigned",        hint: "Not yet called",        path: "/sales-automation/leads",           hex: "#3b82f6", boardClass: "border-blue-400 bg-blue-50 dark:bg-blue-900/20" },
   { key: "Contacted",      label: "Contacted",       hint: "First call done",       path: "/sales-automation/lead-activities", hex: "#eab308", boardClass: "border-yellow-400 bg-yellow-50 dark:bg-yellow-900/20" },
-  { key: "FollowUp",       label: "Follow Up",       hint: "Calls in progress",     path: "/sales-automation/followups",       hex: "#f97316", boardClass: "border-orange-400 bg-orange-50 dark:bg-orange-900/20" },
+  { key: "FollowUp",       label: "Follow Up",       hint: "Calls in progress",     path: "/sales-automation/calls",           hex: "#f97316", boardClass: "border-orange-400 bg-orange-50 dark:bg-orange-900/20" },
   { key: "VisitScheduled", label: "Visit Scheduled", hint: "Site visit booked",     path: "/sales-automation/site-visits",     hex: "#a855f7", boardClass: "border-purple-400 bg-purple-50 dark:bg-purple-900/20" },
   { key: "Visited",        label: "Visited",         hint: "Ready to close",        path: "/sales-automation/site-visits",     hex: "#6366f1", boardClass: "border-indigo-400 bg-indigo-50 dark:bg-indigo-900/20" },
   { key: "Converted",      label: "Converted",       hint: "In CRM leads pool",     path: "/crm/leads",                        hex: "#14b8a6", boardClass: "border-teal-400 bg-teal-50 dark:bg-teal-900/20" },
@@ -54,3 +54,17 @@ export const sourceLabel = (s: unknown) => LEAD_SOURCES.find((x) => x.value === 
 // SaLead.Classification values — how interested the customer is. Labels and
 // colours come from StatusBadge (getStatusLabel / getStatusClasses).
 export const LEAD_CLASSIFICATIONS = ["Hot", "Warm", "Cold", "NotInterested", "CallBackLater"];
+
+// SaDistributionRule.Method values — how a rule shares out the leads.
+export const RULE_METHODS: Record<string, { label: string; hint: string; cls: string }> = {
+  RoundRobin: { label: "Take turns", hint: "Each new lead goes to the next member in order.", cls: "bg-blue-500/10 text-blue-600" },
+  Weighted: { label: "Weighted", hint: "Members get leads in proportion to their weight (2 gets twice as many as 1).", cls: "bg-purple-500/10 text-purple-600" },
+  Manual: { label: "Manual", hint: "Nothing is assigned automatically — leads wait on the Distribution page.", cls: "bg-muted text-muted-foreground" },
+};
+export interface DistributionRule {
+  Id: number; Level: number; ScopeType: string; ScopeId?: number; Method: string; IsActive: boolean;
+  ScopeCampaignName?: string; ScopeTeamLeadName?: string; members: { UserId: number; UserName: string; Weight: number }[];
+}
+/** Whose leads a rule is for. */
+export const ruleScope = (r: Pick<DistributionRule, "ScopeType" | "ScopeId" | "ScopeCampaignName" | "ScopeTeamLeadName">) =>
+  r.ScopeType === "Global" ? "All leads" : r.ScopeType === "Campaign" ? `Campaign: ${r.ScopeCampaignName || r.ScopeId}` : `Team lead: ${r.ScopeTeamLeadName || r.ScopeId}`;

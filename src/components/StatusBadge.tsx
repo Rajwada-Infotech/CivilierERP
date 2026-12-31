@@ -481,6 +481,12 @@ const STATUS_CONFIG: Record<
     classes:
       "bg-emerald-500/10 text-emerald-600 border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/25",
   },
+  NoShow: {
+    label: "Didn't come",
+    icon: XCircle,
+    classes:
+      "bg-orange-500/10 text-orange-600 border-orange-500/25 dark:bg-orange-500/10 dark:text-orange-400 dark:border-orange-500/25",
+  },
   Rescheduled: {
     label: "Rescheduled",
     icon: PackageSearch,

@@ -1375,6 +1375,7 @@ export default function MaterialExpenseBooking() {
       // intentionally detaching a document still falls through correctly.
       ESourceType: effectiveSourceKind ?? (isDirectPartyMode ? "TOD" : null),
       ESourceId: effectiveSourceId,
+      SaCampaignId: isDirectPartyMode ? (form.campaignId ?? null) : null,
       // Present only when multiple GRNs (same PO) were combined into this
       // one invoice — see ExpenseBooking/invoiceLinking.ts.
       ...(selectedDoc?.linkedGrnIds && selectedDoc.linkedGrnIds.length > 1

@@ -6,7 +6,7 @@ import { useTheme, isLightTheme } from "@/contexts/ThemeContext";
 export const ACCENT = "#e6195d"; // sales-automation — see the module palette in index.css
 
 interface SalesAutoShellProps {
-  title: string;
+  title: React.ReactNode;
   subtitle?: string;
   breadcrumbs?: string[];
   action?: React.ReactNode;
@@ -30,7 +30,7 @@ export const SalesAutoShell: React.FC<SalesAutoShellProps> = ({
         <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
         {subtitle && <p className="text-sm text-muted-foreground mt-1">{subtitle}</p>}
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="shrink-0 max-w-full">{action}</div>}
     </header>
     <div className="space-y-6">{children}</div>
   </div>
@@ -88,7 +88,8 @@ export const SalesAutoGlassCard: React.FC<{
       />
 
       <div className="relative z-10 p-4">
-        <div className="flex items-start justify-between gap-2 mb-3">
+        {/* On a phone the label needs the whole width, so the icon sits above it. */}
+        <div className="flex flex-col-reverse sm:flex-row items-start justify-between gap-2 mb-3">
           <p
             className="text-[0.625rem] font-heading font-semibold uppercase tracking-widest"
             style={{ color: accentColor, opacity: 0.85 }}

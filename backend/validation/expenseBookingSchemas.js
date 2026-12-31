@@ -154,6 +154,8 @@ const expenseBookingBodySchema = z.object({
     z.coerce.date().optional(),
   ),
   EAdditionalCharges: optJsonPassthrough,
+  // Marketing campaign an "Other Expenses" bill is for. null clears it; left out, an edit keeps it.
+  SaCampaignId: z.coerce.number().int().positive().nullable().optional(),
   ECostCenter: optStr(200),
   EGLAccount: optStr(200),
   // AccountHeadMaster.LHeadId (LHeadType='GL') for the GL account chosen

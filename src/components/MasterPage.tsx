@@ -276,6 +276,8 @@ interface MasterPageProps {
    */
   onPrint?: (row: RecordWithId) => void;
   rowActions?: (row: RecordWithId, data: RecordWithId[]) => React.ReactNode;
+  /** Keep the Actions column in view while a wide table scrolls sideways under it. */
+  pinActions?: boolean;
   /** Clicking a row (outside its buttons, links and inputs) calls this, e.g. to show the row's details. */
   onRowClick?: (row: RecordWithId) => void;
   /** Extra classes for a row, e.g. a tint by status. */
@@ -331,6 +333,11 @@ interface MasterPageProps {
    * (existing always-open behavior, unchanged for every other page).
    */
   collapsibleAddForm?: boolean;
+  /**
+   * For a page that shows the form only when asked (with `hideTable`): called after a save, on Cancel, and by the
+   * Close button this puts in the form's header.
+   */
+  onFormClose?: () => void;
   /** Label of the button that opens a collapsed add form (default "New Entry"). */
   addButtonLabel?: string;
   /** Word before the title on the new-record form ("Add" by default; Legal uses "New"). */
@@ -378,6 +385,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
   ownRowButtons,
   onPrint,
   rowActions,
+  pinActions = false,
   onRowClick,
   rowClassName,
   canCreate = true,
@@ -390,6 +398,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
   isEditLocked,
   isDeleteLocked,
   collapsibleAddForm = false,
+  onFormClose,
   addButtonLabel = "New Entry",
   addWord = "Add",
   statusTabs = false,
@@ -618,6 +627,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
         toast.success(`${title.replace(/ Master$/, "")} updated`);
         setForm({ ...getDefaults(fields), ...(externalFormPatch ?? {}) });
         if (collapsibleAddForm) setFormOpen(false);
+        onFormClose?.();
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : "Failed to save. Please try again.",
@@ -648,6 +658,11 @@ export const MasterPage: React.FC<MasterPageProps> = ({
             : {}),
         });
         if (collapsibleAddForm) setFormOpen(false);
+        if (onFormClose) {
+          // Gone from the page before the draft effect below could clear it.
+          try { localStorage.removeItem(draftKey); } catch { /* no storage, no draft */ }
+          onFormClose();
+        }
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : "Failed to save. Please try again.",
@@ -710,6 +725,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
     setEditingId(null);
     setErrors({});
     if (collapsibleAddForm) setFormOpen(false);
+    if (editingId !== null) onFormClose?.();
   };
 
   const defaults = { ...getDefaults(fields), ...(externalFormPatch ?? {}) };
@@ -838,6 +854,11 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                     : "Fill in the details to create a new record."}
             </p>
           </div>
+          {onFormClose && (
+            <button type="button" onClick={onFormClose} className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-semibold border border-border text-muted-foreground hover:bg-muted hover:text-foreground">
+              <X size={12} /> Close
+            </button>
+          )}
           {collapsibleAddForm && editingId === null && (
             <button
               onClick={() => setFormOpen((v) => !v)}
@@ -1278,7 +1299,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                       </th>
                     );
                   })}
-                  <th className="px-4 py-3 text-right text-[0.625rem] font-heading uppercase tracking-widest text-muted-foreground">
+                  <th className={`${pinActions ? "sticky right-0 z-10 bg-card px-2 sm:px-4" : "px-4"} py-3 text-right text-[0.625rem] font-heading uppercase tracking-widest text-muted-foreground`}>
                     Actions
                   </th>
                 </tr>
@@ -1360,7 +1381,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                           )}
                         </td>
                       ))}
-                      <td className="px-4 py-3">
+                      <td className={pinActions ? "sticky right-0 z-10 bg-card px-2 sm:px-4 py-3" : "px-4 py-3"}>
                         <div className="flex items-center justify-end gap-1">
                           {deleteConfirmId === row._id ? (
                             <>

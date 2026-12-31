@@ -2,8 +2,12 @@ import React, { useId, useMemo, useState } from "react";
 import { Search, X, Trash2, AlertTriangle, Info } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa, useAddressFilters } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
+import { SaTabs } from "@/components/sa/SaTabs";
+import { inputCls, leadBtn } from "@/components/sa/LeadActions";
+import { plural, rupees, SummaryBand } from "@/components/sa/saCells";
 import { usePageRights } from "@/hooks/usePageRights";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { translateError } from "@/lib/translateError";
@@ -208,8 +212,167 @@ const issuesOf = (row: RecordWithId) => {
   return out;
 };
 
+// ─── Monthly targets ─────────────────────────────────────────────────────────
+
+interface Goal { Bookings: number | null; Value: number | null; FromMonth?: string }
+interface Targeted { Id: number; Name: string; Target: Goal | null; Booked: number; BookedValue: number; LastThree: number }
+interface TargetPerson extends Targeted { Email?: string }
+interface TargetTeam extends Targeted { TeamLeadName: string; Own: Goal | null; members: TargetPerson[] }
+interface Targets { month: string; teams: TargetTeam[]; noTeam: TargetPerson[] }
+
+const monthName = (m: string) => new Date(`${m.slice(0, 7)}-01T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+const nextMonth = (m: string, by: number) => { const [y, n] = m.split("-").map(Number); const d = new Date(Date.UTC(y, n - 1 + by, 1)); return d.toISOString().slice(0, 7); };
+const goalKey = (kind: "TeamId" | "UserId", id: number) => `${kind}:${id}`;
+const goalText = (g: Goal | null) => [g?.Bookings != null && plural(g.Bookings, "booking"), g?.Value != null && rupees(g.Value)].filter(Boolean).join(" · ");
+
+const TargetsTab: React.FC<{ canSet: boolean }> = ({ canSet }) => {
+  const qc = useQueryClient();
+  const { get: param, change } = useAddressFilters();
+  const month = param("month");
+  // Only what was changed is sent, so the others keep the month their target started in.
+  const [edits, setEdits] = useState<Record<string, { Bookings?: string; Value?: string }>>({});
+  const [saving, setSaving] = useState(false);
+  const { data, error } = useQuery<Targets>({ queryKey: ["sa-targets", month], queryFn: () => get(`${API}/targets${month ? `?month=${month}` : ""}`), staleTime: 30_000 });
+  if (error) return <p className="text-sm text-destructive">{(error as Error).message}</p>;
+  if (!data) return <p className="text-sm text-muted-foreground">Loading targets…</p>;
+
+  const go = (by: number) => { setEdits({}); change({ month: nextMonth(data.month, by) }); };
+  const changed = Object.keys(edits).length;
+  const goals = data.teams.map((t) => t.Target).concat(data.noTeam.map((p) => p.Target));
+  const sum = (k: "Bookings" | "Value") => (goals.some((g) => g?.[k] != null) ? goals.reduce((n, g) => n + Number(g?.[k] ?? 0), 0) : null);
+  const total = goalText({ Bookings: sum("Bookings"), Value: sum("Value") });
+  const everyone = [...data.teams, ...data.noTeam];
+  const done = everyone.reduce((n, x) => n + x.Booked, 0);
+  const people = [...data.teams.flatMap((t) => t.members), ...data.noTeam];
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const all: { key: string; goal: Goal | null }[] = [
+        ...data.teams.map((t) => ({ key: goalKey("TeamId", t.Id), goal: t.Own })), ...people.map((p) => ({ key: goalKey("UserId", p.Id), goal: p.Target }))];
+      const rows = Object.entries(edits).map(([key, e]) => {
+        const [kind, id] = key.split(":");
+        const was = all.find((x) => x.key === key)?.goal;
+        return { [kind]: Number(id), Bookings: e.Bookings ?? was?.Bookings ?? null, Value: e.Value ?? was?.Value ?? null };
+      });
+      await send(`${API}/targets`, "PUT", { month: data.month, rows });
+      toast.success("Targets saved");
+      await refreshSa(qc);
+      setEdits({});
+    } catch (e) { toast.error((e as Error).message); } finally { setSaving(false); }
+  };
+  const box = (key: string, goal: Goal | null, k: "Bookings" | "Value", of: string, hint?: number | null) => (
+    <input type="number" inputMode="numeric" min="0" step={k === "Bookings" ? "1" : "any"} disabled={!canSet}
+      value={edits[key]?.[k] ?? (goal?.[k] == null ? "" : String(goal[k]))} placeholder={hint != null ? String(hint) : "—"}
+      aria-label={`${k === "Bookings" ? "Bookings" : "Booking value"} target of ${of}`}
+      onChange={(e) => setEdits((x) => ({ ...x, [key]: { ...x[key], [k]: e.target.value } }))}
+      className={`${inputCls} tabular-nums text-right ${edits[key]?.[k] !== undefined ? "border-primary" : ""}`} />
+  );
+  const row = (key: string, x: Targeted, goal: Goal | null, sub: string, team?: TargetTeam) => (
+    <div key={key} className={`grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_7rem_10rem_8rem_8rem] items-center gap-x-3 gap-y-2 px-4 py-2.5 border-t border-border ${team ? "bg-muted/40" : ""}`}>
+      <div className="col-span-2 sm:col-span-1 min-w-0">
+        <p className={`truncate text-sm ${team ? "font-semibold" : "sm:pl-4"} text-foreground`}>{x.Name}</p>
+        <p className={`truncate text-xs text-muted-foreground ${team ? "" : "sm:pl-4"}`}>{sub}</p>
+      </div>
+      <label className="text-xs text-muted-foreground"><span className="sm:hidden">Bookings</span>{box(key, goal, "Bookings", x.Name, team && !team.Own ? team.Target?.Bookings : null)}</label>
+      <label className="text-xs text-muted-foreground"><span className="sm:hidden">Booking value (₹)</span>{box(key, goal, "Value", x.Name, team && !team.Own ? team.Target?.Value : null)}</label>
+      <p className="text-sm tabular-nums sm:text-right"><span className="sm:hidden text-xs text-muted-foreground">Booked </span>{x.Booked}{x.BookedValue > 0 && <span className="text-xs text-muted-foreground"> · {rupees(x.BookedValue)}</span>}</p>
+      <p className="text-sm tabular-nums text-right text-muted-foreground"><span className="sm:hidden text-xs">Last 3 months </span>{x.LastThree}</p>
+    </div>
+  );
+  return (
+    <div className="space-y-4">
+      <SummaryBand title={monthName(data.month)} lines={[
+        total ? `Target: ${total}` : "No target set for this month",
+        `${plural(done, "booking")} so far`,
+      ]}>
+        <div className="col-span-2 flex items-center gap-2">
+          <button type="button" onClick={() => go(-1)} className="min-h-9 rounded-lg border border-slate-600 px-3 text-xs hover:bg-slate-800">{monthName(nextMonth(data.month, -1))}</button>
+          <button type="button" onClick={() => go(1)} className="min-h-9 rounded-lg border border-slate-600 px-3 text-xs hover:bg-slate-800">{monthName(nextMonth(data.month, 1))}</button>
+        </div>
+      </SummaryBand>
+      <p className="text-xs text-muted-foreground">A target stays in force every month until you change it. Leave a team empty to add up its people's targets. Leaving everything empty is fine.</p>
+      <section className="rounded-xl border border-border bg-card overflow-hidden">
+        <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_7rem_10rem_8rem_8rem] gap-x-3 px-4 py-2 text-xs font-medium text-muted-foreground">
+          <span>Team or person</span><span className="text-right">Bookings</span><span className="text-right">Booking value (₹)</span><span className="text-right">Booked</span><span className="text-right">Last 3 months</span>
+        </div>
+        {data.teams.map((t) => (
+          <React.Fragment key={t.Id}>
+            {row(goalKey("TeamId", t.Id), t, t.Own, `${t.TeamLeadName}${!t.Own && goalText(t.Target) ? ` · people add up to ${goalText(t.Target)}` : ""}`, t)}
+            {t.members.map((p) => row(goalKey("UserId", p.Id), p, p.Target, p.Email ?? ""))}
+          </React.Fragment>
+        ))}
+        {data.noTeam.length > 0 && <p className="border-t border-border bg-muted/40 px-4 py-2 text-sm font-semibold">Not in a team</p>}
+        {data.noTeam.map((p) => row(goalKey("UserId", p.Id), p, p.Target, p.Email ?? ""))}
+        {!everyone.length && <p className="border-t border-border p-6 text-sm text-muted-foreground">No teams or salespeople yet.</p>}
+      </section>
+      {canSet && changed > 0 && (
+        <div className="sticky bottom-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 shadow-lg">
+          <p className="mr-auto text-sm">{plural(changed, "target")} changed from {monthName(data.month)}</p>
+          <button type="button" onClick={() => setEdits({})} className={leadBtn}>Undo</button>
+          <button type="button" disabled={saving} onClick={save} className="min-h-9 px-4 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">{saving ? "Saving…" : "Save targets"}</button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ─── Limits of the advice, flags and reports ───────────────────────────────────────────
+
+interface Limit { key: string; group: string; label: string; note: string; unit: string; min: number; max: number; usual: number; value: number }
+/** An hour of the day in words: 10 is "10:00 am", 24 "12:00 midnight". */
+const hourText = (h: number) => (h % 24 === 0 ? "12:00 midnight" : h === 12 ? "12:00 noon" : `${h % 12}:00 ${h < 12 ? "am" : "pm"}`);
+const LimitsTab: React.FC<{ canSet: boolean }> = ({ canSet }) => {
+  const qc = useQueryClient();
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const { data, error } = useQuery<Limit[]>({ queryKey: ["sa-limits"], queryFn: () => get(`${API}/limits`), staleTime: 30_000 });
+  if (error) return <p className="text-sm text-destructive">{(error as Error).message}</p>;
+  if (!data) return <p className="text-sm text-muted-foreground">Loading limits…</p>;
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await send(`${API}/limits`, "PUT", Object.fromEntries(Object.entries(edits).map(([k, v]) => [k, Number(v)])));
+      toast.success("Limits saved");
+      await refreshSa(qc);
+      setEdits({});
+    } catch (err) { toast.error((err as Error).message); } finally { setSaving(false); }
+  };
+  return (
+    <form onSubmit={save} className="space-y-4">
+      <p className="text-sm text-muted-foreground">These decide what the advice, flags and reports say. Nothing is stopped or blocked by them. The site visit reminder hours decide when customers are messaged, in India time.</p>
+      {[...new Set(data.map((l) => l.group))].map((group) => <section key={group} className="divide-y divide-border rounded-xl border border-border bg-card">
+        <h2 className="bg-muted/40 px-4 py-2 text-sm font-semibold text-foreground">{group}</h2>
+        {data.filter((l) => l.group === group).map((l) => (
+          <label key={l.key} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+            <span className="min-w-0 flex-1 basis-64">
+              <span className="block text-sm font-medium text-foreground">{l.label}</span>
+              <span className="block text-xs text-muted-foreground">{l.note} Usual: {l.unit === "time" ? hourText(l.usual) : `${l.usual}${l.unit === "%" ? "%" : ` ${l.unit}`}`}.</span>
+            </span>
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+              {l.unit === "time" ? (
+                <select disabled={!canSet} value={edits[l.key] ?? String(l.value)} onChange={(e) => setEdits((x) => ({ ...x, [l.key]: e.target.value }))} className={`${inputCls} w-36 tabular-nums`}>
+                  {Array.from({ length: l.max - l.min + 1 }, (_, i) => l.min + i).map((h) => <option key={h} value={h}>{hourText(h)}</option>)}
+                </select>
+              ) : <><input type="number" min={l.min} max={l.max} step="1" required disabled={!canSet} value={edits[l.key] ?? String(l.value)}
+                onChange={(e) => setEdits((x) => ({ ...x, [l.key]: e.target.value }))} className={`${inputCls} w-24 text-right tabular-nums`} />
+              <span className="w-10">{l.unit}</span></>}
+            </span>
+          </label>
+        ))}
+      </section>)}
+      {canSet && <button type="submit" disabled={saving || !Object.keys(edits).length} className="min-h-9 px-4 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">{saving ? "Saving…" : "Save limits"}</button>}
+    </form>
+  );
+};
+
+const TABS = [{ key: "teams", label: "Teams" }, { key: "targets", label: "Monthly Targets" }, { key: "limits", label: "Limits" }] as const;
+
 const SaTeamManagement: React.FC = () => {
   usePageRights("sa-teams");
+  const { get: param, change } = useAddressFilters();
+  const tab = TABS.find((t) => t.key === param("tab"))?.key ?? "teams";
   const { canDoAction } = useAuth();
   const qc = useQueryClient();
   const [deleting, setDeleting] = useState<RecordWithId | null>(null);
@@ -288,11 +451,7 @@ const SaTeamManagement: React.FC = () => {
     },
   ];
 
-  const refresh = () => Promise.all([
-    qc.invalidateQueries({ queryKey: ["sa-teams"] }),
-    qc.invalidateQueries({ queryKey: ["sa-team-options"] }),
-    qc.invalidateQueries({ queryKey: ["sa-dashboard"] }),
-  ]);
+  const refresh = () => refreshSa(qc);
 
   const onDataEvent = async (event: DataChangeEvent) => {
     const body = (r: Record<string, unknown>) => ({
@@ -335,11 +494,16 @@ const SaTeamManagement: React.FC = () => {
       title="Teams"
       subtitle={`${rows.length} team${rows.length === 1 ? "" : "s"} · ${salespeople.length - notInTeam} of ${salespeople.length} salespeople in a team${notInTeam ? ` · ${notInTeam} not in any team` : ""}`}
     >
-      {isAdmin && freeLeads === 0 && (
+      <SaTabs tabs={[...TABS]} active={tab} onChange={(key) => change({ tab: key === "teams" ? "" : key, month: "" })} />
+      {tab === "targets" && <TargetsTab canSet={isAdmin && canDoAction("sa-teams", "edit")} />}
+      {tab === "limits" && <LimitsTab canSet={isAdmin && canDoAction("sa-teams", "edit")} />}
+
+      {tab === "teams" && <>
+      {isAdmin && options.data && freeLeads === 0 && (
         <div role="note" className="flex gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3">
           <Info size={16} className="text-muted-foreground shrink-0 mt-0.5" aria-hidden />
           <p className="text-sm text-muted-foreground">
-            Every team lead already heads a team, so a new team can't be saved yet. Give another user the <span className="text-foreground font-medium">Sales Team Lead</span> role in Users, then add the team here.
+            {leads.length ? "Every team lead already heads a team, so a new team can't be saved yet. Give another user the" : "There is no team lead yet. Give a user the"} <span className="text-foreground font-medium">Sales Team Lead</span> role in Users, then add the team here.
           </p>
         </div>
       )}
@@ -415,6 +579,8 @@ const SaTeamManagement: React.FC = () => {
           ],
         }}
       />
+
+      </>}
 
       <AlertDialog open={!!deleting} onOpenChange={(o) => { if (!o && !busy) setDeleting(null); }}>
         <AlertDialogContent>

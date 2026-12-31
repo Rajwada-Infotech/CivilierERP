@@ -29,6 +29,7 @@ export function InvoiceAllocation({ previewRecord}: Pick<SectionProps, "previewR
             { label: "Vendor Invoice No", value: previewRecord.vendorInvoiceNo, mono: true },
             { label: "Vendor Invoice Date", value: previewRecord.vendorInvoiceDate },
             { label: "Cost Centre", value: previewRecord.costCenter },
+            { label: "Marketing Campaign", value: previewRecord.campaignName },
             // Expense Head is rendered separately below — either its
             // full nested chart-of-accounts path (single legacy
             // EGLAccountId) or a multi-row breakdown (new

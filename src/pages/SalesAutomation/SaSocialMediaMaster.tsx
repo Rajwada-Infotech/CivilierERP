@@ -1,6 +1,7 @@
 import React from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { refreshSa } from "@/hooks/useLeadActivities";
 import { toast } from "sonner";
 import { SalesAutoShell, SalesAutoGlassCard } from "@/components/sa/SalesAutoShell";
 import { StatusCell, TitleCell } from "@/components/sa/saCells";
@@ -200,7 +201,7 @@ const SaSocialMediaMaster: React.FC = () => {
       if (!res.ok) throw new Error((await res.json()).error || "Couldn't delete the platform.");
       toast.success("Platform deleted");
     }
-    await queryClient.invalidateQueries({ queryKey: ["sa-social-media"] });
+    await refreshSa(queryClient);
   };
 
   if (isLoading || error) return (
@@ -257,7 +258,7 @@ const SaSocialMediaMaster: React.FC = () => {
               </Link>
             ),
             activeAdCount: (value, row) => (
-              <Link to={`/sales-automation/ads?platformId=${row._id}`} className="text-primary hover:underline">
+              <Link to={`/sales-automation/campaigns?tab=ads&platformId=${row._id}`} className="text-primary hover:underline">
                 {String(value)} ad{value === 1 ? "" : "s"} →
               </Link>
             ),
