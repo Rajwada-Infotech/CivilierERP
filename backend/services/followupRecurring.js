@@ -63,8 +63,28 @@ function periodFor(frequency, ymd) {
   throw new FollowupError(`Unknown frequency "${frequency}"`);
 }
 
-/** When the "ends soon" reminder goes: a day at 5 pm, a week on Saturday 10 am, a month two days before, 10 am. */
-function dueReminderAt(frequency, period) {
+/** "HH:mm" of a TIME column (mssql hands it over as a Date on 1 Jan 1970 UTC) or of an "HH:mm[:ss]" string; null if unset. */
+function hhmm(v) {
+  if (v == null || v === "") return null;
+  if (v instanceof Date) return `${String(v.getUTCHours()).padStart(2, "0")}:${String(v.getUTCMinutes()).padStart(2, "0")}`;
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(v));
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
+}
+
+/**
+ * When the "still pending" reminder goes. The task's own reminder when it has one: that time each day (Daily), that
+ * weekday and time (Weekly, 1 = Monday … 7 = Sunday) or that day of the month and time (Monthly; a short month uses
+ * its last day). Otherwise the standard one: a day at 5 pm, a week on Saturday 10 am, a month two days before, 10 am.
+ */
+function dueReminderAt(frequency, period, reminder = null) {
+  const time = hhmm(reminder?.time);
+  if (time) {
+    const [hh, mm] = time.split(":").map(Number);
+    if (frequency === "Daily") return istAt(period.start, hh, mm);
+    const day = Math.max(1, Number(reminder.day) || 1);
+    const length = Math.round((parseYmd(period.end) - parseYmd(period.start)) / 86400000) + 1;
+    return istAt(addDays(period.start, Math.min(day, length) - 1), hh, mm);
+  }
   if (frequency === "Daily") return istAt(period.end, 17);
   if (frequency === "Weekly") return istAt(addDays(period.end, -1), 10);
   return istAt(addDays(period.end, -2), 10);
@@ -149,7 +169,7 @@ async function sendReminders(pool, { now = new Date() } = {}) {
   const today = istToday(now);
   const rows = (await pool.request().input("Today", sql.Date, today).query(`
     SELECT e.Id, e.AssigneeId, e.PeriodStart, e.PeriodEnd, e.Status,
-           e.OpenReminderAt, e.DueReminderAt, e.MissedNoticeAt, t.Title, t.Frequency
+           e.OpenReminderAt, e.DueReminderAt, e.MissedNoticeAt, t.Title, t.Frequency, t.ReminderTime, t.ReminderDay
     FROM dbo.FollowUpRecurringEntry e
     JOIN dbo.FollowUpRecurringTask t ON t.Id = e.TaskId
     WHERE (e.Status = N'Pending' AND e.PeriodStart <= @Today AND (e.OpenReminderAt IS NULL OR e.DueReminderAt IS NULL))
@@ -169,8 +189,10 @@ async function sendReminders(pool, { now = new Date() } = {}) {
       }
       continue;
     }
-    const dueAt = dueReminderAt(e.Frequency, period);
-    if (!e.OpenReminderAt && now >= openReminderAt(period) && await claim(pool, e.Id, "OpenReminderAt", now)) {
+    const dueAt = dueReminderAt(e.Frequency, period, { time: e.ReminderTime, day: e.ReminderDay });
+    // A task's own reminder set before 9 am on the period's first day: the opening reminder goes at that time instead.
+    const openAt = Math.min(openReminderAt(period).getTime(), dueAt.getTime());
+    if (!e.OpenReminderAt && now.getTime() >= openAt && await claim(pool, e.Id, "OpenReminderAt", now)) {
       // Opened after its "ends soon" time (a task set up late in the day): one reminder says both.
       const late = now >= dueAt;
       if (late) await claim(pool, e.Id, "DueReminderAt", now);
@@ -403,7 +425,7 @@ async function transferTask(pool, { taskId, userId, toUserId, reason, mayActForA
 
 module.exports = {
   FREQUENCIES, FollowupError, REF_TYPE, PHOTO_RE,
-  istToday, periodFor, periodLabel, dueReminderAt, openReminderAt, toYmd, addDays,
+  istToday, periodFor, periodLabel, dueReminderAt, openReminderAt, toYmd, addDays, hhmm,
   generateEntries, closeEndedEntries, sendReminders, runFollowupRecurringJob, submitUpdate, correctMissing,
   addFollowUp, transferTask, moveTask, wordCount, MAX_REASON_WORDS,
 };

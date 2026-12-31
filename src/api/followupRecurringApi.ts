@@ -95,9 +95,16 @@ export interface RecurringTask {
   isActive: boolean;
   createdAt: string;
   createdByName: string | null;
+  /** Its own reminder: "HH:mm" (India time) and, for Weekly, 1 = Monday … 7 = Sunday; for Monthly, 1–31. */
+  reminderTime: string | null;
+  reminderDay: number | null;
   counts: { updated: number; notUpdated: number; missing: number; pending: number };
   current: { id: number; status: EntryStatus; label: string } | null;
 }
+
+/** A repeating task's number: RTK + its id to six digits, the same way the database numbers one-off tasks
+ * (TSK000001 from theirs), so every repeating task has one from the moment it exists. */
+export const recurringTaskNo = (id: number) => `RTK${String(id).padStart(6, "0")}`;
 
 export interface TaskInput {
   title: string;
@@ -108,6 +115,8 @@ export interface TaskInput {
   startDate?: string;
   endDate: string | null;
   isActive?: boolean;
+  reminderTime?: string | null;
+  reminderDay?: number | null;
 }
 
 async function json<T>(res: Response, fallback: string): Promise<T> {
