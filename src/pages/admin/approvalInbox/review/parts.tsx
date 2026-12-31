@@ -171,10 +171,11 @@ export const RATING_META: Record<string, { label: string; cls: string }> = {
 export const FormField: React.FC<{ label: string; value: React.ReactNode; accent?: boolean }> = ({ label, value, accent }) => (
   <div className="min-w-0">
     <p className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mb-1.5">{label}</p>
-    <div className={`text-[0.8125rem] font-medium text-foreground px-3 py-2.5 break-words min-h-[38px] flex items-center border ${
+    <div className={`text-[0.8125rem] font-medium text-foreground px-3 py-2.5 break-words [overflow-wrap:anywhere] min-h-[38px] flex items-center border ${
       accent ? "border-foreground font-semibold" : "border-foreground/25"
     }`}>
-      {value ?? <span className="text-muted-foreground/40">—</span>}
+      {/* min-w-0 so a long value wraps inside the box instead of running past it */}
+      <span className="min-w-0">{value ?? <span className="text-muted-foreground/40">—</span>}</span>
     </div>
   </div>
 );
