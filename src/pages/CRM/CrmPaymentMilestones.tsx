@@ -584,7 +584,7 @@ const CrmPaymentMilestones: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             <SentBackPanel chip />
             <Link to="/crm/demands" className={MATRIX_BTN}><Send size={13} /> Demands Desk</Link>
             <button type="button" onClick={refreshQueue} disabled={ledgerFetching || summaryFetching} className={MATRIX_BTN} title="Refresh totals and bookings" aria-label="Refresh">
@@ -833,7 +833,7 @@ const CrmPaymentMilestones: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             {rights.canEdit && !bookingClosed && needsResync && (
               <button type="button" onClick={handleResyncSchedule} disabled={resyncing} className={MATRIX_BTN}>
                 <RefreshCw size={13} className={resyncing ? "animate-spin" : ""} /> {resyncing ? "Resyncing…" : "Resync schedule"}
@@ -961,7 +961,7 @@ const CrmPaymentMilestones: React.FC = () => {
             </div>
 
             {rights.canEdit && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                 {canManuallyApplyOnAccount && firstApplicableDeposit && nextOutstandingMilestone ? (
                   <button type="button" onClick={() => openApplyDialog(firstApplicableDeposit, nextOutstandingMilestone)} className={MATRIX_BTN_BRAND}>
                     Apply on-account ({fmtShort(Math.min(onAccountBalance, nextMilestoneBalance))}) <ArrowRight size={13} />

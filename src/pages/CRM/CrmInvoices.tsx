@@ -378,7 +378,7 @@ const CrmInvoices: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             <SentBackPanel chip />
             <Link to="/crm/demands" className={GRID_BTN}><Send size={13} /> Demands Desk</Link>
             {rights.canCreate && (
@@ -696,7 +696,7 @@ const CrmInvoices: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             {b.StatementDue ? (
               <button type="button" onClick={() => downloadStatement(b)} className={GRID_BTN_BRAND}>
                 <Download size={13} /> Final statement

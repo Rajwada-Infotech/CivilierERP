@@ -515,7 +515,7 @@ const CrmAgreement: React.FC = () => {
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
               <button type="button" onClick={backToList} className={MATRIX_BTN}><ArrowLeft size={13} /> All agreements</button>
               <button type="button" onClick={() => navigate(`/crm/bookings?view=${a.BookingId}`)} className={MATRIX_BTN}><ExternalLink size={13} /> Open Booking</button>
               {canWork && a.Status === CrmStatus.DRAFT && !bookingGone && <button type="button" onClick={() => openEdit(a)} className={MATRIX_BTN}><Pencil size={13} /> Edit Details</button>}
@@ -898,7 +898,7 @@ const CrmAgreement: React.FC = () => {
                         </p>
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                       <button type="button" onClick={() => navigate("/crm/legal-milestones")} className={MATRIX_BTN}>
                         <ExternalLink size={13} />
                         <span>Legal Milestones</span>
