@@ -18,6 +18,7 @@ import {
   FREQUENCIES, correctMissing, createRecurringTask, getMissedLog, getRecurringTasks, getTaskEntries, updateRecurringTask,
   type Frequency, type RecurringEntry, type RecurringTask,
 } from "@/api/followupRecurringApi";
+import { RecurringReminderInput, emptyReminder, reminderBody, reminderProblem, type ReminderValue } from "./recurring/RecurringReminderInput";
 import { EntryMark, PhotoDialog } from "./recurring/parts";
 import { HistoryDialog as TaskStoryDialog, TransferDialog } from "./recurring/TaskDialogs";
 import { DIALOG, INP, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TH, fmtDay, fmtWhen } from "./recurring/sheet";
@@ -30,8 +31,8 @@ async function fetchUsers(): Promise<{ id: number; name: string }[]> {
 }
 
 // ── Set up / edit a task ─────────────────────────────────────────────────────
-interface Form { title: string; description: string; frequency: Frequency; assigneeId: string; parentTaskId: string; startDate: string; endDate: string; isActive: boolean }
-const emptyForm = (): Form => ({ title: "", description: "", frequency: "Daily", assigneeId: "", parentTaskId: "", startDate: istToday(), endDate: "", isActive: true });
+interface Form { title: string; description: string; frequency: Frequency; assigneeId: string; parentTaskId: string; startDate: string; endDate: string; isActive: boolean; reminder: ReminderValue }
+const emptyForm = (): Form => ({ title: "", description: "", frequency: "Daily", assigneeId: "", parentTaskId: "", startDate: istToday(), endDate: "", isActive: true, reminder: emptyReminder() });
 
 /** The ids of a task and every task under it, at any depth (none of them can be its parent). */
 function selfAndBelow(all: RecurringTask[], id: number): Set<number> {
@@ -60,6 +61,7 @@ export function TaskDialog({ open, task, onClose, onSaved }: { open: boolean; ta
       title: task.title, description: task.description, frequency: task.frequency, assigneeId: String(task.assigneeId),
       parentTaskId: task.parentTaskId != null ? String(task.parentTaskId) : "",
       startDate: task.startDate, endDate: task.endDate ?? "", isActive: task.isActive,
+      reminder: { time: task.reminderTime ?? "", day: task.reminderDay != null ? String(task.reminderDay) : "" },
     } : emptyForm());
   }
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -69,11 +71,14 @@ export function TaskDialog({ open, task, onClose, onSaved }: { open: boolean; ta
     if (!form.assigneeId) return void toast.error("Choose who the task is assigned to.");
     if (!form.startDate) return void toast.error("Choose the start date.");
     if (form.endDate && form.endDate < form.startDate) return void toast.error("The end date is before the start date.");
+    const reminderError = reminderProblem(form.frequency, form.reminder);
+    if (reminderError) return void toast.error(reminderError);
     setBusy(true);
     try {
       const body = {
         title: form.title.trim(), description: form.description.trim(), assigneeId: Number(form.assigneeId),
         parentTaskId: form.parentTaskId ? Number(form.parentTaskId) : null, endDate: form.endDate || null,
+        ...reminderBody(form.frequency, form.reminder),
       };
       if (task) await updateRecurringTask(task.id, { ...body, isActive: form.isActive });
       else await createRecurringTask({ ...body, frequency: form.frequency, startDate: form.startDate });
@@ -111,6 +116,9 @@ export function TaskDialog({ open, task, onClose, onSaved }: { open: boolean; ta
             </div>
           )}
           <p className="text-[0.6875rem] text-muted-foreground">Daily: every day · Weekly: Monday to Sunday · Monthly: the calendar month (India time).</p>
+        </div>
+        <div className="space-y-1"><span className={`block ${LBL}`}>Reminder</span>
+          <RecurringReminderInput frequency={form.frequency} value={form.reminder} onChange={(v) => set("reminder", v)} />
         </div>
         <div className="space-y-1"><span className={`block ${LBL}`}>Assigned to *</span>
           <SearchableSelect sheet value={form.assigneeId} onChange={(v) => set("assigneeId", v)} placeholder="Choose a person"
