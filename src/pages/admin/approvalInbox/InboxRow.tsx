@@ -11,6 +11,11 @@ import { ApprovalReviewPanel } from "../ApprovalReviewPanel";
 import { InboxItem, MODULE_CONFIG, SUB_GATE_SUFFIX, sendBackChoicesFor, needsBankReview, REVIEW_INSTEAD_LABEL, openInModulePath, fmtDate, fmtAmount, getEffectiveAmount } from "./config";
 
 
+// The Date column shows when the record was entered and, under it, the document's own date when that differs (a
+// backlog entry keyed in today for a 2024 receipt). Null when the two are the same day or there's no created time.
+const docDateIfDifferent = (item: InboxItem): string | null =>
+  item.CreatedAt && item.RecordDate && fmtDate(item.CreatedAt) !== fmtDate(item.RecordDate) ? fmtDate(item.RecordDate) : null;
+
 const LBL = "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground";
 const RULE = "1px solid hsl(var(--foreground))";
 const KEY = "font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
@@ -254,7 +259,9 @@ export const InboxRow: React.FC<{
           ) : (
             <span className="truncate">{party}</span>
           )}
-          <span className="shrink-0">{fmtDate(item.RecordDate)}</span>
+          <span className="shrink-0">
+            {docDateIfDifferent(item) ? `Entered ${fmtDate(item.CreatedAt)} · doc ${docDateIfDifferent(item)}` : fmtDate(item.CreatedAt || item.RecordDate)}
+          </span>
         </div>
 
         {item.CreatedByName && (
@@ -323,8 +330,11 @@ export const InboxRow: React.FC<{
         <div className="ai-meta">
         {/* Col 2 — Date */}
         <div className="ai-c-date">
-          <span className="ai-label block font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mb-0.5">Date</span>
-          <p className="text-xs font-medium text-foreground">{fmtDate(item.RecordDate)}</p>
+          <span className="ai-label block font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mb-0.5">Entered</span>
+          <p className="text-xs font-medium text-foreground" title={docDateIfDifferent(item) ? "Entered" : undefined}>{fmtDate(item.CreatedAt || item.RecordDate)}</p>
+          {docDateIfDifferent(item) && (
+            <p className="text-[0.6875rem] text-muted-foreground mt-0.5 whitespace-nowrap" title="The document's own date">Doc {docDateIfDifferent(item)}</p>
+          )}
         </div>
 
         {/* Col 3 — Created by */}
