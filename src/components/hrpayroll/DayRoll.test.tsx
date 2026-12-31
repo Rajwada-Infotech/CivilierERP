@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearBackMemory } from "@/hooks/useBackMemory";
 import { DayRoll } from "./DayRoll";
 import { TodayAttendance } from "@/pages/hrpayroll/HrPayrollDashboard";
 
@@ -14,7 +15,7 @@ const Where = () => <p data-testid="at">{useLocation().pathname + useLocation().
 const show = (ui: React.ReactNode) => render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>{ui}<Where /></MemoryRouter></QueryClientProvider>);
 const onAdd = vi.fn(), onOpenDay = vi.fn();
 const list = (o = {}) => show(<DayRoll start="Absent" search="" canEdit onAdd={onAdd} onOpenDay={onOpenDay} {...o} />);
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); clearBackMemory(); });
 
 describe("today's attendance on the dashboard", () => {
   it.each([["Present today", "present"], ["Absent today", "absent"]])("%s opens that list", async (label, day) => {

@@ -1,10 +1,10 @@
 // Attendance Records → "Not marked": the employee-days without a punch in the chosen period. It opens on the ones that need
 // action (nothing explains them); the other groups show what HR marked, leave, week off and holidays.
-import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { getNoPunchDays, type NoPunchRow } from "@/api/employeeAttendanceApi";
 import { fmtDateIst } from "@/lib/attendanceFormat";
+import { useBackState, useOnChange } from "@/hooks/useBackMemory";
 import { ServerPager } from "@/components/ServerPager";
 import { HR_LBL, HR_NUM, HR_RULE, hrCard } from "@/components/hrpayroll/HrUi";
 import { KEY_LINE } from "@/components/sheet/sheetParts";
@@ -21,13 +21,13 @@ const GROUPS: [string, (r: NoPunchRow) => boolean][] = [
 export function NotMarkedDays({ from, to, employeeId, companyId, department, search, canEdit, onAdd }: {
   from: string; to: string; employeeId?: number; companyId?: number; department?: string; search: string; canEdit: boolean; onAdd: (date: string, employeeId: number) => void;
 }) {
-  const [group, setGroup] = useState("Needs action");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [group, setGroup] = useBackState("not-marked-group", "Needs action");
+  const [page, setPage] = useBackState("not-marked-page", 1);
+  const [pageSize, setPageSize] = useBackState("not-marked-size", 20);
   const f = { from, to, employeeId, companyId, department };
   // Always read again on opening: a day may just have been marked in "Marked by HR".
   const { data, isLoading, isError, error } = useQuery({ queryKey: ["hr-attendance", "no-punch", f], queryFn: () => getNoPunchDays(f), refetchOnMount: "always", retry: false });
-  useEffect(() => { setPage(1); }, [from, to, employeeId, companyId, department, search, group]);
+  useOnChange([from, to, employeeId, companyId, department, search, group], () => setPage(1));
 
   const q = search.trim().toLowerCase();
   const found = (data ?? []).filter((r) => !q || `${r.employeeName} ${r.employeeCode ?? ""}`.toLowerCase().includes(q));

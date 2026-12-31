@@ -2,6 +2,7 @@
 // how sure it was, and why it was refused. Uses the page's period, company and search filters. HR can add the attendance
 // when the employee really was at work (that keeps its own audit) and note what they found.
 import { lazy, Suspense, useEffect, useState } from "react";
+import { useBackState, useOnChange } from "@/hooks/useBackMemory";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getPunchAttempts, reviewPunchAttempt, type PunchAttempt } from "@/api/employeeAttendanceApi";
@@ -62,14 +63,14 @@ function Detail({ a, canEdit, onClose, onAdd, onOpenDay }: { a: PunchAttempt; ca
 export function PunchAttempts({ from, to, companyId, search, canEdit, onAdd, onOpenDay }: {
   from: string; to: string; companyId: string; search: string; canEdit: boolean; onAdd: (date: string, employeeId: number) => void; onOpenDay: (attendanceId: number) => void;
 }) {
-  const [status, setStatus] = useState("refused");
-  const [office, setOffice] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(20);
+  const [status, setStatus] = useBackState("attempts-status", "refused");
+  const [office, setOffice] = useBackState("attempts-office", "");
+  const [page, setPage] = useBackState("attempts-page", 1);
+  const [size, setSize] = useBackState("attempts-size", 20);
   const [open, setOpen] = useState<PunchAttempt | null>(null);
-  const [q, setQ] = useState(search);
+  const [q, setQ] = useState(search.trim());
   useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 350); return () => clearTimeout(t); }, [search]);
-  useEffect(() => setPage(1), [from, to, companyId, q, status, office]);
+  useOnChange([from, to, companyId, q, status, office], () => setPage(1));
   const offices = useQuery({ queryKey: ["work-location-master"], queryFn: getWorkLocations, staleTime: 5 * 60_000 });
   const params = { from, to, page: String(page), pageSize: String(size), ...(companyId && { companyId }), ...(q && { q }), ...(status && { status }), ...(office && { locationId: office }) };
   const { data, isLoading, isError, error } = useQuery({ queryKey: ["hr-attendance", "punch-attempts", params], queryFn: () => getPunchAttempts(params), placeholderData: keepPreviousData });

@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarCheck, Loader2, Pencil, Plus, Trash2, Save } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
+import { useBackMemory, useOnChange, useSaveBackMemory } from "@/hooks/useBackMemory";
 import { usePageRights } from "@/hooks/usePageRights";
 import { HrPayrollShell } from "@/components/hrpayroll/HrPayrollShell";
 import { hrCard, HR_FIELD, HR_HEAD, HR_LBL, HR_NUM, HR_RULE } from "@/components/hrpayroll/HrUi";
@@ -550,6 +551,18 @@ function AddRecordDialog({ initial, onClose, onAdded }: { initial: { date: strin
   );
 }
 
+/** The dates of a period button. */
+function presetRange(p: Exclude<Preset, "custom">, today: string) {
+  if (p === "today") return { from: today, to: today };
+  if (p === "week") return { from: periodRange("weekly", today).from, to: today };
+  if (p === "month") return { from: periodRange("monthly", today).from, to: today };
+  return periodRange("monthly", addDays(periodRange("monthly", today).from, -1));
+}
+interface Kept {
+  preset: Preset; from: string; to: string; employeeId: string; companyId: string; department: string; projectId: string; status: string;
+  search: string; moreFilters: boolean; view: View; pgDays: number; pgEmp: number; pageSize: number;
+}
+
 export default function HrAttendanceManagement({ embedded = false, statusRows = [], markedByHr, alerts }: {
   embedded?: boolean; statusRows?: DayStatusRow[]; markedByHr?: React.ReactNode; alerts?: React.ReactNode;
 } = {}) {
@@ -560,17 +573,19 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const [params] = useSearchParams();
   const dayParam = params.get("day");
 
-  const [preset, setPreset] = useState<Preset>("month");
-  const [from, setFrom] = useState(periodRange("monthly", today).from);
-  const [to, setTo] = useState(today);
-  const [employeeId, setEmployeeId] = useState("");
-  const [companyId, setCompanyId] = useState("");
-  const [department, setDepartment] = useState("");
-  const [projectId, setProjectId] = useState("");
-  const [status, setStatus] = useState("");
-  const [search, setSearch] = useState("");
-  const [moreFilters, setMoreFilters] = useState(false);
-  const [view, setView] = useState<View>(dayParam ? "roll" : "employees");
+  // Back from a day's page returns to the same period, filters, list and page (hooks/useBackMemory.ts).
+  const kept = useBackMemory<Kept>("hr-attendance");
+  const [preset, setPreset] = useState<Preset>(kept?.preset ?? "month");
+  const [from, setFrom] = useState(() => (kept?.preset === "custom" ? kept.from : presetRange(kept?.preset ?? "month", today).from));
+  const [to, setTo] = useState(() => (kept?.preset === "custom" ? kept.to : presetRange(kept?.preset ?? "month", today).to));
+  const [employeeId, setEmployeeId] = useState(kept?.employeeId ?? "");
+  const [companyId, setCompanyId] = useState(kept?.companyId ?? "");
+  const [department, setDepartment] = useState(kept?.department ?? "");
+  const [projectId, setProjectId] = useState(kept?.projectId ?? "");
+  const [status, setStatus] = useState(kept?.status ?? "");
+  const [search, setSearch] = useState(kept?.search ?? "");
+  const [moreFilters, setMoreFilters] = useState(kept?.moreFilters ?? false);
+  const [view, setView] = useState<View>(kept?.view ?? (dayParam ? "roll" : "employees"));
   // A day opens as its own page (timeline, movement, correction).
   const navigate = useNavigate();
   const openDay = (id: number) => navigate(`/hr-payroll/attendance-day/${id}`);
@@ -582,10 +597,7 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
 
   const applyPreset = (p: Preset) => {
     setPreset(p);
-    if (p === "today") { setFrom(today); setTo(today); }
-    if (p === "week") { setFrom(periodRange("weekly", today).from); setTo(today); }
-    if (p === "month") { setFrom(periodRange("monthly", today).from); setTo(today); }
-    if (p === "lastMonth") { const r = periodRange("monthly", addDays(periodRange("monthly", today).from, -1)); setFrom(r.from); setTo(r.to); }
+    if (p !== "custom") { const r = presetRange(p, today); setFrom(r.from); setTo(r.to); }
   };
 
   const filters: HrFilters = useMemo(() => ({
@@ -597,10 +609,12 @@ export default function HrAttendanceManagement({ embedded = false, statusRows = 
   const { data: opts } = useQuery({ queryKey: ["hr-attendance-filters"], queryFn: getHrFilterOptions });
   // Server-side paging (one page at a time). One employee's days stay a single list (≤ ~31 a month) so their
   // week-off / holiday / absent rows can be merged in.
-  const [pgDays, setPgDays] = useState(1);
-  const [pgEmp, setPgEmp] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  useEffect(() => { setPgDays(1); setPgEmp(1); }, [filters, search]);
+  const [pgDays, setPgDays] = useState(kept?.pgDays ?? 1);
+  const [pgEmp, setPgEmp] = useState(kept?.pgEmp ?? 1);
+  const [pageSize, setPageSize] = useState(kept?.pageSize ?? 20);
+  // A changed filter starts at page 1; the first render keeps the page it came back to.
+  useOnChange([filters, search], () => { setPgDays(1); setPgEmp(1); });
+  useSaveBackMemory("hr-attendance", { preset, from, to, employeeId, companyId, department, projectId, status, search, moreFilters, view, pgDays, pgEmp, pageSize } satisfies Kept);
   const searchQ = search.trim();
   const daysPaged = !employeeId;
   const { data: recPage, isFetching: f1 } = useQuery({ queryKey: ["hr-attendance", "records-page", filters, pgDays, pageSize, searchQ], placeholderData: keepPreviousData,
