@@ -174,7 +174,7 @@ async function readLimits(pool) {
 router.get("/limits", requirePageRight("sa-teams", "view"), async (_req, res) => {
   try {
     const now = await readLimits(getPool());
-    res.json(Object.entries(SA_LIMITS).map(([key, l]) => ({ key, group: l.group, label: l.label, note: l.note, unit: l.unit, min: l.min, max: l.max, usual: l.value, value: now[key] })));
+    res.json(Object.entries(SA_LIMITS).map(([key, l]) => ({ key, group: l.group, label: l.label, note: l.note, unit: l.unit, min: l.min, max: l.max, after: l.after, usual: l.value, value: now[key] })));
   } catch (e) { fail(res, "GET /limits", e); }
 });
 
@@ -184,6 +184,9 @@ router.put("/limits", requirePageRight("sa-teams", "edit"), async (req, res) => 
     const changes = Object.entries(SA_LIMITS).filter(([k]) => req.body?.[k] !== undefined).map(([k, l]) => ({ k, l, v: Number(req.body[k]) }));
     const bad = changes.find(({ l, v }) => !Number.isInteger(v) || v < l.min || v > l.max);
     if (bad) return res.status(400).json({ error: `${bad.l.label}: give a whole number from ${bad.l.min} to ${bad.l.max}` });
+    const next = { ...(await readLimits(getPool())), ...Object.fromEntries(changes.map(({ k, v }) => [k, v])) };
+    const early = Object.entries(SA_LIMITS).find(([k, l]) => l.after && next[k] <= next[l.after]);
+    if (early) return res.status(400).json({ error: `${early[1].group}: “${early[1].label}” must be later than “${SA_LIMITS[early[1].after].label}”` });
     await inTransaction(getPool(), async (tx) => {
       for (const { k, v } of changes) {
         await tx.request().input("k", sql.NVarChar(50), k).input("v", sql.Decimal(18, 2), v).input("ub", sql.Int, actorId(req) || null).query(`

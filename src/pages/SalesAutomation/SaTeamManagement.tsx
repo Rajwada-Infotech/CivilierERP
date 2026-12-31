@@ -320,6 +320,8 @@ const TargetsTab: React.FC<{ canSet: boolean }> = ({ canSet }) => {
 // ─── Limits of the advice, flags and reports ───────────────────────────────────────────
 
 interface Limit { key: string; group: string; label: string; note: string; unit: string; min: number; max: number; usual: number; value: number }
+/** An hour of the day in words: 10 is "10:00 am", 24 "12:00 midnight". */
+const hourText = (h: number) => (h % 24 === 0 ? "12:00 midnight" : h === 12 ? "12:00 noon" : `${h % 12}:00 ${h < 12 ? "am" : "pm"}`);
 const LimitsTab: React.FC<{ canSet: boolean }> = ({ canSet }) => {
   const qc = useQueryClient();
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -339,19 +341,23 @@ const LimitsTab: React.FC<{ canSet: boolean }> = ({ canSet }) => {
   };
   return (
     <form onSubmit={save} className="space-y-4">
-      <p className="text-sm text-muted-foreground">These decide what the advice, flags and reports say. Nothing is stopped or blocked by them.</p>
+      <p className="text-sm text-muted-foreground">These decide what the advice, flags and reports say. Nothing is stopped or blocked by them. The site visit reminder hours decide when customers are messaged, in India time.</p>
       {[...new Set(data.map((l) => l.group))].map((group) => <section key={group} className="divide-y divide-border rounded-xl border border-border bg-card">
         <h2 className="bg-muted/40 px-4 py-2 text-sm font-semibold text-foreground">{group}</h2>
         {data.filter((l) => l.group === group).map((l) => (
           <label key={l.key} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
             <span className="min-w-0 flex-1 basis-64">
               <span className="block text-sm font-medium text-foreground">{l.label}</span>
-              <span className="block text-xs text-muted-foreground">{l.note} Usual: {l.usual}{l.unit === "%" ? "%" : ` ${l.unit}`}.</span>
+              <span className="block text-xs text-muted-foreground">{l.note} Usual: {l.unit === "time" ? hourText(l.usual) : `${l.usual}${l.unit === "%" ? "%" : ` ${l.unit}`}`}.</span>
             </span>
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
-              <input type="number" min={l.min} max={l.max} step="1" required disabled={!canSet} value={edits[l.key] ?? String(l.value)}
+              {l.unit === "time" ? (
+                <select disabled={!canSet} value={edits[l.key] ?? String(l.value)} onChange={(e) => setEdits((x) => ({ ...x, [l.key]: e.target.value }))} className={`${inputCls} w-36 tabular-nums`}>
+                  {Array.from({ length: l.max - l.min + 1 }, (_, i) => l.min + i).map((h) => <option key={h} value={h}>{hourText(h)}</option>)}
+                </select>
+              ) : <><input type="number" min={l.min} max={l.max} step="1" required disabled={!canSet} value={edits[l.key] ?? String(l.value)}
                 onChange={(e) => setEdits((x) => ({ ...x, [l.key]: e.target.value }))} className={`${inputCls} w-24 text-right tabular-nums`} />
-              <span className="w-10">{l.unit}</span>
+              <span className="w-10">{l.unit}</span></>}
             </span>
           </label>
         ))}

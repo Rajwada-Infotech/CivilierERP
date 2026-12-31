@@ -86,7 +86,8 @@ const LOST_REASONS = ["Price too high", "Bought elsewhere", "Location", "Loan re
 const POOR_LEAD_REASONS = ["Wrong number", "Budget too low", "Only browsing", "Not reachable"];
 
 // The limits Sales Automation works with, changed in Setup (dbo.SaSetting); these values until then. The one list: Setup shows
-// it as it is, with the group each belongs to. `note` says what a limit changes.
+// it as it is, with the group each belongs to. `note` says what a limit changes. Unit "time": an hour of the day in India (10 is
+// 10 am, 24 the end of the day); `after` names the time it must be later than.
 const SA_LIMITS = {
   minLeads: { group: "Campaign advice", label: "Leads needed before advice", unit: "leads", value: 20, min: 1, max: 10000, note: "A campaign with fewer leads says “Too early to judge”." },
   quietDays: { group: "Campaign advice", label: "Days without a lead", unit: "days", value: 7, min: 1, max: 365, note: "A running campaign with no lead for this long says “Review or stop”." },
@@ -96,6 +97,8 @@ const SA_LIMITS = {
   coldDays: { group: "Leads", label: "Going cold", unit: "days", value: 7, min: 1, max: 365, note: "A lead nobody has spoken to for this long has gone quiet; a Hot or Warm one is going cold." },
   stuckDays: { group: "Leads", label: "Stuck in a stage", unit: "days", value: 14, min: 1, max: 365, note: "A lead longer than this in one stage counts as stuck." },
   partnerDays: { group: "Channel partners", label: "Gone quiet", unit: "days", value: 30, min: 1, max: 1000, note: "A partner who has sent no lead for this long has gone quiet." },
+  visitReminderFrom: { group: "Site visit reminder", label: "Send from", unit: "time", value: 10, min: 0, max: 23, note: "The customer is reminded the day before the visit, from this time." },
+  visitReminderUntil: { group: "Site visit reminder", label: "Send until", unit: "time", value: 20, min: 1, max: 24, after: "visitReminderFrom", note: "No reminder is sent after this time. A visit booked later than this for the next day gets none." },
   dashboardDays: { group: "Dashboard and reports", label: "Days the Dashboard looks back", unit: "days", value: 90, min: 7, max: 1000, note: "Used for “From lead to booking” and “Why leads were lost”." },
   callHours: { group: "Dashboard and reports", label: "Quick first call", unit: "hours", value: 1, min: 1, max: 72, note: "The first group of the First call report." },
   callDays: { group: "Dashboard and reports", label: "Late first call", unit: "days", value: 3, min: 1, max: 60, note: "A first call after this many days counts as later." },

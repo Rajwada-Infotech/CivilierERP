@@ -1,28 +1,31 @@
 /**
  * Day-before reminder for Sales Automation site visits. Runs hourly (like
  * fixedAssetFollowupReminders.js): every Scheduled visit whose date is
- * tomorrow gets one reminder to the customer on every Communicator channel
+ * tomorrow in India gets one reminder to the customer, between the hours chosen
+ * in Teams > Limits (SA_LIMITS), on every Communicator channel
  * that is set up and switched on. SaSiteVisit.ReminderSentFor records the date
  * reminded, so a visit is reminded once — and again if it is moved.
  */
 const { getPool, sql } = require("../db");
+const { CLOSED_LEAD_SQL, INDIA_TODAY_SQL, indiaAtSql, limitSql, openVisitSql } = require("../constants/saStatuses");
 const { messageLeadAllChannels } = require("./saMessaging");
 const logger = require("../logger");
 
 const INTERVAL_MS = 60 * 60 * 1000; // hourly
 
-// "Tomorrow" is by the server's clock on purpose: by India's, customers would be messaged at midnight.
+const HOUR_SQL = `DATEPART(HOUR, ${indiaAtSql("SYSDATETIME()")})`;
+
 async function runSiteVisitReminderCheck() {
   const pool = getPool();
   const due = await pool.request().query(`
     SELECT v.Id, v.LeadId, v.ProjectName, v.PreferredDate, v.PreferredTime, v.PickupRequired
     FROM dbo.SaSiteVisit v
     JOIN dbo.SaLead l ON l.Id = v.LeadId
-    WHERE v.IsActive = 1
+    WHERE ${openVisitSql("v.")}
       AND l.IsActive = 1
-      AND l.Status NOT IN ('Booking', 'Converted', 'Lost')
-      AND v.Status IN ('Scheduled', 'Confirmed', 'Rescheduled')
-      AND v.PreferredDate = DATEADD(DAY, 1, CAST(SYSDATETIME() AS DATE))
+      AND l.Status NOT IN ${CLOSED_LEAD_SQL}
+      AND v.PreferredDate = DATEADD(DAY, 1, ${INDIA_TODAY_SQL})
+      AND ${HOUR_SQL} >= ${limitSql("visitReminderFrom")} AND ${HOUR_SQL} < ${limitSql("visitReminderUntil")}
       AND (v.ReminderSentFor IS NULL OR v.ReminderSentFor <> v.PreferredDate)
   `);
 

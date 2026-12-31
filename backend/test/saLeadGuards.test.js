@@ -509,11 +509,17 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     test("a day in Sales is India's, not the database server's", () => {
       const files = ["routes", "services"].flatMap((dir) => require("fs").readdirSync(require("path").join(__dirname, "..", dir)).filter((f) => /^sa[A-Z]/.test(f)).map((f) => `${dir}/${f}`));
       expect(files.length).toBeGreaterThan(15);
-      // The reminder to customers keeps the server's day on purpose: they must not be messaged at midnight.
-      for (const file of [...files, "constants/saStatuses.js"].filter((f) => f !== "services/saSiteVisitReminders.js")) {
+      for (const file of [...files, "constants/saStatuses.js"]) {
         const src = read(file);
         expect({ file, own: src.match(/CAST\((SYS|GET)DATE(TIME)?\(\) AS DATE\)|(YEAR|MONTH)\(SYSDATETIME|CreatedAt AS DATE\)|(CreatedAt|DistributedAt|CompletedAt|stage\.Since) >= (@(?!since)|\$\{(TODAY|MONTH|DAY_SQL|INDIA))/g) }).toEqual({ file, own: null });
       }
+    });
+
+    test("customers are reminded of a visit only between the hours chosen in Limits, never fixed in the code", () => {
+      const src = read("services/saSiteVisitReminders.js");
+      expect(src).toContain('>= ${limitSql("visitReminderFrom")}');
+      expect(src).toContain('< ${limitSql("visitReminderUntil")}');
+      expect(require("../constants/saStatuses").SA_LIMITS.visitReminderUntil.after).toBe("visitReminderFrom");
     });
 
     test("a switched-off user is not picked for a lead", () => {
