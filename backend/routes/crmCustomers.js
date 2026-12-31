@@ -208,8 +208,8 @@ router.get("/counts", requireAnyPageRight(["crm-customers", "crm-resales", "crm-
     const result = await req0.query(`
       SELECT
         COUNT(*) AS allCount,
-        SUM(CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id) THEN 1 ELSE 0 END) AS withAppsCount,
-        SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id) THEN 1 ELSE 0 END) AS noAppsCount,
+        SUM(apps.HasApp) AS withAppsCount,
+        SUM(1 - apps.HasApp) AS noAppsCount,
         SUM(CASE WHEN (
           NULLIF(LTRIM(RTRIM(ISNULL(c.PanNo, N''))), N'') IS NULL
           OR NULLIF(LTRIM(RTRIM(ISNULL(c.Email, N''))), N'') IS NULL
@@ -221,6 +221,8 @@ router.get("/counts", requireAnyPageRight(["crm-customers", "crm-resales", "crm-
         SUM(CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(c.Email, N''))), N'') IS NULL THEN 1 ELSE 0 END) AS missingEmailCount,
         SUM(CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(c.Address, N''))), N'') IS NULL THEN 1 ELSE 0 END) AS missingAddressCount
       FROM dbo.CrmCustomer c
+      -- Outside the SUMs: SQL Server refuses a subquery inside an aggregate.
+      CROSS APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id) THEN 1 ELSE 0 END AS HasApp) apps
       ${where}
     `);
     const d = result.recordset[0] || {};
