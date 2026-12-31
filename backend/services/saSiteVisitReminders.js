@@ -11,6 +11,7 @@ const logger = require("../logger");
 
 const INTERVAL_MS = 60 * 60 * 1000; // hourly
 
+// "Tomorrow" is by the server's clock on purpose: by India's, customers would be messaged at midnight.
 async function runSiteVisitReminderCheck() {
   const pool = getPool();
   const due = await pool.request().query(`

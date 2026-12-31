@@ -1,5 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
+import { fmtIstIso } from "@/lib/istTime";
 import { formatCompactINR, formatINR } from "@/utils/formatCurrency";
 import { ArrowDown, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, MoreVertical, Search } from "lucide-react";
 import { DateInput } from "@/components/ui/date-input";
@@ -74,8 +75,10 @@ export const dueText = (d: unknown) => {
 };
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-/** Whole days since: "today", "yesterday", "5 days ago". */
-export const ago = (d: unknown) => { const n = -(dueIn(d) ?? 0); return n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`; };
+/** Whole days since a saved moment, by India's days (0 = today). */
+export const daysAgo = (at: unknown) => Math.max(0, -(dueIn(at && fmtIstIso(String(at))) ?? 0));
+/** The same in words: "today", "yesterday", "5 days ago". */
+export const ago = (at: unknown) => { const n = daysAgo(at); return n === 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`; };
 export const rupees = (v: unknown) => `₹${formatCompactINR(Number(v))}`;
 /** A lead's budget: "₹60 L – ₹75 L", one figure when both ends are the same, or nothing. */
 export const budgetText = (l: Record<string, unknown>) => [...new Set([l.BudgetMin, l.BudgetMax].filter((v) => Number(v) > 0).map(rupees))].join(" – ");
@@ -93,7 +96,7 @@ export const nextCall = (l: Record<string, any>) => {
   if (LEAD_CLOSED_STATUSES.includes(l.Status)) return { text: "", tone: "", note };
   if (days !== null) return { note, text: days < 0 ? `${plural(-days, "day")} overdue` : days === 0 ? "Today" : days === 1 ? "Tomorrow" : fmtDay(l.NextFollowupDate), tone: days < 0 ? "text-red-600" : days === 0 ? "text-amber-600" : "text-foreground" };
   if (l.SaidAt) return { note, text: "No date set", tone: "text-amber-600" };
-  return dueIn(l.CreatedAt) === 0 ? { text: "Came today", tone: "text-amber-600", note: "Never contacted" } : { text: "Never contacted", tone: "text-red-600", note };
+  return daysAgo(l.CreatedAt) === 0 ? { text: "Came today", tone: "text-amber-600", note: "Never contacted" } : { text: "Never contacted", tone: "text-red-600", note };
 };
 
 /** Where a lead's own page is. */

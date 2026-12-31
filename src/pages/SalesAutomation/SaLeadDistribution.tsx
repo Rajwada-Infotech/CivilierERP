@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Search, Settings2, X } from "lucide-react";
-import { fmtIstDateTime, fmtIstIso } from "@/lib/istTime";
+import { fmtIstDateTime } from "@/lib/istTime";
 import { translateError } from "@/lib/translateError";
 import { fetchWithAuth, failure } from "@/lib/fetchWithAuth";
 import { useAuth } from "@/contexts/AuthContext";
@@ -13,7 +13,7 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { RULE_METHODS, ruleScope, sourceLabel, type DistributionRule } from "@/components/sa/leadStages";
 import { leadBtn, send, useSalesUsers } from "@/components/sa/LeadActions";
-import { ago, budgetText, dueIn, FigureButton, InterestTag, leadPath, Pager, plural, SummaryBand } from "@/components/sa/saCells";
+import { ago, budgetText, daysAgo, FigureButton, InterestTag, leadPath, Pager, plural, SummaryBand } from "@/components/sa/saCells";
 
 // Leads waiting to be given out, to whom, and what became of those given: New leads go to team leads (level 1), a team
 // lead's leads to salespeople (level 2). A split stays inside each lead's own team.
@@ -86,7 +86,7 @@ function computeAssignments(
   return out;
 }
 
-const waited = (since: string) => { const n = -(dueIn(fmtIstIso(since)) ?? 0); return n <= 0 ? "since today" : n === 1 ? "since yesterday" : plural(n, "day"); };
+const waited = (since: string) => { const n = daysAgo(since); return n === 0 ? "since today" : n === 1 ? "since yesterday" : plural(n, "day"); };
 
 /** What was given out, newest first, and whether the customer has been called since. */
 const History: React.FC<{ people: Person[] }> = ({ people }) => {
@@ -361,7 +361,7 @@ const SaLeadDistribution: React.FC = () => {
                           </select>
                         )}
                       </div>
-                      <span title={fmtIstDateTime(l.WaitingSince)} className={`shrink-0 text-right text-xs ${late ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>{level === 1 ? "Came" : "Given"} {ago(fmtIstIso(l.WaitingSince))}</span>
+                      <span title={fmtIstDateTime(l.WaitingSince)} className={`shrink-0 text-right text-xs ${late ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>{level === 1 ? "Came" : "Given"} {ago(l.WaitingSince)}</span>
                     </li>
                   );
                 })}

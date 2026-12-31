@@ -5,7 +5,7 @@ const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId, isSaAdmin, applyLeadScope } = require("../services/saAccess");
 const { requireApprover } = require("../middleware/requireApprover");
 const { isApproverFor } = require("../services/approvalService");
-const { CLOSED_LEAD_SQL, LATEST_FOLLOWUP_SQL, distributableStatus, openVisitSql, stageChangeSql } = require("../constants/saStatuses");
+const { INDIA_MONTH_SQL, dayStartSql, utcAtSql, CLOSED_LEAD_SQL, LATEST_FOLLOWUP_SQL, distributableStatus, openVisitSql, stageChangeSql } = require("../constants/saStatuses");
 
 const APPROVE = requireApprover("sa-lead-transfers", "lead transfers");
 const { alertAssignedMany } = require("../services/saMessaging");
@@ -19,7 +19,7 @@ router.use(authMiddleware);
 // One page of requests, with how many there are of each status and what a request changes: the open leads of both teams now,
 // and how many would move. Admins and lead-transfer approvers (Approval Setup): all requests. TL: only requests they raised.
 const STATUSES = ["Pending", "Approved", "Rejected"];
-const MONTH = "DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)";
+const MONTH = dayStartSql(INDIA_MONTH_SQL);
 router.get("/", requirePageRight("sa-lead-transfers", "view"), async (req, res) => {
   try {
     const pool = getPool();
@@ -35,7 +35,7 @@ router.get("/", requirePageRight("sa-lead-transfers", "view"), async (req, res) 
     const leadsOf = (where = "") => `(SELECT COUNT(*) FROM dbo.SaLeadTransferRequestItem i JOIN dbo.SaLead l ON l.Id = i.LeadId WHERE i.TransferRequestId = r.Id${where})`;
     const [rows, sums] = await Promise.all([
       rowsReq.query(`
-        SELECT r.Id, r.Status, r.RequestNotes, r.AdminNotes, r.CreatedAt, r.ResolvedAt, r.FromTeamLeadId, r.ToTeamLeadId, r.RequestedByUserId,
+        SELECT r.Id, r.Status, r.RequestNotes, r.AdminNotes, ${utcAtSql("r.CreatedAt")} AS CreatedAt, ${utcAtSql("r.ResolvedAt")} AS ResolvedAt, r.FromTeamLeadId, r.ToTeamLeadId, r.RequestedByUserId,
           fromTL.name AS FromTeamLeadName, toTL.name AS ToTeamLeadName, resolver.name AS ResolvedByName,
           ${leadsOf()} AS TotalLeads, ${leadsOf(" AND i.Transferred = 1")} AS TransferredLeads,
           CASE WHEN r.Status = 'Pending' THEN ${leadsOf(` AND l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL}`)} END AS CanMove,
@@ -52,7 +52,7 @@ router.get("/", requirePageRight("sa-lead-transfers", "view"), async (req, res) 
       sumReq.query(`
         SELECT COUNT(*) AS Total, ${STATUSES.map((x) => `ISNULL(SUM(CASE WHEN r.Status = '${x}' THEN 1 ELSE 0 END), 0) AS ${x}`).join(", ")},
           ${["Approved", "Rejected"].map((x) => `ISNULL(SUM(CASE WHEN r.Status = '${x}' AND r.ResolvedAt >= ${MONTH} THEN 1 ELSE 0 END), 0) AS ${x}Month`).join(", ")},
-          MIN(CASE WHEN r.Status = 'Pending' THEN r.CreatedAt END) AS Oldest,
+          ${utcAtSql("MIN(CASE WHEN r.Status = 'Pending' THEN r.CreatedAt END)")} AS Oldest,
           ISNULL(SUM(CASE WHEN r.Status = 'Pending' THEN n.Leads END), 0) AS PendingLeads
         FROM dbo.SaLeadTransferRequest r
         OUTER APPLY (SELECT COUNT(*) AS Leads FROM dbo.SaLeadTransferRequestItem i WHERE i.TransferRequestId = r.Id) n
@@ -272,13 +272,12 @@ router.post("/:id/approve", requirePageRight("sa-lead-transfers", "edit"), APPRO
         .input("Id", sql.Int, id)
         .input("AdminNotes", sql.NVarChar(1000), AdminNotes || null)
         .input("ResolvedBy", sql.Int, actor)
-        .input("ResolvedAt", sql.DateTime2(3), new Date())
         .query(`
           UPDATE dbo.SaLeadTransferRequest SET
             Status     = 'Approved',
             AdminNotes = @AdminNotes,
             ResolvedBy = @ResolvedBy,
-            ResolvedAt = @ResolvedAt,
+            ResolvedAt = SYSDATETIME(),
             UpdatedAt  = GETDATE()
           WHERE Id = @Id
         `);
@@ -315,13 +314,12 @@ router.post("/:id/reject", requirePageRight("sa-lead-transfers", "edit"), APPROV
       .input("Id", sql.Int, id)
       .input("AdminNotes", sql.NVarChar(1000), AdminNotes || null)
       .input("ResolvedBy", sql.Int, actor)
-      .input("ResolvedAt", sql.DateTime2(3), new Date())
       .query(`
         UPDATE dbo.SaLeadTransferRequest SET
           Status     = 'Rejected',
           AdminNotes = @AdminNotes,
           ResolvedBy = @ResolvedBy,
-          ResolvedAt = @ResolvedAt,
+          ResolvedAt = SYSDATETIME(),
           UpdatedAt  = GETDATE()
         WHERE Id = @Id AND Status = 'Pending'
       `);

@@ -17,7 +17,7 @@ import type { FieldDef } from "@/components/MasterPage";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { FormDialog, FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, PersonDialog, REACTIONS, removeLearnt, RescheduleDialog, saveLearnt, send, TaskDialog, UnitDialog, unitLine, useFreeUnits, VisitResultDialog, type FreeUnit, type Movable, type Person, type SavedUnit, type Values } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel, stageLabel } from "@/components/sa/leadStages";
-import { budgetText, dueIn, dueText, fmtDay, leadPath, moneyText, plural, saidWords, spaced } from "@/components/sa/saCells";
+import { budgetText, daysAgo, dueIn, dueText, fmtDay, leadPath, moneyText, plural, saidWords, spaced } from "@/components/sa/saCells";
 import { fields as LEAD_FIELDS } from "@/pages/SalesAutomation/SaLeadManagement";
 
 // One customer from first enquiry to booking or loss: what to do next, what was learnt while selling, and, once sent to
@@ -159,7 +159,6 @@ const Tag: React.FC<{ tone: "good" | "wait" | "bad" | "plain"; children: React.R
 const small = "text-xs text-primary hover:underline min-h-8 px-1";
 /** Interest on the dark band, where the usual badge colours can't be read. */
 const INTEREST: Record<string, string> = { Hot: "bg-red-500/25 text-red-200", Warm: "bg-amber-500/25 text-amber-200", Cold: "bg-sky-500/25 text-sky-200" };
-const daysSince = (d: unknown) => Math.max(0, -(dueIn(d) ?? 0));
 
 // ── Forms ────────────────────────────────────────────────────────────────────
 const ConcernDialog: React.FC<{ leadId: number; row?: Concern; onClose: () => void }> = ({ leadId, row, onClose }) => {
@@ -269,7 +268,7 @@ const StageStrip: React.FC<{ status: string; stages: Journey["stages"] }> = ({ s
         return (
           <li key={s.key} aria-current={here ? "step" : undefined} className={`border-t-[3px] pt-1.5 text-xs ${here ? "border-primary" : passed ? "border-emerald-500" : "border-border"}`}>
             <p className={here ? "font-semibold text-primary" : passed ? "text-foreground" : "text-muted-foreground"}>{s.label}</p>
-            <p className="text-muted-foreground">{here && when ? `${fmtDay(when)}${daysSince(when) ? `, ${plural(daysSince(when), "day")} here` : ""}` : when ? fmtDay(when) : passed ? "Skipped" : ""}</p>
+            <p className="text-muted-foreground">{here && when ? `${fmtDay(when)}${daysAgo(when) ? `, ${plural(daysAgo(when), "day")} here` : ""}` : when ? fmtDay(when) : passed ? "Skipped" : ""}</p>
           </li>
         );
       })}
@@ -330,7 +329,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
   const budget = budgetText(l);
   const offered = j.units.find((u) => Number(u.OfferedPrice) > 0);
   const due = closed ? null : dueIn(l.NextFollowupDate);
-  const here = daysSince(j.stages[l.Status]);
+  const here = daysAgo(j.stages[l.Status]);
   const step = closed ? null : nextStep(l, j);
   const words = j.said && saidWords(j.said.Summary, j.said.Outcome);
   const figures: [string, string, boolean?][] = [
@@ -338,7 +337,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
     ["Last price offered", offered ? moneyText(offered.OfferedPrice) : "None yet"],
     ["Calls answered", j.figures.Calls ? `${j.figures.Answered} of ${j.figures.Calls}` : "No calls yet"],
     ["Site visits completed", String(j.figures.VisitsDone)],
-    ["Since the lead came", plural(daysSince(l.CreatedAt), "day")],
+    ["Since the lead came", plural(daysAgo(l.CreatedAt), "day")],
     ...(due !== null && due < 0 ? [["Follow-up overdue", plural(-due, "day"), true] as [string, string, boolean]] : []),
   ];
   const upcoming = j.visits.length + j.tasks.length + (l.NextFollowupDate && !closed ? 1 : 0);

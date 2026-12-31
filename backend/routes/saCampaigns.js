@@ -1,6 +1,6 @@
 const express = require("express");
 const { getPool, sql } = require("../db");
-const { CAMPAIGN_BILL_SQL, CAMPAIGN_SPEND_SQL, LEAD_RESULTS, LEAD_RESULT_SQL } = require("../constants/saStatuses");
+const { INDIA_TODAY_SQL, inDaysSql, indiaDaySql, utcAtSql, CAMPAIGN_BILL_SQL, CAMPAIGN_SPEND_SQL, LEAD_RESULTS, LEAD_RESULT_SQL } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { cache } = require("../middleware/cache");
@@ -34,9 +34,11 @@ const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 function campaignAdvice(c, limits, average, now = Date.now()) {
   const say = (key, why) => ({ Advice: key, AdviceWhy: why });
   if (c.Status !== "Active") return say(null, null);
-  const age = daysSince(c.StartDate || c.CreatedAt, now);
-  const quiet = daysSince(c.LastLeadAt || c.StartDate || c.CreatedAt, now);
-  if (c.StartDate && new Date(c.StartDate) > now) return say("early", "Not started yet");
+  // It starts at midnight in India.
+  const start = c.StartDate ? new Date(c.StartDate) - 330 * 60000 : null;
+  const age = daysSince(start ?? c.CreatedAt, now);
+  const quiet = daysSince(c.LastLeadAt || (start ?? c.CreatedAt), now);
+  if (start !== null && start > now) return say("early", "Not started yet");
   if (quiet >= limits.quietDays) {
     return say("review", c.Leads ? `No lead for ${count(quiet, "day")}` : `No leads in ${count(quiet, "day")}${c.Spent > 0 ? ", and money is being spent" : ""}`);
   }
@@ -57,7 +59,7 @@ function campaignAdvice(c, limits, average, now = Date.now()) {
  * them since) and the bills dated in them; the other figures, and the advice, are always of the whole campaign.
  */
 async function campaignFigures(pool, { from = null, to = null, all = false } = {}) {
-  const inDates = "(@from IS NULL OR r.CreatedAt >= @from) AND (@to IS NULL OR r.CreatedAt < DATEADD(DAY, 1, @to))";
+  const inDates = inDaysSql("r.CreatedAt");
   const sums = (prefix, cond) => [...RESULT_KEYS, "BookingValue", "Received"].map((k) => `SUM(CASE WHEN ${cond} THEN r.${k} ELSE 0 END) AS ${prefix}${k}`).join(", ");
   const [rows, limits, weekly] = await Promise.all([
     pool.request().input("from", sql.Date, from).input("to", sql.Date, to).query(`
@@ -68,13 +70,13 @@ async function campaignFigures(pool, { from = null, to = null, all = false } = {
           SUM(CASE WHEN ${inDates} THEN 1 ELSE 0 END) AS P_Leads, ${sums("P_", inDates)}
         FROM r WHERE r.CampaignId IS NOT NULL GROUP BY r.CampaignId)
       SELECT c.Id, c.CampaignCode, c.Name, c.Objective, c.PlatformId, p.Name AS PlatformName, c.StartDate, c.EndDate, c.Budget, c.Status,
-        c.MarketingManagerId, mgr.name AS MarketingManagerName, c.ProjectId, pr.name AS ProjectName, c.UnitType, c.IsActive, c.CreatedAt, c.UpdatedAt,
+        c.MarketingManagerId, mgr.name AS MarketingManagerName, c.ProjectId, pr.name AS ProjectName, c.UnitType, c.IsActive, ${utcAtSql("c.CreatedAt")} AS CreatedAt, c.UpdatedAt,
         ISNULL(s.TotalAds, 0) AS TotalAds, (SELECT COUNT(*) FROM dbo.SaAdSet st WHERE st.CampaignId = c.Id AND st.IsActive = 1) AS TotalAdSets,
         ISNULL(s.CostSpent, 0) AS Spent, bill.Bills, bill.P_Spent,
-        won.LastLeadAt, ISNULL(won.Leads, 0) AS Leads, ISNULL(won.P_Leads, 0) AS P_Leads,
+        ${utcAtSql("won.LastLeadAt")} AS LastLeadAt, ISNULL(won.Leads, 0) AS Leads, ISNULL(won.P_Leads, 0) AS P_Leads,
         ${[...RESULT_KEYS, "BookingValue", "Received"].flatMap((k) => [k, `P_${k}`]).map((k) => `ISNULL(won.${k}, 0) AS ${k}`).join(", ")},
         -- Days run so far: an end date ahead is not counted yet.
-        CASE WHEN c.StartDate <= CAST(SYSDATETIME() AS DATE) THEN DATEDIFF(DAY, c.StartDate, CASE WHEN c.EndDate < CAST(SYSDATETIME() AS DATE) THEN c.EndDate ELSE CAST(SYSDATETIME() AS DATE) END) + 1 END AS ActiveDays
+        CASE WHEN c.StartDate <= ${INDIA_TODAY_SQL} THEN DATEDIFF(DAY, c.StartDate, CASE WHEN c.EndDate < ${INDIA_TODAY_SQL} THEN c.EndDate ELSE ${INDIA_TODAY_SQL} END) + 1 END AS ActiveDays
       FROM dbo.SaCampaign c
       LEFT JOIN dbo.SaSocialMediaPlatform p ON p.Id = c.PlatformId
       LEFT JOIN dbo.Users mgr ON mgr.id = c.MarketingManagerId
@@ -87,9 +89,9 @@ async function campaignFigures(pool, { from = null, to = null, all = false } = {
       ORDER BY c.CreatedAt DESC`),
     readLimits(pool),
     pool.request().input("weeks", sql.Int, WEEKS).query(`
-      SELECT l.CampaignId, DATEDIFF(DAY, l.CreatedAt, SYSDATETIME()) / 7 AS WeeksAgo, COUNT(*) AS Leads FROM dbo.SaLead l
+      SELECT l.CampaignId, DATEDIFF(DAY, ${indiaDaySql("l.CreatedAt")}, ${INDIA_TODAY_SQL}) / 7 AS WeeksAgo, COUNT(*) AS Leads FROM dbo.SaLead l
       WHERE l.IsActive = 1 AND l.CampaignId IS NOT NULL AND l.CreatedAt > DATEADD(DAY, -7 * @weeks, SYSDATETIME())
-      GROUP BY l.CampaignId, DATEDIFF(DAY, l.CreatedAt, SYSDATETIME()) / 7`),
+      GROUP BY l.CampaignId, DATEDIFF(DAY, ${indiaDaySql("l.CreatedAt")}, ${INDIA_TODAY_SQL}) / 7`),
   ]);
   const weeksOf = new Map();
   for (const w of weekly.recordset) {

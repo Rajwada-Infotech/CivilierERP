@@ -15,6 +15,7 @@ const { monthTargets, readLimits } = require("./saTeams");
 const {
   CLOSED_LEAD_SQL, FIRST_CALL_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, LEAD_RESULT_SQL, LEAD_RESULTS, LEAD_SOURCE_SQL,
   LIVE_BOOKING_SQL, NOT_CALLED_SQL, STAGE_SINCE_SQL, openVisitSql,
+  INDIA_TODAY_SQL, inDaysSql, indiaAtSql, indiaDaySql,
 } = require("../constants/saStatuses");
 router.use(authMiddleware);
 
@@ -42,7 +43,7 @@ const resultsBy = (key, order = "COUNT(*) DESC", extra = "") => (scope) => `
   WITH r AS (${LEAD_RESULT_SQL})
   SELECT g.K, ${RESULT_SUMS}, ${count(`l.Status NOT IN ${CLOSED_LEAD_SQL}`, "StillOpen")}
   FROM r JOIN dbo.SaLead l ON l.Id = r.Id ${extra} OUTER APPLY (SELECT ${key} AS K) g
-  WHERE ${inDates("l.CreatedAt")} AND ${scope} GROUP BY g.K ORDER BY ${order}`;
+  WHERE ${inDaysSql("l.CreatedAt")} AND ${scope} GROUP BY g.K ORDER BY ${order}`;
 
 /** Names for the ids found. `table` and `name` are this file's own words. */
 const namesOf = async (pool, table, ids, name = "Name") => {
@@ -112,7 +113,7 @@ const REPORTS = [
       ratio("BookedPct", "Booked %", ["Booked", "Leads"], "pct", { top: true }), result("Lost"), num("StillOpen", "Still open", { open: leads({ figure: "OpenLeads" }) }),
     ],
     async rows({ ask, from, to }) {
-      const found = await ask(resultsBy("CONVERT(CHAR(7), l.CreatedAt, 126)", "g.K DESC"));
+      const found = await ask(resultsBy(`CONVERT(CHAR(7), ${indiaAtSql("l.CreatedAt")}, 126)`, "g.K DESC"));
       return { rows: found.map(({ K, ...x }) => ({
         ...x, Name: monthLabel(K), at: { from: from > `${K}-01` ? from : `${K}-01`, to: to && to < lastDay(K) ? to : lastDay(K) },
       })) };
@@ -139,14 +140,14 @@ const REPORTS = [
               CASE WHEN r.Booked = 1 AND ${inDates("r.BookingDate")} THEN 1 ELSE 0 END AS Booked,
               CASE WHEN r.Booked = 1 AND ${inDates("r.BookingDate")} THEN r.BookingValue ELSE 0 END AS BookingValue,
               CASE WHEN r.Cancelled = 1 AND EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.ApplicationId = l.CrmApplicationId AND bk.Status IN ${DEAD_BOOKING_SQL} AND ${inDates("bk.BookingDate")}) THEN 1 ELSE 0 END AS Cancelled,
-              CASE WHEN l.Status = 'Lost' AND ${inDates("stage.Since")} THEN 1 ELSE 0 END AS Lost
+              CASE WHEN l.Status = 'Lost' AND ${inDaysSql("stage.Since")} THEN 1 ELSE 0 END AS Lost
             FROM r JOIN dbo.SaLead l ON l.Id = r.Id ${STAGE_SINCE_SQL}
-            OUTER APPLY (SELECT CASE WHEN ${inDates("l.CreatedAt")} THEN 1 ELSE 0 END AS Yes) came
+            OUTER APPLY (SELECT CASE WHEN ${inDaysSql("l.CreatedAt")} THEN 1 ELSE 0 END AS Yes) came
             WHERE ${scope}) x
           GROUP BY x.UserId, x.LeadId`),
         // Work counts for whoever did it, also on a lead that is someone else's.
         ask((scope) => `SELECT a.CreatedBy AS UserId, COUNT(*) AS Calls FROM dbo.SaLeadActivity a JOIN dbo.SaLead l ON l.Id = a.LeadId
-          WHERE l.IsActive = 1 AND a.ActivityType = 'Call' AND ${inDates("a.CreatedAt")} AND ${scope} GROUP BY a.CreatedBy`, { given: "a.CreatedBy" }),
+          WHERE l.IsActive = 1 AND a.ActivityType = 'Call' AND ${inDaysSql("a.CreatedAt")} AND ${scope} GROUP BY a.CreatedBy`, { given: "a.CreatedBy" }),
         ask((scope) => `SELECT w.UserId, ${count("v.Status = 'Completed'", "Visits")}, ${count("v.Status = 'NoShow'", "NoShow")}
           FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId CROSS APPLY (SELECT ISNULL(v.ExecutiveId, l.AssignedSalespersonId) AS UserId) w
           WHERE v.IsActive = 1 AND l.IsActive = 1 AND ${inDates("v.PreferredDate")} AND ${scope} GROUP BY w.UserId`, VISIT_WORK),
@@ -206,7 +207,7 @@ const REPORTS = [
       const is = (s, as) => count(`v.Status = '${s}'`, as);
       const found = await ask((scope) => `
         SELECT ${g.key} AS K, COUNT(*) AS Planned, ${is("Completed", "Done")}, ${is("NoShow", "NoShow")}, ${is("Cancelled", "Cancelled")},
-          ${count(`${openVisitSql("v.")} AND v.PreferredDate < CAST(SYSDATETIME() AS DATE)`, "NotMarked")},
+          ${count(`${openVisitSql("v.")} AND v.PreferredDate < ${INDIA_TODAY_SQL}`, "NotMarked")},
           COUNT(DISTINCT CASE WHEN v.Status = 'Completed' AND bk.BookingDate >= v.PreferredDate THEN l.Id END) AS BookedAfter
         FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId LEFT JOIN dbo.CrmBooking bk ON bk.Id = l.CrmBookingId AND ${LIVE_BOOKING_SQL}
         WHERE v.IsActive = 1 AND l.IsActive = 1 AND ${inDates("v.PreferredDate")} AND ${scope} GROUP BY ${g.key} ORDER BY COUNT(*) DESC`, VISIT_WORK);
@@ -226,7 +227,7 @@ const REPORTS = [
         WITH r AS (${LEAD_RESULT_SQL})
         SELECT l.LostReason AS K, COUNT(*) AS Lost, ${total("Visited").replace("AS Visited", "AS AfterVisit")}, ${count("l.ContactAgainOn IS NOT NULL", "Again")}
         FROM r JOIN dbo.SaLead l ON l.Id = r.Id ${STAGE_SINCE_SQL}
-        WHERE l.Status = 'Lost' AND ${inDates("stage.Since")} AND ${scope} GROUP BY l.LostReason ORDER BY COUNT(*) DESC`);
+        WHERE l.Status = 'Lost' AND ${inDaysSql("stage.Since")} AND ${scope} GROUP BY l.LostReason ORDER BY COUNT(*) DESC`);
       const AllLost = found.reduce((n, x) => n + x.Lost, 0);
       return { rows: found.map(({ K, ...x }) => ({ ...x, AllLost, Name: K || "No reason given", at: { reason: K || "none" } })), total: { AllLost } };
     },
@@ -245,7 +246,7 @@ const REPORTS = [
         FROM dbo.SaLeadUnit s JOIN dbo.SaLead l ON l.Id = s.LeadId AND l.IsActive = 1 JOIN dbo.UnitMaster u ON u.Id = s.UnitId
         LEFT JOIN dbo.BlockMaster blk ON blk.Id = u.BlockId LEFT JOIN dbo.enterprise pr ON pr.id = u.ProjectId
         LEFT JOIN dbo.CrmBooking bk ON bk.Id = l.CrmBookingId AND ${LIVE_BOOKING_SQL}
-        WHERE s.IsActive = 1 AND ${inDates("ISNULL(s.ShownOn, CAST(s.CreatedAt AS DATE))")} AND ${scope}
+        WHERE s.IsActive = 1 AND ${inDates(`ISNULL(s.ShownOn, ${indiaDaySql("s.CreatedAt")})`)} AND ${scope}
         GROUP BY u.Id, u.UnitName, blk.BlockName, pr.name ORDER BY Liked DESC, Shown DESC, u.UnitName`, { project: "u.ProjectId = @project" }) };
     },
   },

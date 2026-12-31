@@ -138,7 +138,7 @@ const AFTER_CONTACT_SQL = `
 
 // The next follow-up to save with a call: the date given, or tomorrow when nobody picked up.
 const nextFollowupSql = (date, outcome) =>
-  `ISNULL(${date}, CASE WHEN ${outcome} IN ${MISSED_CALLS_SQL} THEN DATEADD(DAY, 1, CAST(SYSDATETIME() AS DATE)) END)`;
+  `ISNULL(${date}, CASE WHEN ${outcome} IN ${MISSED_CALLS_SQL} THEN DATEADD(DAY, 1, ${INDIA_TODAY_SQL}) END)`;
 
 // A lead task's due time is kept as the clock time that was picked (3:00 pm is stored as 15:00), whatever time zone the
 // server runs in. A date alone is kept as midnight.
@@ -149,6 +149,13 @@ const INDIA_TODAY_SQL = "CAST(DATEADD(MINUTE, 330, SYSUTCDATETIME()) AS DATE)";
 // database server's own clock is UTC, as live, or India's.
 const utcAtSql = (column) => `DATEADD(MINUTE, -DATEPART(TZ, SYSDATETIMEOFFSET()), ${column})`;
 const indiaAtSql = (column) => `DATEADD(MINUTE, 330 - DATEPART(TZ, SYSDATETIMEOFFSET()), ${column})`;
+// The moment a day (a date, as SQL) starts in India, by the database server's own clock: what a saved moment is compared with.
+const dayStartSql = (day) => `DATEADD(MINUTE, DATEPART(TZ, SYSDATETIMEOFFSET()) - 330, CAST(${day} AS DATETIME2(3)))`;
+/** A saved moment in the days @from to @to, both counted; either may be null. */
+const inDaysSql = (column) => `(@from IS NULL OR ${column} >= ${dayStartSql("@from")}) AND (@to IS NULL OR ${column} < ${dayStartSql("DATEADD(DAY, 1, @to)")})`;
+/** The day a saved moment was in India. */
+const indiaDaySql = (column) => `CAST(${indiaAtSql(column)} AS DATE)`;
+const INDIA_MONTH_SQL = `DATEADD(DAY, 1 - DAY(${INDIA_TODAY_SQL}), ${INDIA_TODAY_SQL})`;
 const openTaskSql = (t = "t.") => `${t}Status NOT IN ('Done', 'Cancelled')`;
 const overdueTaskSql = (t = "t.") => `${t}DueDate < ${INDIA_TODAY_SQL} AND ${openTaskSql(t)}`;
 // Monday of the week `today` is in: day 0 (1 January 1900) was a Monday.
@@ -167,7 +174,7 @@ const openVisitSql = (v = "") => `${v}IsActive = 1 AND ${v}Status NOT IN (${CLOS
 const undatedLeadSql = (l = "l.", last = "last.") => `(${last}NextFollowupDate IS NULL
           AND (${l}Status <> 'New' OR ${l}AssignedTeamLeadId IS NOT NULL OR ${l}AssignedSalespersonId IS NOT NULL)
           AND ISNULL(${l}Classification, '') <> 'NotInterested'
-          AND NOT EXISTS (SELECT 1 FROM dbo.SaSiteVisit uv WHERE uv.LeadId = ${l}Id AND ${openVisitSql("uv.")} AND uv.PreferredDate >= CAST(SYSDATETIME() AS DATE)))`;
+          AND NOT EXISTS (SELECT 1 FROM dbo.SaSiteVisit uv WHERE uv.LeadId = ${l}Id AND ${openVisitSql("uv.")} AND uv.PreferredDate >= ${INDIA_TODAY_SQL}))`;
 
 // How far a lead got, each as a condition on `l` (dbo.SaLead). The one definition for the campaign list, the reports, the
 // dashboard and the lead list those figures open. Reached: somebody spoke to the customer. Booked: a live CRM booking.
@@ -207,8 +214,8 @@ const LEAD_PROJECT_SQL = `(EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.Id =
 // How soon a lead got its first call (called.Band), by the limits of Setup. A meeting or visit counts as a call.
 const FIRST_CALL_SQL = `OUTER APPLY (SELECT CASE WHEN f.At IS NULL THEN 'never'
           WHEN DATEDIFF(MINUTE, l.CreatedAt, f.At) <= 60 * ${limitSql("callHours")} THEN 'quick'
-          WHEN CAST(f.At AS DATE) = CAST(l.CreatedAt AS DATE) THEN 'day'
-          WHEN DATEDIFF(DAY, l.CreatedAt, f.At) <= ${limitSql("callDays")} THEN 'days' ELSE 'later' END AS Band
+          WHEN ${indiaDaySql("f.At")} = ${indiaDaySql("l.CreatedAt")} THEN 'day'
+          WHEN DATEDIFF(DAY, ${indiaDaySql("l.CreatedAt")}, ${indiaDaySql("f.At")}) <= ${limitSql("callDays")} THEN 'days' ELSE 'later' END AS Band
         FROM (SELECT MIN(a.CreatedAt) AS At FROM dbo.SaLeadActivity a WHERE a.LeadId = l.Id AND a.${TALKED_SQL}) f) called`;
 
 // Spend per campaign: every campaign with its ad count and CostSpent. The Finance bills that name the campaign (all but
@@ -223,4 +230,4 @@ const CAMPAIGN_SPEND_SQL = `
     WHERE e.SaCampaignId = c.Id AND ${CAMPAIGN_BILL_SQL}) bills
 `;
 
-module.exports = { limitSql, QUIET_SQL, STUCK_SQL, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, nextFollowupSql, taskDueAt, INDIA_TODAY_SQL, utcAtSql, indiaAtSql, mondaySql, openTaskSql, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { limitSql, QUIET_SQL, STUCK_SQL, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, nextFollowupSql, taskDueAt, INDIA_TODAY_SQL, utcAtSql, indiaAtSql, dayStartSql, inDaysSql, indiaDaySql, INDIA_MONTH_SQL, mondaySql, openTaskSql, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

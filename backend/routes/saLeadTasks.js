@@ -6,7 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { actorId, applyLeadScope, applyWorkScope } = require("../services/saAccess");
-const { AFTER_CONTACT_SQL, INDIA_TODAY_SQL, mondaySql, openTaskSql, overdueTaskSql, taskDueAt } = require("../constants/saStatuses");
+const { dayStartSql, utcAtSql, AFTER_CONTACT_SQL, INDIA_TODAY_SQL, mondaySql, openTaskSql, overdueTaskSql, taskDueAt } = require("../constants/saStatuses");
 
 router.use(apiRateLimit);
 router.use(authMiddleware);
@@ -24,7 +24,7 @@ const TASK_GROUPS = {
   Cancelled: "t.Status = 'Cancelled'",
 };
 // The figures above the list. Pressing one filters the list by the same condition, so they always agree.
-const TASK_FIGURES = { ...TASK_GROUPS, DoneWeek: `t.Status = 'Done' AND t.CompletedAt >= ${mondaySql(TODAY)}` };
+const TASK_FIGURES = { ...TASK_GROUPS, DoneWeek: `t.Status = 'Done' AND t.CompletedAt >= ${dayStartSql(mondaySql(TODAY))}` };
 const byRank = (keys, when) => `CASE ${keys.map((k, i) => `WHEN ${when(k)} THEN ${i}`).join(" ")} END`;
 const TASK_ORDER = `${byRank(Object.keys(TASK_GROUPS), (k) => TASK_GROUPS[k])}, CASE WHEN ${openTaskSql()} THEN t.DueDate END,
   CASE WHEN ${openTaskSql()} THEN NULL ELSE ISNULL(t.CompletedAt, t.UpdatedAt) END DESC,
@@ -33,7 +33,7 @@ const TASK_ORDER = `${byRank(Object.keys(TASK_GROUPS), (k) => TASK_GROUPS[k])}, 
 const LEAD_TASK_SELECT = `
   SELECT
     t.Id, t.LeadId, t.Title, t.Description,
-    t.AssignedTo, t.DueDate, t.Priority, t.Status, t.CompletedAt,
+    t.AssignedTo, t.DueDate, t.Priority, t.Status, ${utcAtSql("t.CompletedAt")} AS CompletedAt,
     t.CreatedBy, t.CreatedAt, t.UpdatedAt,
     u.name  AS AssigneeName,
     cu.name AS CreatedByName,

@@ -4,14 +4,14 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const { parseId } = require("../middleware/validateRequest");
-const { utcAtSql, distributableStatus, stageChangeSql, CLOSED_LEAD_SQL, LATEST_FOLLOWUP_SQL, TALKED_SQL } = require("../constants/saStatuses");
+const { INDIA_TODAY_SQL, dayStartSql, utcAtSql, distributableStatus, stageChangeSql, CLOSED_LEAD_SQL, LATEST_FOLLOWUP_SQL, TALKED_SQL } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
 const { applyLeadScope, actorId, isSaAdmin } = require("../services/saAccess");
 const { alertAssignedMany } = require("../services/saMessaging");
 router.use(authMiddleware);
 
-const TODAY = "CAST(SYSDATETIME() AS DATE)";
+const TODAY = INDIA_TODAY_SQL;
 const text = (v) => (typeof v === "string" ? v.trim() : "");
 const levelOf = (v) => (Number(v) === 2 ? 2 : 1);
 const paged = (q) => {
@@ -97,7 +97,7 @@ router.get("/pending", requirePageRight("sa-lead-distribution", "view"), async (
         FROM (SELECT CASE WHEN ${WAITING[1]} THEN 1 ELSE 2 END AS Level, CASE WHEN ${WAITING[1]} THEN ${WAITING_SINCE[1]} ELSE ${WAITING_SINCE[2]} END AS Since
           FROM dbo.SaLead l WHERE l.IsActive = 1 AND ${applyLeadScope(sumReq, req, "l")} AND ((${WAITING[1]}) OR (${WAITING[2]}))) x
         GROUP BY x.Level`),
-      todayReq.query(`SELECT COUNT(DISTINCT d.LeadId) AS Leads FROM dbo.SaLeadDistribution d JOIN dbo.SaLead l ON l.Id = d.LeadId WHERE d.DistributedAt >= ${TODAY} AND ${applyLeadScope(todayReq, req, "l")}`),
+      todayReq.query(`SELECT COUNT(DISTINCT d.LeadId) AS Leads FROM dbo.SaLeadDistribution d JOIN dbo.SaLead l ON l.Id = d.LeadId WHERE d.DistributedAt >= ${dayStartSql(TODAY)} AND ${applyLeadScope(todayReq, req, "l")}`),
     ]);
     const at = (n) => sums.recordset.find((x) => x.Level === n) ?? { Leads: 0, OverDay: 0, Oldest: null };
     res.json({ rows: rows.recordset, total: count.recordset[0]?.Total ?? 0, levels: { 1: at(1), 2: at(2) }, givenToday: today.recordset[0]?.Leads ?? 0 });
@@ -124,7 +124,7 @@ router.get("/room", requirePageRight("sa-lead-distribution", "view"), async (req
       )
       SELECT u.id AS Id, u.name AS Name, u.email AS Email, m.TeamLeadUserId AS TeamLeadId, tl.name AS TeamLeadName,
         ISNULL(w.OpenLeads, 0) AS OpenLeads, ISNULL(w.Overdue, 0) AS Overdue,
-        (SELECT COUNT(*) FROM dbo.SaLeadDistribution d WHERE d.ToUserId = u.id AND d.Level = @lvl AND d.DistributedAt >= ${TODAY}) AS Today
+        (SELECT COUNT(*) FROM dbo.SaLeadDistribution d WHERE d.ToUserId = u.id AND d.Level = @lvl AND d.DistributedAt >= ${dayStartSql(TODAY)}) AS Today
       FROM dbo.Users u
       JOIN dbo.Role ro ON ro.RId = u.RoleId AND ro.RName = '${level === 1 ? "sales_team_lead" : "sales_person"}'
       OUTER APPLY (SELECT TOP 1 t.TeamLeadUserId FROM dbo.SaSalesTeam t WHERE t.MemberUserId = u.id AND t.IsActive = 1) m

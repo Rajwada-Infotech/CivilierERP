@@ -15,7 +15,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { LEAD_CLOSED_STATUSES } from "@/components/sa/leadStages";
 import { inputCls, Labelled, leadBtn, send } from "@/components/sa/LeadActions";
-import { ago, budgetText, dueIn, dueText, FigureButton, fmtDay, InterestTag, leadPath, Pager, plural, StageCell, SummaryBand } from "@/components/sa/saCells";
+import { ago, budgetText, daysAgo, dueIn, dueText, FigureButton, fmtDay, InterestTag, leadPath, Pager, plural, StageCell, SummaryBand } from "@/components/sa/saCells";
 
 // Team leads asking to move leads to another team: which leads, and what it does to both teams' load.
 
@@ -152,7 +152,7 @@ const SaLeadTransfers: React.FC = () => {
   };
   const f = data?.figures;
   const rows = data?.rows ?? [];
-  const oldest = f?.Oldest ? -(dueIn(f.Oldest) ?? 0) : 0;
+  const oldest = f?.Oldest ? daysAgo(f.Oldest) : 0;
 
   return (
     <SalesAutoShell breadcrumbs={["Sales Automation", "Pipeline", "Transfers"]} title="Lead Transfers"

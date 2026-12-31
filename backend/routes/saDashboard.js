@@ -10,7 +10,7 @@ const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaAdmin
 const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
 const { campaignFigures } = require("./saCampaigns");
 const { monthTargets, readLimits, thisMonth } = require("./saTeams");
-const { CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, GOING_COLD_SQL, LEAD_RESULT_SQL, NOT_CALLED_SQL, SA_LIMITS, STAGE_SINCE_SQL, STUCK_SQL, followupActivitySql, LATEST_FOLLOWUP_SQL, openVisitSql, overdueTaskSql, TALKED_SQL, undatedLeadSql } = require("../constants/saStatuses");
+const { INDIA_TODAY_SQL, INDIA_MONTH_SQL, dayStartSql, indiaAtSql, indiaDaySql, utcAtSql, CAMPAIGN_SPEND_SQL, CLOSED_LEAD_SQL, GOING_COLD_SQL, LEAD_RESULT_SQL, NOT_CALLED_SQL, SA_LIMITS, STAGE_SINCE_SQL, STUCK_SQL, followupActivitySql, LATEST_FOLLOWUP_SQL, openVisitSql, overdueTaskSql, TALKED_SQL, undatedLeadSql } = require("../constants/saStatuses");
 router.use(authMiddleware);
 
 // GET /marketing — the Home screen's two Sales Automation tiles.
@@ -75,41 +75,42 @@ router.get("/overview", requirePageRight("sa-leads", "view"), async (req, res) =
     // The leads this person may see, with how far each got.
     const results = (scope) => `r AS (SELECT x.* FROM (${LEAD_RESULT_SQL}) x WHERE EXISTS (SELECT 1 FROM dbo.SaLead l WHERE l.Id = x.Id AND ${scope}))`;
     const count = (cond, as, value = 1) => `ISNULL(SUM(CASE WHEN ${cond} THEN ${value} ELSE 0 END), 0) AS ${as}`;
+    const cameInLast = `CreatedAt >= ${dayStartSql("@lastStart")} AND CreatedAt < ${dayStartSql("DATEADD(DAY, 1, @lastEnd)")}`;
     const inLast = (col) => `${col} >= @lastStart AND ${col} < DATEADD(DAY, 1, @lastEnd)`;
     const manager = isSaAdmin(req) || isSaTeamLead(req);
 
     const [[sums], [visits], stages, interest, trend, booked, lost, targets, work, byPerson] = await Promise.all([
       q((scope) => `WITH ${results(scope)}
-        SELECT ${count("CreatedAt >= @monthStart", "NewLeads")}, ${count(inLast("CreatedAt"), "LastLeads")},
+        SELECT ${count(`CreatedAt >= ${dayStartSql("@monthStart")}`, "NewLeads")}, ${count(cameInLast, "LastLeads")},
           ${count("Booked = 1 AND BookingDate >= @monthStart", "Booked")}, ${count(`Booked = 1 AND ${inLast("BookingDate")}`, "LastBooked")},
           ${count("Booked = 1 AND BookingDate >= @monthStart", "BookingValue", "BookingValue")}, ${count(`Booked = 1 AND ${inLast("BookingDate")}`, "LastValue", "BookingValue")},
           ${count("Booked = 1 AND BookingDate >= @monthStart", "Received", "Received")},
-          ${count("CreatedAt >= @backStart", "Leads")}, ${["Reached", "Visited", "Booked"].map((k) => count(`CreatedAt >= @backStart AND ${k} = 1`, `F_${k}`)).join(", ")}
+          ${count(`CreatedAt >= ${dayStartSql("@backStart")}`, "Leads")}, ${["Reached", "Visited", "Booked"].map((k) => count(`CreatedAt >= ${dayStartSql("@backStart")} AND ${k} = 1`, `F_${k}`)).join(", ")}
         FROM r`),
       q((scope) => `SELECT ${count("v.PreferredDate >= @monthStart", "Visits")}, ${count(inLast("v.PreferredDate"), "LastVisits")}
         FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId
-        WHERE v.IsActive = 1 AND l.IsActive = 1 AND v.Status = 'Completed' AND v.PreferredDate <= CAST(SYSDATETIME() AS DATE) AND ${scope}`, "v.ExecutiveId"),
+        WHERE v.IsActive = 1 AND l.IsActive = 1 AND v.Status = 'Completed' AND v.PreferredDate <= ${INDIA_TODAY_SQL} AND ${scope}`, "v.ExecutiveId"),
       q((scope) => `SELECT l.Status, COUNT(*) AS Leads, ${count("flag.Stuck = 1", "Stuck")}
         FROM dbo.SaLead l ${STAGE_SINCE_SQL} OUTER APPLY (SELECT CASE WHEN ${STUCK_SQL} THEN 1 END AS Stuck) flag WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND ${scope} GROUP BY l.Status`),
       q((scope) => `SELECT l.Classification, COUNT(*) AS Leads FROM dbo.SaLead l
         WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND ${scope} GROUP BY l.Classification`),
-      q((scope) => `SELECT CONVERT(CHAR(7), l.CreatedAt, 126) AS Month, COUNT(*) AS Leads FROM dbo.SaLead l
-        WHERE l.IsActive = 1 AND l.CreatedAt >= @trendStart AND ${scope} GROUP BY CONVERT(CHAR(7), l.CreatedAt, 126)`),
+      q((scope) => `SELECT CONVERT(CHAR(7), ${indiaAtSql("l.CreatedAt")}, 126) AS Month, COUNT(*) AS Leads FROM dbo.SaLead l
+        WHERE l.IsActive = 1 AND l.CreatedAt >= ${dayStartSql("@trendStart")} AND ${scope} GROUP BY CONVERT(CHAR(7), ${indiaAtSql("l.CreatedAt")}, 126)`),
       q((scope) => `WITH ${results(scope)}
         SELECT CONVERT(CHAR(7), BookingDate, 126) AS Month, COUNT(*) AS Booked FROM r
         WHERE Booked = 1 AND BookingDate >= @trendStart GROUP BY CONVERT(CHAR(7), BookingDate, 126)`),
       q((scope) => `SELECT l.LostReason AS Reason, COUNT(*) AS Leads FROM dbo.SaLead l ${STAGE_SINCE_SQL}
-        WHERE l.IsActive = 1 AND l.Status = 'Lost' AND stage.Since >= @backStart AND ${scope} GROUP BY l.LostReason ORDER BY COUNT(*) DESC`),
+        WHERE l.IsActive = 1 AND l.Status = 'Lost' AND stage.Since >= ${dayStartSql("@backStart")} AND ${scope} GROUP BY l.LostReason ORDER BY COUNT(*) DESC`),
       monthTargets(pool, thisMonth()),
       // Leads by the salesperson and team lead they are with, as the bookings against a target are counted.
-      manager ? q((scope) => `SELECT l.AssignedSalespersonId AS UserId, l.AssignedTeamLeadId AS LeadId, ${count("l.CreatedAt >= @monthStart", "NewLeads")},
-          ${count(`l.Status NOT IN ${CLOSED_LEAD_SQL} AND last.NextFollowupDate < CAST(SYSDATETIME() AS DATE)`, "Overdue")}
+      manager ? q((scope) => `SELECT l.AssignedSalespersonId AS UserId, l.AssignedTeamLeadId AS LeadId, ${count(`l.CreatedAt >= ${dayStartSql("@monthStart")}`, "NewLeads")},
+          ${count(`l.Status NOT IN ${CLOSED_LEAD_SQL} AND last.NextFollowupDate < ${INDIA_TODAY_SQL}`, "Overdue")}
         FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE l.IsActive = 1 AND ${scope} GROUP BY l.AssignedSalespersonId, l.AssignedTeamLeadId`) : [],
       manager ? q(() => `SELECT x.UserId, SUM(x.Calls) AS Calls, SUM(x.Visits) AS Visits FROM (
-          SELECT a.CreatedBy AS UserId, COUNT(*) AS Calls, 0 AS Visits FROM dbo.SaLeadActivity a WHERE a.ActivityType = 'Call' AND a.CreatedAt >= @monthStart GROUP BY a.CreatedBy
+          SELECT a.CreatedBy AS UserId, COUNT(*) AS Calls, 0 AS Visits FROM dbo.SaLeadActivity a WHERE a.ActivityType = 'Call' AND a.CreatedAt >= ${dayStartSql("@monthStart")} GROUP BY a.CreatedBy
           UNION ALL
           SELECT ISNULL(v.ExecutiveId, l.AssignedSalespersonId), 0, COUNT(*) FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId
-          WHERE v.IsActive = 1 AND l.IsActive = 1 AND v.Status = 'Completed' AND v.PreferredDate >= @monthStart AND v.PreferredDate <= CAST(SYSDATETIME() AS DATE)
+          WHERE v.IsActive = 1 AND l.IsActive = 1 AND v.Status = 'Completed' AND v.PreferredDate >= @monthStart AND v.PreferredDate <= ${INDIA_TODAY_SQL}
           GROUP BY ISNULL(v.ExecutiveId, l.AssignedSalespersonId)) x GROUP BY x.UserId`) : [],
     ]);
 
@@ -194,9 +195,9 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLead l
         CROSS APPLY (SELECT TOP 1 a.NextFollowupDate FROM dbo.SaLeadActivity a WHERE a.LeadId = l.Id AND ${followupActivitySql("a.")} ORDER BY a.CreatedAt DESC) last
         WHERE l.IsActive = 1 AND ${scope} AND l.Status NOT IN ${CLOSED_LEAD_SQL}
-          AND last.NextFollowupDate < CAST(SYSDATETIME() AS DATE)`),
+          AND last.NextFollowupDate < ${INDIA_TODAY_SQL}`),
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId
-        WHERE v.IsActive = 1 AND ${scope} AND v.PreferredDate = CAST(SYSDATETIME() AS DATE)
+        WHERE v.IsActive = 1 AND ${scope} AND v.PreferredDate = ${INDIA_TODAY_SQL}
           AND ${openVisitSql("v.")}`, "v.ExecutiveId"),
       count((scope) => `SELECT COUNT(*) AS Cnt FROM dbo.SaLeadTask t JOIN dbo.SaLead l ON l.Id = t.LeadId
         WHERE l.IsActive = 1 AND ${scope} AND ${overdueTaskSql()}`, "t.AssignedTo"),
@@ -218,8 +219,8 @@ router.get("/attention", requirePageRight("sa-leads", "view"), async (req, res) 
 //   manager: what `who` answers for. The head: every team in total, New leads, approvals, campaigns. A team lead: each
 //   of their salespeople, and leads with no salesperson yet. Nobody else has one.
 // You can open yourself and anyone below you, never someone beside or above you.
-const TODAY = "CAST(SYSDATETIME() AS DATE)";
-const MONTH = "DATEFROMPARTS(YEAR(SYSDATETIME()), MONTH(SYSDATETIME()), 1)";
+const TODAY = INDIA_TODAY_SQL;
+const MONTH = INDIA_MONTH_SQL;
 
 /** An SA admin who isn't a super admin: below a super admin, beside everyone else who runs Sales Automation. */
 const isAdminBelow = async (u) => !isSuperAdminOnly({ user: { role: u.Role } }) && (await isSaAdminUser(u.Id, u.Role));
@@ -259,9 +260,9 @@ async function dayOf(pool, who) {
   const [leads, visits, tasks, done, month, stages, again] = await Promise.all([
     q((mine) => `
       SELECT l.Id AS LeadId, l.LeadUid, l.CustomerName, l.Mobile, l.Email, l.Status, l.Classification,
-        l.BudgetMin, l.BudgetMax, l.PropertyType, l.BhkPreference, l.PreferredLocation, l.CreatedAt,
+        l.BudgetMin, l.BudgetMax, l.PropertyType, l.BhkPreference, l.PreferredLocation, ${utcAtSql("l.CreatedAt")} AS CreatedAt,
         c.Name AS CampaignName, p.Name AS PlatformName, l.SourceType,
-        last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, said.CreatedAt AS SaidAt,
+        last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, ${utcAtSql("said.CreatedAt")} AS SaidAt,
         CASE WHEN ${GOING_COLD_SQL} THEN 1 ELSE 0 END AS GoingCold
       FROM dbo.SaLead l
       LEFT JOIN dbo.SaCampaign c ON c.Id = l.CampaignId
@@ -287,15 +288,15 @@ async function dayOf(pool, who) {
       ORDER BY t.DueDate`),
     q((mine) => `
       SELECT
-        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.ActivityType = 'Call' AND a.CreatedAt >= ${TODAY}) AS Calls,
-        (SELECT COUNT(DISTINCT a.LeadId) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.${TALKED_SQL} AND a.CreatedAt >= ${TODAY}) AS LeadsContacted,
-        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.ActivityType IN ('SMS', 'Email', 'WhatsApp') AND a.CreatedAt >= ${TODAY}) AS Messages,
-        (SELECT COUNT(*) FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.IsActive = 1 AND v.Status = 'Completed' AND v.UpdatedAt >= ${TODAY}
+        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.ActivityType = 'Call' AND a.CreatedAt >= ${dayStartSql(TODAY)}) AS Calls,
+        (SELECT COUNT(DISTINCT a.LeadId) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.${TALKED_SQL} AND a.CreatedAt >= ${dayStartSql(TODAY)}) AS LeadsContacted,
+        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.ActivityType IN ('SMS', 'Email', 'WhatsApp') AND a.CreatedAt >= ${dayStartSql(TODAY)}) AS Messages,
+        (SELECT COUNT(*) FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.IsActive = 1 AND v.Status = 'Completed' AND v.UpdatedAt >= ${dayStartSql(TODAY)}
            AND (v.ExecutiveId = @MeUserId OR (v.ExecutiveId IS NULL AND ${mine}))) AS Visits,
-        (SELECT COUNT(*) FROM dbo.SaLeadTask t WHERE t.AssignedTo = @MeUserId AND t.Status = 'Done' AND t.CompletedAt >= ${TODAY}) AS Tasks`),
+        (SELECT COUNT(*) FROM dbo.SaLeadTask t WHERE t.AssignedTo = @MeUserId AND t.Status = 'Done' AND t.CompletedAt >= ${dayStartSql(TODAY)}) AS Tasks`),
     q((mine) => `
       SELECT
-        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.ActivityType = 'Call' AND a.CreatedAt >= ${MONTH}) AS Calls,
+        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = @MeUserId AND a.ActivityType = 'Call' AND a.CreatedAt >= ${dayStartSql(MONTH)}) AS Calls,
         (SELECT COUNT(*) FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE v.IsActive = 1 AND v.Status = 'Completed' AND v.PreferredDate >= ${MONTH}
            AND (v.ExecutiveId = @MeUserId OR (v.ExecutiveId IS NULL AND ${mine}))) AS Visits,
         b.Bookings, b.BookingValue
@@ -321,7 +322,7 @@ async function managerDay(pool, leadId) {
     // The head gives New leads to team leads; a team lead gives theirs to salespeople.
     q(`
       SELECT TOP 200 l.Id, l.LeadUid, l.CustomerName, l.Mobile, l.Classification, l.BudgetMin, l.BudgetMax, l.PropertyType, l.BhkPreference,
-        l.CreatedAt, c.Name AS CampaignName, p.Name AS PlatformName, l.SourceType, COUNT(*) OVER () AS Total
+        ${utcAtSql("l.CreatedAt")} AS CreatedAt, c.Name AS CampaignName, p.Name AS PlatformName, l.SourceType, COUNT(*) OVER () AS Total
       FROM dbo.SaLead l
       LEFT JOIN dbo.SaCampaign c ON c.Id = l.CampaignId
       LEFT JOIN dbo.SaSocialMediaPlatform p ON p.Id = l.PlatformId
@@ -345,9 +346,9 @@ async function managerDay(pool, leadId) {
         ISNULL(w.GoingCold, 0) AS GoingCold, ISNULL(w.OpenLeads, 0) AS OpenLeads,
         (SELECT COUNT(*) FROM dbo.SaSiteVisit v JOIN dbo.SaLead l ON l.Id = v.LeadId WHERE l.IsActive = 1 AND ${openVisitSql("v.")} AND v.PreferredDate = ${TODAY}
           AND (v.ExecutiveId = u.id OR (v.ExecutiveId IS NULL AND l.AssignedSalespersonId = u.id))) AS VisitsToday,
-        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = u.id AND a.ActivityType = 'Call' AND a.CreatedAt >= ${TODAY}) AS CallsDone,
-        (SELECT COUNT(*) FROM dbo.SaSiteVisit v WHERE v.ExecutiveId = u.id AND v.IsActive = 1 AND v.Status = 'Completed' AND v.UpdatedAt >= ${TODAY}) AS VisitsDone,
-        (SELECT COUNT(*) FROM dbo.SaLeadTask t WHERE t.AssignedTo = u.id AND t.Status = 'Done' AND t.CompletedAt >= ${TODAY}) AS TasksDone
+        (SELECT COUNT(*) FROM dbo.SaLeadActivity a WHERE a.CreatedBy = u.id AND a.ActivityType = 'Call' AND a.CreatedAt >= ${dayStartSql(TODAY)}) AS CallsDone,
+        (SELECT COUNT(*) FROM dbo.SaSiteVisit v WHERE v.ExecutiveId = u.id AND v.IsActive = 1 AND v.Status = 'Completed' AND v.UpdatedAt >= ${dayStartSql(TODAY)}) AS VisitsDone,
+        (SELECT COUNT(*) FROM dbo.SaLeadTask t WHERE t.AssignedTo = u.id AND t.Status = 'Done' AND t.CompletedAt >= ${dayStartSql(TODAY)}) AS TasksDone
       FROM dbo.SaSalesTeam m
       JOIN dbo.Users u ON u.id = m.MemberUserId AND u.discontinue = 0
       LEFT JOIN work w ON w.Id = u.id
@@ -367,13 +368,13 @@ async function managerDay(pool, leadId) {
       FROM dbo.Users u
       LEFT JOIN dbo.Role r ON r.RId = u.RoleId
       OUTER APPLY (SELECT TOP 1 s.Name FROM dbo.SaTeam s WHERE s.TeamLeadUserId = u.id AND s.IsActive = 1) tm
-      OUTER APPLY (SELECT COUNT(*) AS Waiting, MIN(l.CreatedAt) AS OldestWaiting FROM dbo.SaLead l
+      OUTER APPLY (SELECT COUNT(*) AS Waiting, ${utcAtSql("MIN(l.CreatedAt)")} AS OldestWaiting FROM dbo.SaLead l
         WHERE l.IsActive = 1 AND l.Status = 'Assigned' AND l.AssignedTeamLeadId = u.id AND l.AssignedSalespersonId IS NULL) w
       WHERE tm.Name IS NOT NULL OR (r.RName = 'sales_team_lead' AND u.discontinue = 0)
       ORDER BY u.name, u.email`) : [],
     // Approvals and campaign spend are SA-admin work, as on the dashboard.
     head ? q(`
-      SELECT 'transfers' AS Kind, COUNT(*) AS Cnt, MIN(CreatedAt) AS Oldest, CAST(NULL AS DECIMAL(18, 2)) AS Amount FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'`) : [],
+      SELECT 'transfers' AS Kind, COUNT(*) AS Cnt, ${utcAtSql("MIN(CreatedAt)")} AS Oldest, CAST(NULL AS DECIMAL(18, 2)) AS Amount FROM dbo.SaLeadTransferRequest WHERE Status = 'Pending'`) : [],
     head ? q(`
       WITH spend AS (${CAMPAIGN_SPEND_SQL})
       SELECT TOP 8 c.Id, c.Name, p.Name AS PlatformName, s.CostSpent, x.Leads, x.LeadsToday,
@@ -381,7 +382,7 @@ async function managerDay(pool, leadId) {
       FROM dbo.SaCampaign c
       LEFT JOIN dbo.SaSocialMediaPlatform p ON p.Id = c.PlatformId
       LEFT JOIN spend s ON s.CampaignId = c.Id
-      OUTER APPLY (SELECT COUNT(*) AS Leads, SUM(CASE WHEN CAST(l.CreatedAt AS DATE) = ${TODAY} THEN 1 ELSE 0 END) AS LeadsToday
+      OUTER APPLY (SELECT COUNT(*) AS Leads, SUM(CASE WHEN ${indiaDaySql("l.CreatedAt")} = ${TODAY} THEN 1 ELSE 0 END) AS LeadsToday
         FROM dbo.SaLead l WHERE l.CampaignId = c.Id AND l.IsActive = 1) x
       WHERE c.IsActive = 1 AND c.Status = 'Active'
       ORDER BY x.LeadsToday DESC, x.Leads DESC`) : [],

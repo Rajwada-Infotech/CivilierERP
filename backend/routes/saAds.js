@@ -5,7 +5,7 @@ const fs = require("fs");
 const multer = require("multer");
 const express = require("express");
 const { getPool, sql } = require("../db");
-const { LEAD_RESULT_SQL } = require("../constants/saStatuses");
+const { LEAD_RESULT_SQL, INDIA_TODAY_SQL, inDaysSql } = require("../constants/saStatuses");
 const { columnSetter } = require("../validation/saLeadValidation");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
@@ -74,7 +74,7 @@ router.get(
           SELECT r.AdId, COUNT(*) AS TotalLeadsGenerated, SUM(r.Poor) AS Poor, SUM(r.Reached) AS Reached, SUM(r.Visited) AS Visited,
             SUM(r.Booked) AS BookingCount, SUM(r.Received) AS Received, SUM(r.BookingValue) AS RevenueGenerated
           FROM (${LEAD_RESULT_SQL}) r
-          WHERE (@from IS NULL OR r.CreatedAt >= @from) AND (@to IS NULL OR r.CreatedAt < DATEADD(DAY, 1, @to))
+          WHERE ${inDaysSql("r.CreatedAt")}
           GROUP BY r.AdId
         )
         SELECT
@@ -488,7 +488,7 @@ router.post("/:id/import-leads", requirePageRight("sa-leads", "create"), async (
               (@LeadUid, @ExternalLeadId, @CustomerName, @Mobile, @Email, @PlatformId, @CampaignId, @AdId,
                'Ad', @LeadFormName, @SourceCampaignName, @SourceAdName, @SourcePlacement,
                @LeadCaptureUrl, @UtmSource, @UtmMedium, @UtmCampaign, @UtmContent, @UtmTerm, @CapturedAt, @SourcePayload,
-               CAST(SYSDATETIME() AS DATE), 'New', 1, @CreatedBy, SYSDATETIME());
+               ${INDIA_TODAY_SQL}, 'New', 1, @CreatedBy, SYSDATETIME());
             SELECT CAST(SCOPE_IDENTITY() AS INT) AS Inserted;
           END
           ELSE SELECT 0 AS Inserted;

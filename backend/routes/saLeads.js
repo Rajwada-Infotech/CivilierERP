@@ -19,7 +19,7 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { utcAtSql, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_SQL, STUCK_SQL, SA_LIMITS, limitSql, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
+const { INDIA_TODAY_SQL, dayStartSql, indiaDaySql, utcAtSql, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_SQL, STUCK_SQL, SA_LIMITS, limitSql, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
 const { bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate } = require("../services/projectScope");
 const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
@@ -42,7 +42,7 @@ const LEAD_SELECT = `
     l.Id, l.LeadUid, l.CustomerName, l.Mobile, l.AltMobile, l.Email,
     l.DateGenerated, l.Status, l.Classification, l.CustomerRemarks,
     l.AssignedTeamLeadId, l.AssignedSalespersonId,
-    l.FollowupCustomerId, l.BookingId, l.CrmApplicationId, l.CrmBookingId, l.IsActive, l.CreatedAt,
+    l.FollowupCustomerId, l.BookingId, l.CrmApplicationId, l.CrmBookingId, l.IsActive, ${utcAtSql("l.CreatedAt")} AS CreatedAt,
     l.PlatformId, l.CampaignId, l.AdId, l.AdSetId,
     l.ExternalCampaignId, l.ExternalAdSetId, l.ExternalAdId,
     l.ExternalLeadId, l.LeadFormName, l.SourceCampaignName, l.SourceAdName,
@@ -95,7 +95,7 @@ router.get("/", requirePageRight("sa-leads", "view"), async (req, res) => {
 
 // All Leads: the figures above the list. Each counts open leads, and pressing it lists exactly those.
 const OPEN = `l.Status NOT IN ${CLOSED_LEAD_SQL}`;
-const DAY_SQL = "CAST(SYSDATETIME() AS DATE)";
+const DAY_SQL = INDIA_TODAY_SQL;
 const LEAD_FIGURES = {
   Overdue: `${OPEN} AND last.NextFollowupDate < ${DAY_SQL}`,
   Today: `${OPEN} AND last.NextFollowupDate = ${DAY_SQL}`,
@@ -115,7 +115,7 @@ const LEAD_FIGURES = {
 const LEAD_IN_CRM = { app: "l.CrmApplicationId IS NOT NULL", booked: "l.CrmBookingId IS NOT NULL" };
 // A lead nobody has called yet is due from the day it came, unless it is not interested; a finished one comes last.
 const LEAD_SORTS = {
-  next: `CASE WHEN ${OPEN} THEN 0 ELSE 1 END, ISNULL(last.NextFollowupDate, CASE WHEN said.CreatedAt IS NULL AND ISNULL(l.Classification, '') <> 'NotInterested' THEN CAST(l.CreatedAt AS DATE) ELSE '9999-12-31' END), l.CreatedAt`,
+  next: `CASE WHEN ${OPEN} THEN 0 ELSE 1 END, ISNULL(last.NextFollowupDate, CASE WHEN said.CreatedAt IS NULL AND ISNULL(l.Classification, '') <> 'NotInterested' THEN ${indiaDaySql("l.CreatedAt")} ELSE '9999-12-31' END), l.CreatedAt`,
   newest: "l.CreatedAt DESC",
   score: `${LEAD_SCORE_SQL} DESC, l.CreatedAt DESC`,
   budget: "ISNULL(l.BudgetMax, l.BudgetMin) DESC, l.CreatedAt DESC",
@@ -161,9 +161,9 @@ function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
     // The day the lead came, was booked (its live booking) or was lost; both ends counted.
     const booking = (cond) => `EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.Id = l.CrmBookingId AND ${LIVE_BOOKING_SQL} AND bk.BookingDate ${cond})`;
     const lost = (cond) => `l.Status = 'Lost' AND EXISTS (SELECT 1 FROM (SELECT 1 AS One) z ${STAGE_SINCE_SQL} WHERE stage.Since ${cond})`;
-    for (const [key, cond] of [["from", "l.CreatedAt >= @from"], ["to", "l.CreatedAt < DATEADD(DAY, 1, @to)"],
+    for (const [key, cond] of [["from", `l.CreatedAt >= ${dayStartSql("@from")}`], ["to", `l.CreatedAt < ${dayStartSql("DATEADD(DAY, 1, @to)")}`],
       ["bookedFrom", booking(">= @bookedFrom")], ["bookedTo", booking("< DATEADD(DAY, 1, @bookedTo)")],
-      ["lostFrom", lost(">= @lostFrom")], ["lostTo", lost("< DATEADD(DAY, 1, @lostTo)")]]) {
+      ["lostFrom", lost(`>= ${dayStartSql("@lostFrom")}`)], ["lostTo", lost(`< ${dayStartSql("DATEADD(DAY, 1, @lostTo)")}`)]]) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(text(q[key]))) { request.input(key, sql.Date, text(q[key])); conds.push(cond); }
     }
     // `result` is how far the lead got: what the figures on Campaigns, Reports and the Dashboard open.
@@ -210,7 +210,7 @@ router.get("/list", readLeads, async (req, res) => {
     const sumOf = ofWhom(sumReq);
     const [found, stages, sums] = await Promise.all([
       pageReq.query(`
-        SELECT l.Id, last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, said.CreatedAt AS SaidAt
+        SELECT l.Id, last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, ${utcAtSql("said.CreatedAt")} AS SaidAt
         FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL}
         WHERE ${conds.join(" AND ")}
         ORDER BY ${own(LEAD_SORTS, q.sort) || LEAD_SORTS.next}, l.Id
@@ -218,7 +218,7 @@ router.get("/list", readLeads, async (req, res) => {
       all ? null : stageReq.query(`
         SELECT l.Status, COUNT(*) AS Leads FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE ${stageConds.join(" AND ")} GROUP BY l.Status`),
       all ? null : sumReq.query(`
-        SELECT (SELECT COUNT(*) FROM dbo.SaLeadActivity a ${whose === null ? "WHERE a.CreatedBy = @me" : `JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.CreatedBy = @whose AND ${sumScope}`} AND a.ActivityType = 'Call' AND a.CreatedAt >= ${DAY_SQL}) AS CallsDone,
+        SELECT (SELECT COUNT(*) FROM dbo.SaLeadActivity a ${whose === null ? "WHERE a.CreatedBy = @me" : `JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.CreatedBy = @whose AND ${sumScope}`} AND a.ActivityType = 'Call' AND a.CreatedAt >= ${dayStartSql(DAY_SQL)}) AS CallsDone,
           SUM(x.OpenBudget) AS OpenBudget, ${Object.keys(counted).map((k) => `ISNULL(SUM(x.${k}), 0) AS ${k}`).join(", ")}
         FROM (SELECT CASE WHEN ${OPEN} THEN ISNULL(l.BudgetMax, l.BudgetMin) END AS OpenBudget,
             ${Object.entries(counted).map(([k, cond]) => `CASE WHEN ${cond} THEN 1 ELSE 0 END AS ${k}`).join(", ")}
@@ -256,7 +256,7 @@ router.get("/board", requirePageRight("sa-leads", "view"), async (req, res) => {
     const [cards, stages, sums] = await Promise.all([
       cardReq.query(`
         SELECT x.*, v.Id AS VisitId, v.PreferredDate AS VisitDate, v.PreferredTime AS VisitTime, un.UnitName AS LikedUnit
-        FROM (SELECT l.Id, l.Status, last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, said.CreatedAt AS SaidAt, stage.Since AS StageSince,
+        FROM (SELECT l.Id, l.Status, last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, ${utcAtSql("said.CreatedAt")} AS SaidAt, ${utcAtSql("stage.Since")} AS StageSince,
             ROW_NUMBER() OVER (PARTITION BY l.Status ORDER BY CASE WHEN ${OPEN} THEN NULL ELSE stage.Since END DESC, ${LEAD_SORTS.next}, l.Id) AS Place
           ${FROM} WHERE ${conditions(cardReq).join(" AND ")}) x
         OUTER APPLY (SELECT TOP 1 sv.Id, sv.PreferredDate, sv.PreferredTime FROM dbo.SaSiteVisit sv WHERE sv.LeadId = x.Id AND ${openVisitSql("sv.")} ORDER BY sv.PreferredDate, sv.PreferredTime) v
@@ -265,7 +265,7 @@ router.get("/board", requirePageRight("sa-leads", "view"), async (req, res) => {
         ORDER BY x.Status, x.Place`),
       stageReq.query(`
         SELECT x.Status, COUNT(*) AS Leads, SUM(x.Budget) AS Budget, AVG(CAST(x.Days AS FLOAT)) AS Days
-        FROM (SELECT l.Status, ISNULL(l.BudgetMax, l.BudgetMin) AS Budget, DATEDIFF(DAY, stage.Since, SYSDATETIME()) AS Days ${FROM} WHERE ${conditions(stageReq).join(" AND ")}) x
+        FROM (SELECT l.Status, ISNULL(l.BudgetMax, l.BudgetMin) AS Budget, DATEDIFF(DAY, ${indiaDaySql("stage.Since")}, ${DAY_SQL}) AS Days ${FROM} WHERE ${conditions(stageReq).join(" AND ")}) x
         GROUP BY x.Status`),
       sumReq.query(`
         SELECT ${limitSql("coldDays")} AS quietDays, ${limitSql("stuckDays")} AS stuckDays, COUNT(*) AS AllLeads, ISNULL(SUM(x.IsOpen), 0) AS OpenLeads, SUM(CASE WHEN x.IsOpen = 1 THEN x.Budget END) AS OpenBudget, ISNULL(SUM(x.Booked), 0) AS Booked,
@@ -682,7 +682,7 @@ router.get("/:id/journey", requirePageRight("sa-leads", "view"), async (req, res
     const mine = applyLeadScope(placeReq, req, "l");
     const [stages, units, people, concerns, visits, tasks, figures, said, crm, place] = await Promise.all([
       // The date noted when the stage changed, else the first thing that shows it was reached (older leads).
-      q(`SELECT l.CreatedAt AS New,
+      q(`SELECT ${["New", "Assigned", "Contacted", "FollowUp", "VisitScheduled", "Visited", "Converted", "Booking", "Lost"].map((s) => `${utcAtSql(`j.${s}`)} AS ${s}`).join(", ")} FROM (SELECT l.CreatedAt AS New,
            ISNULL(a.Assigned, (SELECT MIN(DistributedAt) FROM dbo.SaLeadDistribution WHERE LeadId = l.Id)) AS Assigned,
            ISNULL(a.Contacted, (SELECT MIN(CreatedAt) FROM dbo.SaLeadActivity WHERE LeadId = l.Id AND ActivityType IN ('Call', 'Meeting', 'SiteVisit'))) AS Contacted,
            a.FollowUp,
@@ -693,13 +693,13 @@ router.get("/:id/journey", requirePageRight("sa-leads", "view"), async (req, res
          FROM dbo.SaLead l
          OUTER APPLY (SELECT ${["Assigned", "Contacted", "FollowUp", "VisitScheduled", "Visited", "Converted", "Lost"].map((s) => `MAX(CASE WHEN x.NewValue = '${s}' THEN x.ChangedAt END) AS ${s}`).join(", ")}
            FROM dbo.SaLeadAudit x WHERE x.LeadId = l.Id AND x.Field = 'Status') a
-         WHERE l.Id = @id`),
+         WHERE l.Id = @id) j`),
       q(`SELECT s.Id, s.UnitId, s.ShownOn, s.Reaction, s.OfferedPrice, s.Remarks, u.UnitName, u.FloorNo, u.UnitType, u.AreaSqFt, blk.BlockName, pr.name AS ProjectName,
            CASE WHEN own.Id IS NOT NULL THEN 'Booked' WHEN ${FREE_UNIT_SQL} THEN 'Free' ELSE 'Gone' END AS Availability
          FROM dbo.SaLeadUnit s JOIN dbo.UnitMaster u ON u.Id = s.UnitId
          LEFT JOIN dbo.BlockMaster blk ON blk.Id = u.BlockId LEFT JOIN dbo.enterprise pr ON pr.id = u.ProjectId
          LEFT JOIN dbo.CrmBooking own ON own.Id = (SELECT CrmBookingId FROM dbo.SaLead WHERE Id = @id) AND own.UnitId = u.Id
-         WHERE s.LeadId = @id AND s.IsActive = 1 ORDER BY ISNULL(s.ShownOn, CAST(s.CreatedAt AS DATE)) DESC, s.Id DESC`),
+         WHERE s.LeadId = @id AND s.IsActive = 1 ORDER BY ISNULL(s.ShownOn, ${indiaDaySql("s.CreatedAt")}) DESC, s.Id DESC`),
       q("SELECT Id, Name, Relation, Mobile, VisitedOn FROM dbo.SaLeadPerson WHERE LeadId = @id AND IsActive = 1 ORDER BY Id"),
       q("SELECT Id, Concern, SettledOn, CreatedAt FROM dbo.SaLeadConcern WHERE LeadId = @id AND IsActive = 1 ORDER BY CASE WHEN SettledOn IS NULL THEN 0 ELSE 1 END, Id"),
       q(`SELECT v.Id, v.ProjectName, v.PreferredDate, v.PreferredTime, v.PickupRequired, v.CustomerNotes, v.Status, ex.name AS ExecutiveName
@@ -710,7 +710,7 @@ router.get("/:id/journey", requirePageRight("sa-leads", "view"), async (req, res
            (SELECT COUNT(*) FROM dbo.SaLeadActivity WHERE LeadId = @id AND ActivityType = 'Call') AS Calls,
            (SELECT COUNT(*) FROM dbo.SaLeadActivity WHERE LeadId = @id AND ActivityType = 'Call' AND ISNULL(Outcome, '') NOT IN ${MISSED_CALLS_SQL}) AS Answered,
            (SELECT COUNT(*) FROM dbo.SaSiteVisit WHERE LeadId = @id AND IsActive = 1 AND Status = 'Completed') AS VisitsDone`),
-      q(`SELECT TOP 1 a.Summary, a.Outcome, a.CreatedAt, u.name AS ByName FROM dbo.SaLeadActivity a LEFT JOIN dbo.Users u ON u.id = a.CreatedBy
+      q(`SELECT TOP 1 a.Summary, a.Outcome, ${utcAtSql("a.CreatedAt")} AS CreatedAt, u.name AS ByName FROM dbo.SaLeadActivity a LEFT JOIN dbo.Users u ON u.id = a.CreatedBy
          WHERE a.LeadId = @id AND a.ActivityType IN ('Call', 'Meeting', 'SiteVisit') AND ISNULL(a.Outcome, '') NOT IN ${MISSED_CALLS_SQL} AND ISNULL(a.Summary, '') <> '' ORDER BY a.CreatedAt DESC`),
       !inCrm ? [] : q(`SELECT a.Id AS ApplicationId, a.ApplicationNo, a.Status AS ApplicationStatus, a.CreatedAt AS AppliedAt,
            b.Id AS BookingId, b.BookingNo, b.BookingDate, b.Status AS BookingStatus, b.WorkflowStage, b.RejectedFromStage, b.StageRemarks,

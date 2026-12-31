@@ -8,7 +8,7 @@ const authMiddleware = require("../middleware/auth");
 const { requirePageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
 const { applyLeadScope, applyWorkScope, applyHelperScope, actorId } = require("../services/saAccess");
 const { projectPredicate } = require("../services/projectScope");
-const { mondaySql, statusesThatCanMoveTo, openVisitSql, stageChangeSql, AFTER_CONTACT_SQL, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES } = require("../constants/saStatuses");
+const { INDIA_TODAY_SQL, indiaAtSql, mondaySql, statusesThatCanMoveTo, openVisitSql, stageChangeSql, AFTER_CONTACT_SQL, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES } = require("../constants/saStatuses");
 const { confirmSiteVisit } = require("../services/saMessaging");
 
 // Move a lead to `to` only if STATUS_TRANSITIONS allows it from its current
@@ -49,13 +49,13 @@ async function visitDateError(pool, visit, before) {
   if (before && day(before.PreferredDate) === day(visit.PreferredDate)) return null;
   if (!visit.PreferredDate) return "Choose the visit date";
   const past = await pool.request().input("pd", sql.Date, visit.PreferredDate)
-    .query("SELECT CASE WHEN @pd < CAST(SYSDATETIME() AS DATE) THEN 1 ELSE 0 END AS Past");
+    .query(`SELECT CASE WHEN @pd < ${INDIA_TODAY_SQL} THEN 1 ELSE 0 END AS Past`);
   return past.recordset[0]?.Past ? "The visit date has already passed" : null;
 }
 
 router.use(authMiddleware);
 
-const TODAY = "CAST(SYSDATETIME() AS DATE)";
+const TODAY = INDIA_TODAY_SQL;
 const MONDAY = mondaySql(TODAY);
 const OPEN = openVisitSql("v.");
 // The figures above the list. Pressing one filters the list by the same condition, so they always agree.
@@ -133,7 +133,7 @@ router.get("/", requirePageRight("sa-site-visits", "view"), async (req, res) => 
       all ? null : countReq.query(`SELECT COUNT(*) AS Total ${FROM} WHERE ${listed(countReq)}`),
       all ? null : sumReq.query(`SELECT ${Object.entries(VISIT_COUNTS).map(([k, cond]) => `ISNULL(SUM(CASE WHEN ${cond} THEN 1 ELSE 0 END), 0) AS ${k}`).join(", ")} ${FROM} WHERE ${mine(sumReq).join(" AND ")}`),
       all ? null : nextReq.query(`SELECT TOP 1 l.CustomerName, v.PreferredTime, v.ProjectName ${FROM}
-        WHERE ${mine(nextReq).join(" AND ")} AND ${VISIT_COUNTS.TodayLeft} AND v.PreferredTime >= CONVERT(CHAR(5), SYSDATETIME(), 108) ORDER BY v.PreferredTime, v.Id`),
+        WHERE ${mine(nextReq).join(" AND ")} AND ${VISIT_COUNTS.TodayLeft} AND v.PreferredTime >= CONVERT(CHAR(5), ${indiaAtSql("SYSDATETIME()")}, 108) ORDER BY v.PreferredTime, v.Id`),
       all || !week ? null : weekReq.input("week", sql.Date, week).query(`SELECT v.PreferredDate AS Day, COUNT(*) AS Visits ${FROM}
         WHERE ${mine(weekReq).join(" AND ")} AND v.Status <> 'Cancelled' AND v.PreferredDate >= @week AND v.PreferredDate < DATEADD(DAY, 7, @week) GROUP BY v.PreferredDate`),
     ]);

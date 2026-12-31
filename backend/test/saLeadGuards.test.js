@@ -139,7 +139,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
         : { recordset: [{ Id: 7, NextFollowupDate: "2026-01-01" }, { Id: 8, NextFollowupDate: "2026-01-02" }] });
       const res = await request(app).get("/leads/list?all=1");
       expect(res.body).toEqual({ rows: [{ Id: 7, Status: "Lost" }, { Id: 8, Status: "FollowUp", NextFollowupDate: "2026-01-02" }] });
-      expect(calls[0].sql).not.toContain("OFFSET");
+      expect(calls[0].sql).not.toMatch(/OFFSET \d/);
     });
 
     test("Calls: one lead is read within the person's own leads, and who to call includes those left without a date", async () => {
@@ -504,6 +504,16 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect(history).not.toMatch(/(CreatedAt|DistributedAt|ChangedAt) AS At/);
       const given = read("routes/saLeadDistribution.js");
       for (const time of ['utcAtSql("d.DistributedAt")} AS DistributedAt', "utcAtSql(WAITING_SINCE[level])} AS WaitingSince", 'utcAtSql("MIN(x.Since)")} AS Oldest']) expect(given).toContain(time);
+    });
+
+    test("a day in Sales is India's, not the database server's", () => {
+      const files = ["routes", "services"].flatMap((dir) => require("fs").readdirSync(require("path").join(__dirname, "..", dir)).filter((f) => /^sa[A-Z]/.test(f)).map((f) => `${dir}/${f}`));
+      expect(files.length).toBeGreaterThan(15);
+      // The reminder to customers keeps the server's day on purpose: they must not be messaged at midnight.
+      for (const file of [...files, "constants/saStatuses.js"].filter((f) => f !== "services/saSiteVisitReminders.js")) {
+        const src = read(file);
+        expect({ file, own: src.match(/CAST\((SYS|GET)DATE(TIME)?\(\) AS DATE\)|(YEAR|MONTH)\(SYSDATETIME|CreatedAt AS DATE\)|(CreatedAt|DistributedAt|CompletedAt|stage\.Since) >= (@(?!since)|\$\{(TODAY|MONTH|DAY_SQL|INDIA))/g) }).toEqual({ file, own: null });
+      }
     });
 
     test("a switched-off user is not picked for a lead", () => {

@@ -1,7 +1,7 @@
 const express = require("express");
 const { parseId } = require("../middleware/validateRequest");
 const router = express.Router();
-const { LEAD_RESULT_SQL, limitSql } = require("../constants/saStatuses");
+const { inDaysSql, utcAtSql, LEAD_RESULT_SQL, limitSql } = require("../constants/saStatuses");
 const { CrmStatus } = require("../constants/crmStatuses");
 const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
@@ -53,12 +53,12 @@ router.get("/results", requirePageRight("sa-channel-partners", "view"), async (r
     const [rows, brokerage] = await Promise.all([
       request.query(`
         WITH r AS (${LEAD_RESULT_SQL} AND l.ChannelPartnerId IS NOT NULL AND ${scope}
-          AND (@from IS NULL OR l.CreatedAt >= @from) AND (@to IS NULL OR l.CreatedAt < DATEADD(DAY, 1, @to))),
+          AND ${inDaysSql("l.CreatedAt")}),
         won AS (SELECT ChannelPartnerId, COUNT(*) AS Leads, SUM(Visited) AS Visited, SUM(Booked) AS Booked, SUM(BookingValue) AS BookingValue FROM r GROUP BY ChannelPartnerId),
         latest AS (SELECT ChannelPartnerId, MAX(CreatedAt) AS LastLeadAt FROM dbo.SaLead WHERE IsActive = 1 AND ChannelPartnerId IS NOT NULL GROUP BY ChannelPartnerId)
         SELECT cp.Id, cp.PartnerCode, cp.Name, cp.Mobile, cp.Email, cp.FirmName, cp.Region, cp.CommissionRate, cp.BankDetails, cp.Notes, cp.IsActive,
           cp.CrmBrokerLHeadId AS BrokerId, br.LHeadName AS BrokerName,
-          ISNULL(won.Leads, 0) AS Leads, ISNULL(won.Visited, 0) AS Visited, ISNULL(won.Booked, 0) AS Booked, ISNULL(won.BookingValue, 0) AS BookingValue, latest.LastLeadAt,
+          ISNULL(won.Leads, 0) AS Leads, ISNULL(won.Visited, 0) AS Visited, ISNULL(won.Booked, 0) AS Booked, ISNULL(won.BookingValue, 0) AS BookingValue, ${utcAtSql("latest.LastLeadAt")} AS LastLeadAt,
           CAST(CASE WHEN cp.IsActive = 1 AND ISNULL(latest.LastLeadAt, cp.CreatedAt) < DATEADD(DAY, -${limitSql("partnerDays")}, SYSDATETIME()) THEN 1 ELSE 0 END AS BIT) AS Quiet
         FROM dbo.SaChannelPartner cp
         LEFT JOIN dbo.AccountHeadMaster br ON br.LHeadId = cp.CrmBrokerLHeadId
