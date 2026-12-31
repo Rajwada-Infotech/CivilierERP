@@ -62,7 +62,8 @@ const CSS = `
 .crm-sheet .months { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 @media (min-width: 1024px) { .crm-sheet .even { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1023px) { .crm-sheet .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 720px) { .crm-sheet .months { gap: 3px; } }
+/* Twelve names do not fit side by side on a phone, so there they stand upright. */
+@media (max-width: 720px) { .crm-sheet .months { gap: 3px; } .crm-sheet .months .month { writing-mode: vertical-rl; transform: rotate(180deg); height: 34px; margin-inline: auto; } }
 `;
 
 const Kpi: React.FC<{ label: string; value: string; note: string; to: string }> = ({ label, value, note, to }) => (
@@ -232,7 +233,7 @@ const SaDashboard: React.FC = () => {
                   <span style={{ fontSize: 11, fontWeight: 600 }}>{fmtInt(x.Leads)}</span>
                   <span style={{ height: Math.max(2, (x.Leads / max) * 115), background: "var(--blue)" }} />
                 </Link>
-                <span className="note" style={{ display: "block", marginTop: 6, fontSize: 11 }}>{monthName(x.Month)}</span>
+                <span className="note month" style={{ display: "block", marginTop: 6, fontSize: 11 }}>{monthName(x.Month)}</span>
                 <span style={{ fontSize: 12, fontWeight: 600 }}><Fig n={x.Booked} to={leadsPath({ result: "Booked", bookedFrom: from, bookedTo: to })} /></span>
               </div>
             );
