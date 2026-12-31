@@ -2,6 +2,7 @@ const express = require("express");
 const { parseId } = require("../middleware/validateRequest");
 const { CrmStatus, DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
 const { cleanPhoneFields } = require("../validation/phone");
+const { linkLeadToCustomer } = require("../services/saHandoff");
 const PHONE_LABELS = { Mobile: "Mobile", AltMobile: "Alternate mobile" };
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
@@ -207,8 +208,8 @@ router.get("/counts", requireAnyPageRight(["crm-customers", "crm-resales", "crm-
     const result = await req0.query(`
       SELECT
         COUNT(*) AS allCount,
-        SUM(CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id) THEN 1 ELSE 0 END) AS withAppsCount,
-        SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id) THEN 1 ELSE 0 END) AS noAppsCount,
+        SUM(apps.HasApp) AS withAppsCount,
+        SUM(1 - apps.HasApp) AS noAppsCount,
         SUM(CASE WHEN (
           NULLIF(LTRIM(RTRIM(ISNULL(c.PanNo, N''))), N'') IS NULL
           OR NULLIF(LTRIM(RTRIM(ISNULL(c.Email, N''))), N'') IS NULL
@@ -220,6 +221,8 @@ router.get("/counts", requireAnyPageRight(["crm-customers", "crm-resales", "crm-
         SUM(CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(c.Email, N''))), N'') IS NULL THEN 1 ELSE 0 END) AS missingEmailCount,
         SUM(CASE WHEN NULLIF(LTRIM(RTRIM(ISNULL(c.Address, N''))), N'') IS NULL THEN 1 ELSE 0 END) AS missingAddressCount
       FROM dbo.CrmCustomer c
+      -- Outside the SUMs: SQL Server refuses a subquery inside an aggregate.
+      CROSS APPLY (SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id) THEN 1 ELSE 0 END AS HasApp) apps
       ${where}
     `);
     const d = result.recordset[0] || {};
@@ -510,18 +513,6 @@ router.post("/", requirePageRight("crm-customers", "create"), async (req, res) =
     const phoneError = cleanPhoneFields(b, PHONE_LABELS);
     if (phoneError) return res.status(400).json({ error: phoneError });
 
-
-    if (b.Mobile?.trim()) {
-      const existing = await pool.request().input("mob", sql.NVarChar(20), b.Mobile.trim())
-        .query("SELECT Id, CustomerNo, CustomerName FROM dbo.CrmCustomer WHERE Mobile = @mob AND IsActive = 1");
-      if (existing.recordset.length) {
-        return res.status(409).json({
-          error: `A customer with this mobile number already exists — ${existing.recordset[0].CustomerNo} (${existing.recordset[0].CustomerName})`,
-          existingCustomerId: existing.recordset[0].Id,
-        });
-      }
-    }
-
     // This is the actual "only a converted lead may enter the CRM module"
     // gate — Leads -> Customer is now the real entry point (Applications
     // only ever pick an existing Customer, see CrmApplication.tsx), so the
@@ -540,6 +531,22 @@ router.post("/", requirePageRight("crm-customers", "create"), async (req, res) =
         .query("SELECT Id, CustomerNo, CustomerName FROM dbo.CrmCustomer WHERE LeadId = @lid AND IsActive = 1");
       if (already.recordset.length) {
         return res.status(409).json({ error: `This lead is already linked to another customer — ${already.recordset[0].CustomerNo} (${already.recordset[0].CustomerName})` });
+      }
+    }
+
+    if (b.Mobile?.trim()) {
+      const existing = await pool.request().input("mob", sql.NVarChar(20), b.Mobile.trim())
+        .query("SELECT Id, CustomerNo, CustomerName FROM dbo.CrmCustomer WHERE Mobile = @mob AND IsActive = 1");
+      if (existing.recordset.length) {
+        // A repeat buyer: the lead goes onto the customer on file, whose details stay as they are.
+        const known = existing.recordset[0];
+        if (b.LeadId && await linkLeadToCustomer(pool, known.Id, parseInt(b.LeadId, 10), actorId(req))) {
+          return res.json({ success: true, id: known.Id, CustomerNo: known.CustomerNo, CustomerName: known.CustomerName, linkedExisting: true });
+        }
+        return res.status(409).json({
+          error: `A customer with this mobile number already exists — ${known.CustomerNo} (${known.CustomerName})`,
+          existingCustomerId: known.Id,
+        });
       }
     }
 

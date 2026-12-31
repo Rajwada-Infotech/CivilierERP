@@ -798,7 +798,9 @@ export function CustomerFormScreen() {
       const body = { ...form, DateOfBirth: str("DateOfBirth") || null, LeadId: form.LeadId || null };
       const r = editId ? await crmSend(`/api/crm/customers/${editId}`, "PUT", body) : await crmSend("/api/crm/customers", "POST", body);
       ["crm", "crm-customer", "crm-customer-360"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      toast.success(editId ? "Customer updated" : `Customer ${r?.CustomerNo ?? ""} created`);
+      toast.success(editId ? "Customer updated"
+        : r?.linkedExisting ? `Lead linked to existing customer ${r.CustomerNo} (${r.CustomerName})`
+        : `Customer ${r?.CustomerNo ?? ""} created`);
       nav.goBack();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }

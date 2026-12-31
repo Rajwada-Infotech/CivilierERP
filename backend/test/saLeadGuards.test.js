@@ -559,3 +559,80 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     });
   });
 });
+
+describe("A lead sold in CRM", () => {
+  const { openLeadOfCustomer, linkLeadToCustomer, markLeadBooked } = require("../services/saHandoff");
+  const { leadApplicationSql } = require("../constants/saStatuses");
+  const src = (f) => require("fs").readFileSync(require("path").join(__dirname, "..", f), "utf8");
+  // A pool that notes each query and answers the lead lookup with `waiting`.
+  const fake = (waiting) => {
+    const ran = [];
+    return { ran, request: () => ({ input() { return this; }, query: async (q) => { ran.push(q); return { recordset: waiting ? [{ Id: waiting }] : [] }; } }) };
+  };
+
+  test("a new application takes the customer's lead only while it is Converted and no live application uses it", async () => {
+    const db = fake(7);
+    expect(await openLeadOfCustomer(db, 1)).toBe(7);
+    expect(db.ran[0]).toContain("l.Status = 'Converted'");
+    expect(db.ran[0]).toContain(`NOT EXISTS (SELECT 1 ${leadApplicationSql()})`);
+    expect(await openLeadOfCustomer(fake(null), 1)).toBeNull();
+    expect(src("services/crmEntityCreation.js")).toContain("b.LeadId === undefined && b.CustomerId) b.LeadId = await openLeadOfCustomer(");
+  });
+
+  test("a cancelled, expired or deleted application frees the lead, in the code and in the index", () => {
+    expect(leadApplicationSql()).toMatch(/a\.IsActive = 1 AND a\.Status NOT IN \(N'Cancelled', N'Expired'\)/);
+    expect(src("migrations/801-820/805-crm-application-again-after-cancel.sql")).toMatch(/IsActive = 1 AND Status <> N'Cancelled' AND Status <> N'Expired'/);
+  });
+
+  test("a customer with another lead waiting does not take a second one", async () => {
+    const busy = fake(7), free = fake(null);
+    expect(await linkLeadToCustomer(busy, 1, 8, 1)).toBe(false);
+    expect(busy.ran.some((q) => /UPDATE/.test(q))).toBe(false);
+    expect(await linkLeadToCustomer(free, 1, 8, 1)).toBe(true);
+    expect(free.ran[1]).toContain("UPDATE dbo.CrmCustomer SET LeadId = @lid");
+  });
+
+  test("every new booking marks its lead as booked, in the booking's own transaction", async () => {
+    const db = fake(null);
+    await markLeadBooked(db, 3, 4);
+    expect(db.ran[0]).toMatch(/UPDATE dbo\.SaLead SET CrmBookingId = @bid, Status = 'Booking'/);
+    expect(src("services/crmEntityCreation.js")).toMatch(/await markLeadBooked\(tx, [^\n]+\n {4}await tx\.commit\(\);/);
+  });
+});
+
+describe("Lead import reads a file the way people write it", () => {
+  const { rowToLead, budgetOf, receivedOn } = require("../routes/saLeadImport");
+  const { IMPORT_FIELDS, headingKey, headingsOf } = require("../constants/saLeadImport");
+
+  test("budgets in lakh and crore, ranges and limits", () => {
+    expect(budgetOf("50 lakh")).toEqual({ min: 5000000 });
+    expect(budgetOf("₹ 50,00,000")).toEqual({ min: 5000000 });
+    expect(budgetOf("50_lakhs_-_75_lakhs")).toEqual({ min: 5000000, max: 7500000 });
+    expect(budgetOf("50-75 lakh")).toEqual({ min: 5000000, max: 7500000 });
+    expect(budgetOf("50 lakh to 1.2 cr")).toEqual({ min: 5000000, max: 12000000 });
+    expect(budgetOf("under 1 cr")).toEqual({ max: 10000000 });
+    expect(budgetOf("call me")).toBeNull();
+  });
+
+  test("a date is day first, and its day is India's", () => {
+    expect(receivedOn("05/08/2026").day).toBe("2026-08-05");
+    expect(receivedOn("2026-08-15T23:30:00+0000").day).toBe("2026-08-16");
+    expect(receivedOn("08/15/2026")).toBeNull();
+  });
+
+  test("what can't be read is kept in the remarks, with a warning", () => {
+    const heads = ["First", "Last", "Phone", "Budget", "On", "Which floor?"];
+    const map = { First: "FirstName", Last: "LastName", Phone: "Mobile", Budget: "BudgetMin", On: "CapturedAt", "Which floor?": "__remarks" };
+    const { lead, warnings } = rowToLead(heads, map, ["Asha", "Roy", "p:+919830012345 / 98300 99999", "call me", "08/15/2026", "4th"]);
+    expect(lead).toMatchObject({ CustomerName: "Asha Roy", Mobile: "9830012345", AltMobile: "9830099999" });
+    expect(lead.CustomerRemarks.split("\n")).toEqual(["Which floor?: 4th", "Budget from: call me", "Received on: 08/15/2026"]);
+    expect(warnings).toHaveLength(3);
+  });
+
+  test("the template's own headings are recognised, each by one field", () => {
+    for (const f of IMPORT_FIELDS) {
+      const heading = headingKey(`${f.label}${f.required ? " *" : ""}`);
+      expect(IMPORT_FIELDS.find((x) => headingsOf(x).some((h) => headingKey(h) === heading)).key).toBe(f.key);
+    }
+  });
+});

@@ -38,6 +38,12 @@ const QUALIFIED_FOR_CONVERSION = ["Visited"];
 const readyForCrmSql = (l = "l.") => `(${l}Status IN ('${QUALIFIED_FOR_CONVERSION.join("', '")}') OR (${l}Status = 'FollowUp'
   AND EXISTS (SELECT 1 FROM dbo.SaSiteVisit rv WHERE rv.LeadId = ${l}Id AND rv.IsActive = 1 AND rv.Status = 'Completed')))`;
 
+// A CRM application that still uses its lead: `a` is dbo.CrmApplication, `l` dbo.SaLead. A cancelled, expired or deleted one
+// leaves the lead free for a new application (index UX_CrmApplication_Lead_Live, migration 805, keeps the same rule).
+// After a unit change the lead points at the new application, which carries no LeadId of its own.
+const leadApplicationSql = (l = "l.") => `FROM dbo.CrmApplication a WHERE (a.LeadId = ${l}Id OR a.Id = ${l}CrmApplicationId)
+          AND a.IsActive = 1 AND a.Status NOT IN (N'Cancelled', N'Expired')`;
+
 // Statuses that may move forward to `to` (excluding `to` itself). Used by
 // side-effect status changes (e.g. site visits) so they follow the same
 // rules as a manual edit — never pulling a lead back or reviving a Lost one.
@@ -233,4 +239,4 @@ const CAMPAIGN_SPEND_SQL = `
     WHERE e.SaCampaignId = c.Id AND ${CAMPAIGN_BILL_SQL}) bills
 `;
 
-module.exports = { limitSql, QUIET_SQL, STUCK_SQL, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, nextFollowupSql, taskDueAt, INDIA_TODAY_SQL, utcAtSql, indiaAtSql, dayStartSql, inDaysSql, indiaDaySql, INDIA_MONTH_SQL, mondaySql, openTaskSql, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };
+module.exports = { leadApplicationSql, limitSql, QUIET_SQL, STUCK_SQL, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, MISSED_CALLS_SQL, LOST_REASONS, POOR_LEAD_REASONS, LEAD_RESULTS, LEAD_RESULT_SQL, SA_LIMITS, CAMPAIGN_BILL_SQL, UNIT_REACTIONS, stageChangeSql, AFTER_CONTACT_SQL, CAMPAIGN_SPEND_SQL, followupActivitySql, TALKED_SQL, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, nextFollowupSql, taskDueAt, INDIA_TODAY_SQL, utcAtSql, indiaAtSql, dayStartSql, inDaysSql, indiaDaySql, INDIA_MONTH_SQL, mondaySql, openTaskSql, overdueTaskSql, openVisitSql, VISIT_STATUSES, CLOSED_VISIT_STATUSES, CALLED_OFF_VISIT_STATUSES, undatedLeadSql, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, distributableStatus, STATUS_TRANSITIONS, QUALIFIED_FOR_CONVERSION, readyForCrmSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED, statusesThatCanMoveTo };

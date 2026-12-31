@@ -810,7 +810,7 @@ const JourneyRecord: React.FC<{
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             <button type="button" onClick={onBack} className={GRID_BTN}>
               <ArrowLeft size={13} /> All journeys
             </button>
@@ -1212,7 +1212,7 @@ const CrmLegalMilestones: React.FC = () => {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                 <button
                   type="button"
                   onClick={() => refetch()}

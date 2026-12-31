@@ -2,7 +2,6 @@ const express = require("express");
 const { parseId } = require("../middleware/validateRequest");
 const { unitPrice, rateSqlType } = require("../services/bookingUnits");
 const { CrmStatus, DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
-const { SA_LEAD_BOOKED } = require("../constants/saStatuses");
 const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
@@ -1333,10 +1332,6 @@ router.put("/:id/submit", requireAnyPageRight(["crm-applications", "crm-parking-
             BrokerId: a.BrokerId, BrokerageRatePercent: a.BrokerageRatePercent, BrokeragePaymentPlan: a.BrokeragePaymentPlan,
           }, actor);
           booking = { id: created.id, BookingNo: created.BookingNo };
-          // Sync SA Lead to Booked now that a Booking exists
-          await pool.request().input("bid", sql.Int, created.id).input("aid", sql.Int, id)
-            .query(`UPDATE dbo.SaLead SET CrmBookingId = @bid, Status = '${SA_LEAD_BOOKED}', UpdatedAt = SYSDATETIME()
-                    WHERE Id = (SELECT LeadId FROM dbo.CrmApplication WHERE Id = @aid)`);
           await pool.request().input("bid", sql.Int, created.id).input("aid", sql.Int, id).query(`
             UPDATE dbo.CrmBookingDocument
             SET BookingId = @bid
@@ -1412,13 +1407,6 @@ router.post("/:id/create-booking", requireAnyPageRight(["crm-applications", "crm
       BrokerId: a.BrokerId, BrokerageRatePercent: a.BrokerageRatePercent, BrokeragePaymentPlan: a.BrokeragePaymentPlan,
     }, actor);
 
-    // Same SA-lead sync that used to live inside submit — still the one
-    // place a Booking gets created from, just moved here.
-    await pool.request().input("bid", sql.Int, created.id).input("id", sql.Int, id)
-      .query(`
-        UPDATE dbo.SaLead SET CrmBookingId = @bid, Status = '${SA_LEAD_BOOKED}', UpdatedAt = SYSDATETIME()
-        WHERE Id = (SELECT LeadId FROM dbo.CrmApplication WHERE Id = @id)
-      `);
     await pool.request().input("bid", sql.Int, created.id).input("aid", sql.Int, id).query(`
       UPDATE dbo.CrmBookingDocument
       SET BookingId = @bid

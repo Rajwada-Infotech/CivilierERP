@@ -403,7 +403,7 @@ export function GridGuidance({ tone, title, text, action }: { tone: GridGuidance
         <p className="text-sm font-semibold">{title}</p>
         <p className="text-xs text-muted-foreground mt-0.5">{text}</p>
       </div>
-      {action && <div className="shrink-0 flex flex-wrap gap-2">{action}</div>}
+      {action && <div className="sm:shrink-0 flex flex-wrap gap-2">{action}</div>}
     </div>
   );
 }

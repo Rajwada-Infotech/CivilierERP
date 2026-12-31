@@ -9,7 +9,7 @@
  *   when CRM staff explicitly pick a converted, not-yet-used lead from that
  *   pool in the "New Application" flow (crmApplications.js POST / ->
  *   createCrmApplicationRecord in crmEntityCreation.js, which enforces the
- *   Status='Converted' + CrmApplicationId IS NULL gate and stamps
+ *   Status='Converted' and no-live-application gate and stamps
  *   CrmApplicationId back onto the lead once used).
  *
  * This function used to call createCrmApplicationRecord itself and hand
@@ -25,7 +25,7 @@
  * Idempotent: converting an already-Converted lead is a no-op.
  */
 const { sql } = require("../db");
-const { readyForCrmSql, stageChangeSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
+const { readyForCrmSql, stageChangeSql, leadApplicationSql, SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
 
 async function convertLead(pool, leadId, userId) {
   const leadResult = await pool.request()
@@ -72,6 +72,32 @@ async function convertLead(pool, leadId, userId) {
   return { success: true };
 }
 
+// The lead a customer's new application belongs to: the one the customer was made from, while it is Converted and no
+// live application uses it. Otherwise null: a second purchase goes ahead without a lead and is not counted twice.
+async function openLeadOfCustomer(db, customerId) {
+  const r = await db.request().input("cid", sql.Int, customerId).query(`
+    SELECT l.Id FROM dbo.CrmCustomer c JOIN dbo.SaLead l ON l.Id = c.LeadId
+    WHERE c.Id = @cid AND l.IsActive = 1 AND l.Status = '${SA_LEAD_CONVERTED}' AND NOT EXISTS (SELECT 1 ${leadApplicationSql()})`);
+  return r.recordset[0]?.Id ?? null;
+}
+
+// A lead from someone who is already a customer goes onto that customer, unless the customer still carries another
+// lead waiting for its application. False when it was not linked.
+async function linkLeadToCustomer(db, customerId, leadId, userId) {
+  const waiting = await openLeadOfCustomer(db, customerId);
+  if (waiting && waiting !== leadId) return false;
+  await db.request().input("cid", sql.Int, customerId).input("lid", sql.Int, leadId).input("ub", sql.Int, userId || null)
+    .query("UPDATE dbo.CrmCustomer SET LeadId = @lid, UpdatedBy = @ub, UpdatedAt = SYSDATETIME() WHERE Id = @cid");
+  return true;
+}
+
+// The lead of a booking's application is won. Called where every booking is made (crmEntityCreation.js), in its transaction.
+async function markLeadBooked(tx, applicationId, bookingId) {
+  await tx.request().input("aid", sql.Int, applicationId).input("bid", sql.Int, bookingId).query(`
+    UPDATE dbo.SaLead SET CrmBookingId = @bid, Status = '${SA_LEAD_BOOKED}', UpdatedAt = SYSDATETIME()
+    WHERE Id = (SELECT LeadId FROM dbo.CrmApplication WHERE Id = @aid)`);
+}
+
 // A cancelled or deleted CRM booking sends its SA lead back to the CRM Leads
 // pool (Converted) and unlinks it. Only a lead still at Booking moves —
 // anything else was changed on purpose since. Pass the open transaction.
@@ -84,4 +110,4 @@ async function returnLeadToPool(tx, bookingId) {
   `);
 }
 
-module.exports = { convertLead, returnLeadToPool };
+module.exports = { convertLead, returnLeadToPool, openLeadOfCustomer, linkLeadToCustomer, markLeadBooked };
