@@ -52,7 +52,8 @@ async function emitNotification(pool, userId, type, title, body, refId, refType,
   } catch (e) {
     // No retry/record of the failure — logged with enough context to find
     // the missed notification by grep, since there's nowhere else it's kept.
-    console.error(`[notify] emitNotification error (userId=${userId}, type=${type}, refType=${refType}, refId=${refId}):`, e.message);
+    // A fixed format string: the values are arguments, so a "%s" inside one is printed, not read as a placeholder.
+    console.error("[notify] emitNotification error (userId=%s, type=%s, refType=%s, refId=%s): %s", userId, type, refType, refId, e.message);
   }
 }
 

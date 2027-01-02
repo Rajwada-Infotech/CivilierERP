@@ -296,7 +296,7 @@ export const applyBulkAttendance = async (b: { employeeIds: number[]; from: stri
 
 export interface EmployeeOffDay { date: string; status: "Week off" | "Holiday" | "Leave" | "Absent"; note: string | null; setByHr?: boolean }
 export const getEmployeeOffDays = async (employeeId: number, from: string, to: string) =>
-  parse<{ days: EmployeeOffDay[] }>(await fetchWithAuth(`${BASE}/hr/employee-days?employeeId=${employeeId}&from=${from}&to=${to}`), "Couldn't load the days.");
+  parse<{ days: EmployeeOffDay[] }>(await fetchWithAuth(`${BASE}/hr/employee-days/${encodeURIComponent(String(employeeId))}?from=${from}&to=${to}`), "Couldn't load the days.");
 
 // ── Phone health (migration 777): tracking gaps and phone settings per employee ──
 export interface PhoneHealthRow {
