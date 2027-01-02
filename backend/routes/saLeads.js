@@ -19,7 +19,7 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { INDIA_TODAY_SQL, dayStartSql, indiaDaySql, utcAtSql, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_SQL, STUCK_SQL, SA_LIMITS, limitSql, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
+const { INDIA_TODAY_SQL, dayStartSql, indiaDaySql, utcAtSql, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_SQL, STUCK_SQL, SA_LIMITS, limitSql, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql, leadApplicationSql } = require("../constants/saStatuses");
 const { bookingReceivedSql } = require("../constants/crmStatuses");
 const { projectPredicate } = require("../services/projectScope");
 const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
@@ -53,6 +53,7 @@ const LEAD_SELECT = `
     l.PropertyType, l.BhkPreference, l.PreferredLocation, l.PurchaseTimeline,
     l.LastActivityAt, l.LostReason, l.ContactAgainOn,
     CASE WHEN ${readyForCrmSql("l.")} THEN 1 ELSE 0 END AS ReadyForCrm,
+    CASE WHEN EXISTS (SELECT 1 ${leadApplicationSql()}) THEN 1 ELSE 0 END AS InCrmApplication,
     cp.Name AS ChannelPartnerName,
     p.Name AS PlatformName,
     c.Name AS CampaignName,
@@ -386,6 +387,15 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
       }
     }
 
+    // Taken back from CRM: only while CRM has no live application for it. A cancelled one is let go below, so the lead
+    // can be sent again.
+    const takenBack = old.Status === SA_LEAD_CONVERTED && !!b.Status && b.Status !== old.Status;
+    if (takenBack) {
+      const used = await pool.request().input("id", sql.Int, leadId)
+        .query(`SELECT CASE WHEN EXISTS (SELECT 1 ${leadApplicationSql()}) THEN 1 ELSE 0 END AS InUse FROM dbo.SaLead l WHERE l.Id = @id`);
+      if (used.recordset[0]?.InUse) return res.status(409).json({ error: "This lead has already been used for another application" });
+    }
+
     // Why it was lost and when to contact the customer again: optional, and only for a Lost lead. Losing a lead afresh
     // starts them afresh; on one already Lost, what isn't sent is kept.
     const lost = (b.Status || old.Status) === "Lost";
@@ -463,7 +473,7 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
       .input("ub",  sql.Int,           actor)
       .query(`
         UPDATE dbo.SaLead SET
-          LostReason = @lostReason, ContactAgainOn = @contactAgain,
+          LostReason = @lostReason, ContactAgainOn = @contactAgain,${takenBack ? " CrmApplicationId = NULL," : ""}
           CustomerName = ISNULL(@cn, CustomerName), Mobile = ISNULL(@mob, Mobile),
           ${set("AltMobile", "@alt")}, ${set("Email", "@em")},
           PlatformId = ISNULL(@pid, PlatformId), CampaignId = ISNULL(@cid, CampaignId), AdId = ISNULL(@aid, AdId),

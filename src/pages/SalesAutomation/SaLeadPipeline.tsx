@@ -24,7 +24,7 @@ import { IMPORT_LIST_FIELDS, IMPORT_SOURCE_FIELDS } from "./SaLeadManagement";
 // leads or the open lead, one at a time.
 
 interface Card extends ActionLead {
-  Status: string; Classification?: string; ReadyForCrm?: boolean | number; CrmApplicationId?: number; BhkPreference?: string; PropertyType?: string; BudgetMin?: number; BudgetMax?: number; CreatedAt: string;
+  Status: string; Classification?: string; ReadyForCrm?: boolean | number; CrmApplicationId?: number; InCrmApplication?: number; BhkPreference?: string; PropertyType?: string; BudgetMin?: number; BudgetMax?: number; CreatedAt: string;
   AssignedSalespersonId?: number; SalespersonName?: string; TeamLeadName?: string; NextFollowupDate?: string; SaidAt?: string; LostReason?: string;
   StageSince: string; VisitId?: number; VisitDate?: string; VisitTime?: string; LikedUnit?: string;
 }
@@ -160,8 +160,8 @@ const SaLeadPipeline: React.FC = () => {
     staleTime: 30_000, placeholderData: keepPreviousData,
   });
 
-  // Giving a lead to someone and booking a visit have rights of their own.
-  const targetsOf = (c: Card) => (!canEdit ? [] : (data?.moves[c.Status] ?? []).filter((t) => t !== c.Status).filter((t) =>
+  // Giving a lead to someone and booking a visit have rights of their own. One CRM has an application for stays with CRM.
+  const targetsOf = (c: Card) => (!canEdit || c.InCrmApplication ? [] : (data?.moves[c.Status] ?? []).filter((t) => t !== c.Status).filter((t) =>
     t === "Assigned" ? manager : t === "VisitScheduled" ? canDoAction("sa-site-visits", "create") : true));
   const run = async (lead: Card, work: () => Promise<unknown>, done: string) => {
     setBusy(lead.Id);
