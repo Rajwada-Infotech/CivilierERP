@@ -429,7 +429,7 @@ const SaTeamManagement: React.FC = () => {
       // lead is free, the form says so here instead of the button vanishing.
       disabledWhen: (form) => !isAdmin || (!form.teamLeadUserId && leads.every((l) => !!l.TeamId)),
       disabledPlaceholder: isAdmin
-        ? "No free team lead — give a user the Sales Team Lead role in Users first"
+        ? "No free team lead — choose one in Approval Setup, under Sales Team Lead, first"
         : "Only an SA admin can change the team lead",
     },
     {
@@ -503,7 +503,7 @@ const SaTeamManagement: React.FC = () => {
         <div role="note" className="flex gap-3 rounded-xl border border-border bg-muted/30 px-4 py-3">
           <Info size={16} className="text-muted-foreground shrink-0 mt-0.5" aria-hidden />
           <p className="text-sm text-muted-foreground">
-            {leads.length ? "Every team lead already heads a team, so a new team can't be saved yet. Give another user the" : "There is no team lead yet. Give a user the"} <span className="text-foreground font-medium">Sales Team Lead</span> role in Users, then add the team here.
+            {leads.length ? "Every team lead already heads a team, so a new team can't be saved yet." : "There is no team lead yet."} Choose who leads teams in Approval Setup, under <span className="text-foreground font-medium">Sales Team Lead</span>, then add the team here.
           </p>
         </div>
       )}
