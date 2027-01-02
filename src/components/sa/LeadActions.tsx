@@ -694,6 +694,8 @@ export const OwnerDialog: React.FC<{ leads: (ActionLead & { AssignedSalespersonI
   const [to, setTo] = useState(String(now ?? ""));
   const [saving, setSaving] = useState(false);
   const people = useSalespeople();
+  const { data: users } = useSalesUsers();
+  const noTeams = !!users && !users.some((u) => u.role === "sales_person" && u.TeamLeadId);
   const teams = [...new Map(people.map((u) => [u.TeamLeadId!, u.TeamLeadName])).entries()];
   const chosen = people.find((u) => String(u.Id) === to);
   const canSave = !!chosen && chosen.Id !== now && !saving;
@@ -718,6 +720,7 @@ export const OwnerDialog: React.FC<{ leads: (ActionLead & { AssignedSalespersonI
             {teams.map(([id, name]) => <optgroup key={id} label={name}>{people.filter((u) => u.TeamLeadId === id).map((u) => <option key={u.Id} value={u.Id}>{u.Name}{u.Email ? ` · ${u.Email}` : ""}</option>)}</optgroup>)}
           </select>
         </Labelled>
+        {noTeams && <p className="text-xs text-muted-foreground">No salesperson is in a team yet. Add them in Setup &gt; Teams.</p>}
         <div className="flex justify-end gap-2 pt-2 border-t border-border">
           <button type="button" onClick={onClose} className={leadBtn}>Cancel</button>
           <button type="button" onClick={save} disabled={!canSave} className="px-4 py-1.5 rounded-lg text-xs font-semibold btn-module text-white disabled:opacity-40">{saving ? "Saving…" : "Save"}</button>
