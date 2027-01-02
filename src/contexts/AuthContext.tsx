@@ -44,6 +44,8 @@ interface AuthContextType {
     name?: string;
   }>;
   logout: () => void;
+  /** Back into a session kept aside by the Alt S O shortcut (its token is still good): no password, no reload. */
+  resumeSession: (token: string, userJson: string) => { success: boolean; role?: UserRole; userId?: string; name?: string };
   addUser: (user: Omit<AppUser, "id"> & { password: string }) => void;
   deleteUser: (id: string) => Promise<void>;
   toggleUserStatus: (id: string) => Promise<void>;
@@ -418,6 +420,22 @@ export const AuthProvider = ({
     queryClient.clear();
   }, [currentUser, onLogoutSuccess, recordLogout, queryClient]);
 
+  // ── RESUME (Alt S I) ───────────────────────────────────────────────────────
+  const resumeSession = useCallback((token: string, userJson: string) => {
+    try {
+      const u = JSON.parse(userJson) as AppUser;
+      if (!token || !u?.id) return { success: false };
+      sessionStorage.setItem("token", token);
+      sessionStorage.setItem("user", userJson);
+      connectSocket();
+      setCurrentUser({ ...u, id: String(u.id) });
+      Promise.resolve(recordLogin?.({ id: String(u.id), name: u.name, email: u.email, role: u.role })).catch(() => {});
+      return { success: true, role: u.role, userId: String(u.id), name: u.name };
+    } catch {
+      return { success: false };
+    }
+  }, [recordLogin]);
+
   // ── USER MANAGEMENT ────────────────────────────────────────────────────────
   const addUser = useCallback(
     (newUser: Omit<AppUser, "id"> & { password: string }) => {
@@ -578,6 +596,7 @@ export const AuthProvider = ({
       allAdmins: users.filter((u) => AuthUtils.isPrivilegedRole(u.role)),
       login,
       logout,
+      resumeSession,
       addUser,
       deleteUser,
       toggleUserStatus,
@@ -593,6 +612,7 @@ export const AuthProvider = ({
       users,
       login,
       logout,
+      resumeSession,
       addUser,
       deleteUser,
       toggleUserStatus,

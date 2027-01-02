@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef } from "react";
+import type React from "react";
+import { useCallback, useEffect } from "react";
+import { useGracefulLogout } from "@/hooks/useGracefulLogout";
 import { useNavigate } from "react-router-dom";
 import { useSidebarState } from "@/components/layout/layoutContexts";
 import { useModule } from "@/contexts/ModuleContext";
@@ -251,35 +253,33 @@ function useAltSSequence(code: string, run: () => void): void {
   }, [code, run]);
 }
 
-/** Mount once (AppLayout) — Alt, S then O signs the user out, keeping the session for Alt, S then I. */
-export function useSignOutShortcut(): void {
-  const { logout } = useAuth();
-  const navigate = useNavigate();
-  const busy = useRef(false);
+/**
+ * Mount once (AppLayout) — Alt, S then O signs the user out the same way the menu's Sign out does ("Signing out…"),
+ * keeping the session aside for Alt, S then I. Returns that overlay, to be rendered.
+ */
+export function useSignOutShortcut(): React.ReactNode {
+  const { handleLogout, overlay } = useGracefulLogout();
   const run = useCallback(() => {
-    if (busy.current) return;
-    busy.current = true;
     const token = sessionStorage.getItem("token");
     const user = sessionStorage.getItem("user");
     if (token && user) sessionStorage.setItem(SIGN_BACK_KEY, JSON.stringify({ token, user }));
-    void Promise.resolve(logout()).finally(() => navigate("/login", { replace: true }));
-  }, [logout, navigate]);
+    void handleLogout();
+  }, [handleLogout]);
   useAltSSequence("KeyO", run);
+  return overlay;
 }
 
-/** Mount on the sign-in page — Alt, S then I goes back into the session Alt, S then O left. */
-export function useSignBackInShortcut(): void {
+/** Mount on the sign-in page — Alt, S then I hands back the session Alt, S then O kept (once), for `resume`. */
+export function useSignBackInShortcut(resume: (token: string, user: string) => void): void {
   const run = useCallback(() => {
     const raw = sessionStorage.getItem(SIGN_BACK_KEY);
     if (!raw) return;
     sessionStorage.removeItem(SIGN_BACK_KEY);
     try {
       const { token, user } = JSON.parse(raw) as { token: string; user: string };
-      sessionStorage.setItem("token", token);
-      sessionStorage.setItem("user", user);
-      window.location.replace("/"); // a fresh load so every provider starts from the restored session
+      if (token && user) resume(token, user);
     } catch { /* a broken entry is dropped */ }
-  }, []);
+  }, [resume]);
   useAltSSequence("KeyI", run);
 }
 
