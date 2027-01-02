@@ -223,35 +223,47 @@ const Reports: React.FC = () => {
                   sectionRefs.current[section.id] = el;
                 }}
               >
-                {/* ── Module row ── */}
-                <button
-                  type="button"
-                  onClick={() => handleSectionClick(section.id)}
-                  aria-expanded={isOpen}
-                  className="rp-sec-head"
-                >
-                  <span className="tag">{String.fromCharCode(65 + (si % 26))}</span>
-                  <span className="rp-mark" style={{ color: section.accent }}>
-                    <section.icon size={17} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="rp-sec-name">{section.label}</span>
-                    <span className="rp-sec-desc">{section.description}</span>
-                  </span>
-
-                  {/* Report marks */}
-                  <span className="hidden md:flex items-center gap-1 shrink-0">
-                    {reports.slice(0, 5).map((r) => (
-                      <span key={r.id} className="rp-mini" style={{ color: r.color }}>
-                        <r.icon size={11} />
+                {/* ── Module: a card in the grid; open, a full-width header row over its body ── */}
+                {isOpen ? (
+                  <button type="button" onClick={() => handleSectionClick(section.id)} aria-expanded className="rp-sec-head">
+                    <span className="tag">{String.fromCharCode(65 + (si % 26))}</span>
+                    <span className="rp-mark" style={{ color: section.accent }}>
+                      <section.icon size={17} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="rp-sec-name">{section.label}</span>
+                      <span className="rp-sec-desc">{section.description}</span>
+                    </span>
+                    <span className="label shrink-0 hidden sm:inline">{reports.length} reports</span>
+                    <ChevronRight size={15} className="shrink-0 text-muted-foreground rotate-90 transition-transform duration-200" />
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => handleSectionClick(section.id)} aria-expanded={false} className="rp-card">
+                    <span className="rp-card-top">
+                      <span className="tag">{String.fromCharCode(65 + (si % 26))}</span>
+                      <span className="rp-mark" style={{ color: section.accent }}>
+                        <section.icon size={18} />
                       </span>
-                    ))}
-                    {reports.length > 5 && <span className="label">+{reports.length - 5}</span>}
-                  </span>
-
-                  <span className="label shrink-0 hidden sm:inline">{reports.length} reports</span>
-                  <ChevronRight size={15} className={`shrink-0 text-muted-foreground transition-transform duration-200 ${isOpen ? "rotate-90" : ""}`} />
-                </button>
+                      <span className="rp-count">
+                        <span className="rp-count-n">{reports.length}</span>
+                        <span className="label">reports</span>
+                      </span>
+                    </span>
+                    <span className="rp-card-name">{section.label}</span>
+                    <span className="rp-card-desc">{section.description}</span>
+                    <span className="rp-card-foot">
+                      <span className="flex items-center gap-1 min-w-0">
+                        {reports.slice(0, 6).map((r) => (
+                          <span key={r.id} className="rp-mini" style={{ color: r.color }}>
+                            <r.icon size={11} />
+                          </span>
+                        ))}
+                        {reports.length > 6 && <span className="label ml-1">+{reports.length - 6}</span>}
+                      </span>
+                      <span className="rp-open">Open <ChevronRight size={13} /></span>
+                    </span>
+                  </button>
+                )}
 
                 {/* ── Expanded section ── */}
                 {isOpen && (
@@ -310,9 +322,27 @@ const Reports: React.FC = () => {
 const REPORTS_CSS = `
 .sheet-frame .rp-figure { font-family: "Sora", sans-serif; font-weight: 600; font-size: 24px; letter-spacing: -0.02em; line-height: 1; margin-top: 6px; color: var(--ink); }
 .sheet-frame .rp-figure-text { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sheet-frame .rp-sections { border: 1px solid var(--ink); }
-.sheet-frame .rp-sec + .rp-sec { border-top: 1px solid var(--rule); }
-.sheet-frame .rp-sec.open { box-shadow: inset 3px 0 0 var(--rp-accent); }
+.sheet-frame .rp-sections { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); grid-auto-flow: row dense; gap: 12px; }
+.sheet-frame .rp-sec { min-width: 0; display: flex; }
+.sheet-frame .rp-sec.open { grid-column: 1 / -1; display: block; border: 1px solid var(--ink); box-shadow: inset 3px 0 0 var(--rp-accent); }
+.sheet-frame .rp-card { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 16px 16px 12px;
+  border: 1px solid var(--rule); background: hsl(var(--card)); transition: border-color .15s, background-color .15s; }
+.sheet-frame .rp-card:hover { border-color: var(--ink); background: var(--blue-wash); }
+.sheet-frame .rp-card:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.sheet-frame .rp-card-top { display: flex; align-items: center; gap: 10px; }
+.sheet-frame .rp-card .rp-mark { width: 38px; height: 38px; }
+.sheet-frame .rp-card:hover .rp-mark { border-color: var(--ink); }
+.sheet-frame .rp-count { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; line-height: 1; }
+.sheet-frame .rp-count-n { font-family: "Sora", sans-serif; font-weight: 600; font-size: 26px; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.sheet-frame .rp-count .label { margin-top: 4px; }
+.sheet-frame .rp-card-name { display: block; margin-top: 14px; font-family: "Sora", sans-serif; font-weight: 700; font-size: 16px; letter-spacing: -0.01em; color: var(--ink); }
+.sheet-frame .rp-card-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  margin: 4px 0 14px; font-size: 12px; line-height: 1.5; color: var(--graphite); min-height: 36px; }
+.sheet-frame .rp-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto;
+  padding-top: 12px; border-top: 1px solid var(--rule-soft); }
+.sheet-frame .rp-open { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; font-family: "Sora", sans-serif;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--graphite); }
+.sheet-frame .rp-card:hover .rp-open { color: var(--ink); }
 .sheet-frame .rp-sec-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; text-align: left; transition: background-color .15s; }
 .sheet-frame .rp-sec-head:hover { background: var(--blue-wash); }
 .sheet-frame .rp-sec.open .rp-sec-head { border-bottom: 1px solid var(--ink); }
@@ -334,6 +364,7 @@ const REPORTS_CSS = `
 .sheet-frame .rp-tile-name { display: block; font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet-frame .rp-tile-desc { display: block; font-size: 11px; color: var(--graphite); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 640px) {
+  .sheet-frame .rp-sections { grid-template-columns: minmax(0, 1fr); }
   .sheet-frame .rp-sec-head { padding: 12px; gap: 10px; }
   .sheet-frame .rp-sec-head .tag { display: none; }
   .sheet-frame .rp-sec-body { padding: 12px; }
