@@ -237,6 +237,19 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       expect((await request(app).put("/leads/7").send({ Status: "Lost", LostReason: "Price too high" })).status).toBe(200);
     });
 
+    test("losing a lead calls off its coming visits, once; other changes leave its visits alone", async () => {
+      const calledOff = () => calls.filter((c) => /UPDATE dbo\.SaSiteVisit SET Status = 'Cancelled'/.test(c.sql));
+      answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [lead] } : null);
+      await request(app).put("/leads/7").send({ Status: "Lost" });
+      expect(calledOff()).toHaveLength(1);
+      expect(calledOff()[0].inputs.id).toBe(7);
+      expect(calledOff()[0].sql).toMatch(/PreferredDate >= /);
+      await request(app).put("/leads/7").send({ CustomerName: "Asha" });
+      answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [{ ...lead, Status: "Lost" }] } : null);
+      await request(app).put("/leads/7").send({ Status: "Lost", LostReason: "Price too high" });
+      expect(calledOff()).toHaveLength(1);
+    });
+
     test("what was learnt is saved only on a lead the person can open, and only for the three known kinds", async () => {
       answer = () => ({ recordset: [], rowsAffected: [0] });
       expect((await request(app).post("/leads/7/learnt/people").set("x-role", "sales_person").send({ Name: "Rohit" })).status).toBe(404);

@@ -537,6 +537,13 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
       }
     }
 
+    // A lost lead's coming visits are called off. One whose day has passed stays, to say whether they came.
+    if (b.Status === "Lost" && old.Status !== "Lost") {
+      await pool.request().input("id", sql.Int, leadId).input("by", sql.Int, actor).query(`
+        UPDATE dbo.SaSiteVisit SET Status = 'Cancelled', UpdatedBy = @by, UpdatedAt = SYSDATETIME()
+        WHERE LeadId = @id AND ${openVisitSql()} AND (PreferredDate IS NULL OR PreferredDate >= ${INDIA_TODAY_SQL})`);
+    }
+
     // Notify new TL when AssignedTeamLeadId changes
     const newTl = b.AssignedTeamLeadId ? parseInt(b.AssignedTeamLeadId) : null;
     if (newTl && String(newTl) !== String(old.AssignedTeamLeadId ?? "")) {
