@@ -16,7 +16,8 @@ const STATUS_TRANSITIONS = {
   FollowUp: ["FollowUp", "VisitScheduled", "Lost"],
   VisitScheduled: ["VisitScheduled", "Visited", "FollowUp", "Lost"],
   Visited: ["Visited", "FollowUp", "Lost"],
-  Converted: ["Converted"],
+  // Back to Sales, while no live CRM application uses the lead (leadApplicationSql).
+  Converted: ["Converted", "FollowUp", "Lost"],
   Booking: ["Booking"],
   Lost: ["Lost", "Contacted", "FollowUp"],
 };

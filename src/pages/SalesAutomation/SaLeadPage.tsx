@@ -231,7 +231,7 @@ function nextStep(l: any, j: Journey): { text: string; notes: string[]; visit?: 
 }
 
 const WAITING_WITH: Record<string, string> = { Review: "Being checked by the CRM team", MarketingHeadApproval: "Waiting for Marketing Head approval", DirectorApproval: "Waiting for Director approval" };
-const CrmProgress: React.FC<{ j: Journey; sentAt?: string | null }> = ({ j, sentAt }) => {
+const CrmProgress: React.FC<{ j: Journey; sentAt?: string | null; action?: React.ReactNode }> = ({ j, sentAt, action }) => {
   const c = j.crm!;
   const booked = c.WorkflowStage === "Confirmed" || c.BookingStatus === "Approved";
   const steps: [string, React.ReactNode, "good" | "wait" | "bad" | "plain", string][] = [
@@ -242,7 +242,7 @@ const CrmProgress: React.FC<{ j: Journey; sentAt?: string | null }> = ({ j, sent
     ["Payment", c.Received !== undefined && c.BookingId ? `${c.Received ? moneyText(c.Received) : "₹0"} of ${moneyText(c.BookingValue)}` : "", c.MoneyReceived ? "good" : "plain", c.MoneyReceived ? "Received" : "Not yet"],
   ];
   return (
-    <Card title="After Send to CRM">
+    <Card title="After Send to CRM" action={action}>
       <ol className="divide-y divide-border">
         {steps.map(([name, sub, tone, state]) => (
           <li key={name} className="flex items-start justify-between gap-3 px-4 py-3">
@@ -414,7 +414,12 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
           <Facts rows={[["Why", l.LostReason || "No reason saved"], ["Lost on", fmtDay(j.stages.Lost)], ["Contact again on", l.ContactAgainOn ? fmtDay(l.ContactAgainOn) : "Not set"]]} />
         </Card>
       )}
-      {j.crm && <CrmProgress j={j} sentAt={j.stages.Converted} />}
+      {j.crm && <CrmProgress j={j} sentAt={j.stages.Converted} action={canManage && l.Status === "Converted" && !l.InCrmApplication && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={() => setOpen("Reopen Lead")} className={leadBtn}><RotateCcw size={13} /> Reopen Lead</button>
+          <button type="button" disabled={busy} onClick={() => setOpen("lost")} className={`${leadBtn} text-red-600`}><XCircle size={13} /> Mark as Lost</button>
+        </div>
+      )} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         <div className="space-y-6 min-w-0">

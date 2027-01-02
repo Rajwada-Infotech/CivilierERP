@@ -167,7 +167,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       answer = (q) => (/AS OpenLeads/.test(q) ? { recordset: [{ OpenLeads: 3, Stuck: 1 }] } : /AVG\(/.test(q) ? { recordset: [{ Status: "New", Leads: 3, Budget: 5, Days: 2 }] } : null);
       const res = await request(app).get("/leads/board?figure=Stuck&show=New:30,constructor:5,Lost:x,Visited:9999").set("x-role", "sales_person");
       expect(res.status).toBe(200);
-      expect(res.body).toMatchObject({ stages: { New: { Leads: 3, Budget: 5, Days: 2 } }, figures: { Stuck: 1 }, stuckDays: 14, moves: { Converted: ["Converted"] } });
+      expect(res.body).toMatchObject({ stages: { New: { Leads: 3, Budget: 5, Days: 2 } }, figures: { Stuck: 1 }, stuckDays: 14, moves: { Converted: ["Converted", "FollowUp", "Lost"] } });
       expect(calls).toHaveLength(3);
       for (const c of calls) { expect(c.sql).toContain("l.AssignedSalespersonId = @ActorUserId"); expect(c.sql).not.toContain("constructor"); }
       expect(calls[0].sql).toContain("CASE x.Status WHEN 'New' THEN 30 WHEN 'Visited' THEN 200 ELSE 10 END");
@@ -248,6 +248,20 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       answer = (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [{ ...lead, Status: "Lost" }] } : null);
       await request(app).put("/leads/7").send({ Status: "Lost", LostReason: "Price too high" });
       expect(calledOff()).toHaveLength(1);
+    });
+
+    test("a lead sent to CRM comes back to Sales only while no live application uses it, and can be sent again", async () => {
+      const sent = (InUse) => (q) => (/SELECT LeadUid, Status/.test(q) ? { recordset: [{ ...lead, Status: "Converted" }] } : /AS InUse/.test(q) ? { recordset: [{ InUse }] } : null);
+      answer = sent(1);
+      for (const Status of ["FollowUp", "Lost"]) expect((await request(app).put("/leads/7").send({ Status })).status).toBe(409);
+      expect(leadUpdate()).toBeUndefined();
+      answer = sent(0);
+      for (const Status of ["New", "Visited", "Booking"]) expect((await request(app).put("/leads/7").send({ Status })).status).toBe(400);
+      expect((await request(app).put("/leads/7").send({ CustomerRemarks: "x" })).status).toBe(200);
+      expect(leadUpdate().sql).not.toContain("CrmApplicationId = NULL");
+      calls.length = 0;
+      expect((await request(app).put("/leads/7").send({ Status: "FollowUp" })).status).toBe(200);
+      expect(leadUpdate().sql).toContain("CrmApplicationId = NULL");
     });
 
     test("what was learnt is saved only on a lead the person can open, and only for the three known kinds", async () => {
