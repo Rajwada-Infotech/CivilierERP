@@ -7,7 +7,7 @@ import { SALES_CRM_REPORTS } from "@/pages/reports/defs/salesCrm";
 import { PAYROLL_REPORTS } from "@/pages/reports/defs/payroll";
 import type { ModuleSection, ReportDef } from "@/pages/reports/types";
 
-// Every report, assembled from the per-module definition files, and the module sections that group them.
+// Every report (each needs its line in backend/middleware/reportRights.js and its right in dbo.PageDefinitions), assembled from the per-module definition files, and the module sections that group them.
 export const ALL_REPORTS: ReportDef[] = [...CORE_REPORTS, ...CIVIL_WORK_DPR_REPORTS, ...SALES_CRM_REPORTS, ...FOLLOWUP_REPORTS, ...LEGAL_REPORTS, ...PAYROLL_REPORTS];
 
 export const REPORT_MAP = new Map(ALL_REPORTS.map((r) => [r.id, r]));
@@ -101,14 +101,11 @@ export const MODULE_SECTIONS: ModuleSection[] = [
     description: "Asset register, tagging, transfers & depreciation setup",
     icon: Cpu,
     reportIds: [
-      "fixed-asset-register-report",
-      "fa-inventory-report",
       "fa-depreciation-summary-report",
       "fa-depreciation-history-report",
       "asset-transfer-report",
       "fa-owner-report",
       "fa-maintenance-report",
-      "depreciation-setup-report",
     ],
   },
   {
@@ -181,9 +178,14 @@ export const MODULE_SECTIONS: ModuleSection[] = [
   },
 ];
 
-/** The sections and reports this person may open: each report follows the right to its own page (ReportDef.pageKeys). */
+/** A report's own right, set on Admin > Rights > Reports (backend/middleware/reportRights.js). */
+export const reportRight = (id: string) => `report-${id}`;
+/** Where a report is read: the server checks its right there. */
+export const reportApi = (id: string) => `/api/reports/run/${id}`;
+
+/** The sections and reports this person may open. The server lists the sales reports (useSalesReports). */
 export const sectionsFor = (canAccessPage: (page: string) => boolean, salesReportIds: string[]): ModuleSection[] =>
   MODULE_SECTIONS.map((s) => ({
     ...s,
-    reportIds: s.id === "sales-automation" ? salesReportIds : s.reportIds.filter((id) => REPORT_MAP.get(id)?.pageKeys.some(canAccessPage)),
+    reportIds: s.id === "sales-automation" ? salesReportIds : s.reportIds.filter((id) => REPORT_MAP.has(id) && canAccessPage(reportRight(id))),
   })).filter((s) => s.reportIds.length > 0);

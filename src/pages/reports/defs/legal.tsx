@@ -15,8 +15,7 @@ const cell = (v: unknown) =>
 const LEGAL_FILTERS = { companyParam: null, projectParam: null, finYearParam: "finYearId", singleDateParam: "dateFrom", dateFromParam: "dateFrom", dateToParam: "dateTo", dataKey: "rows" } as const;
 
 const legal = (key: string, label: string, description: string, columns: string[]): ReportDef => ({
-  id: `legal-${key}`, pageKeys: ["legal-land-reports"], label, description, icon: FileText, color: "#7c4a2e",
-  apiPath: `/api/legal/land-reports/${key}`,
+  id: `legal-${key}`, label, description, icon: FileText, color: "#7c4a2e",
   columns: columns.map((c) => ({ header: c, accessor: (r: Record<string, unknown>) => cell(r[c]) })),
   filterConfig: LEGAL_FILTERS,
 });

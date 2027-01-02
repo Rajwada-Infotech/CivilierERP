@@ -10,7 +10,7 @@ import { ChevronRight } from "lucide-react";
 import { ReportTable } from "@/pages/reports/ReportTable";
 import { ReportTile } from "@/pages/reports/ReportTile";
 import { SectionFilters } from "@/pages/reports/SectionFilters";
-import { REPORT_MAP, sectionsFor } from "@/pages/reports/registry";
+import { REPORT_MAP, reportApi, reportRight, sectionsFor } from "@/pages/reports/registry";
 import { salesReportDef, useSalesReports } from "@/pages/reports/defs/salesCrm";
 import type { ActiveFilter, CompanyOption, FilterState, FinYearOption, ReportDef } from "@/pages/reports/types";
 
@@ -19,9 +19,9 @@ import type { ActiveFilter, CompanyOption, FilterState, FinYearOption, ReportDef
 const Reports: React.FC = () => {
   usePageRights("reports");
   const navigate = useNavigate();
-  const { canAccessPage } = useAuth();
-  // The sales reports are listed by the server: those this person may open.
-  const { data: sales } = useSalesReports();
+  const { canAccessPage, canDoAction } = useAuth();
+  // The sales reports are listed by the server: those given to this person.
+  const { data: sales, isLoading: loadingSales } = useSalesReports(true);
   const salesDefs = useMemo(() => (sales?.reports ?? []).map(salesReportDef), [sales]);
   const reportOf = (id: string) => REPORT_MAP.get(id) ?? salesDefs.find((r) => r.id === id);
   const visibleSections = sectionsFor((page) => canAccessPage(page as never), salesDefs.map((r) => r.id));
@@ -159,7 +159,7 @@ const Reports: React.FC = () => {
   };
 
   const openSectionDef = visibleSections.find((s) => s.id === openSection);
-  const totalReports = visibleSections.reduce((n, s) => n + s.reportIds.length, 0);
+  const totalReports = new Set(visibleSections.flatMap((s) => s.reportIds)).size; // some are listed under two modules
 
   return (
     <div className="flex flex-col min-h-0">
@@ -192,6 +192,9 @@ const Reports: React.FC = () => {
         </div>
 
         {/* Module sections: lettered rows, each opening into its filters, tiles and report */}
+        {visibleSections.length === 0 && !loadingSales && (
+          <p className="py-10 text-center text-sm text-muted-foreground">No reports have been given to you yet. Ask your admin to give them in Reports Rights.</p>
+        )}
         <div className="rp-sections">
           {visibleSections.map((section, si) => {
             const isOpen = openSection === section.id;
@@ -276,6 +279,8 @@ const Reports: React.FC = () => {
                         <ReportTable
                           key={activeReportDef.id}
                           report={activeReportDef}
+                          source={reportApi(activeReportDef.id)}
+                          canExport={canDoAction(reportRight(activeReportDef.id) as never, "export")}
                           filters={filters}
                           companies={companies}
                           projects={projects}

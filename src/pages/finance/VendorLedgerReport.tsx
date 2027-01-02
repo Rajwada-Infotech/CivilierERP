@@ -216,7 +216,8 @@ function exportColumns(showParty: boolean, showBalance: boolean): ExportColumn[]
 }
 
 // ── Reusable core — no page chrome, so Reports.tsx can embed it directly ──
-export function VendorLedgerReportBody() {
+// `source`: where it reads; the Reports page passes the report's own address, with its own Export right.
+export function VendorLedgerReportBody({ source, canExport }: { source?: string; canExport?: boolean }) {
   const rights = usePageRights("vendor-ledger");
 
   // ── Search ──
@@ -241,7 +242,7 @@ export function VendorLedgerReportBody() {
 
   const { data: searchResults = [], isFetching: searching } = useQuery({
     queryKey: ["vendor-ledger-search", debouncedQuery],
-    queryFn: () => searchLedgerHeads(debouncedQuery),
+    queryFn: () => searchLedgerHeads(debouncedQuery, source),
     enabled: debouncedQuery.length >= 2,
     staleTime: 30 * 1000,
   });
@@ -297,7 +298,7 @@ export function VendorLedgerReportBody() {
         to: toDate || undefined,
         companyId: companyId || undefined,
         projectId: projectId || undefined,
-      }),
+      }, source),
     enabled: !!headId,
   });
   const transactionsQuery = useQuery({
@@ -309,7 +310,7 @@ export function VendorLedgerReportBody() {
         limit: 2000,
         companyId: companyId || undefined,
         projectId: projectId || undefined,
-      }),
+      }, source),
     enabled: !!headId,
   });
 
@@ -323,7 +324,7 @@ export function VendorLedgerReportBody() {
         limit: 1000,
         companyId: companyId || undefined,
         projectId: projectId || undefined,
-      }),
+      }, source),
     enabled: !headId,
   });
 
@@ -333,12 +334,12 @@ export function VendorLedgerReportBody() {
   const fetchAllTransactionsForExport = React.useCallback(async (): Promise<Record<string, unknown>[]> => {
     const scope = { companyId: companyId || undefined, projectId: projectId || undefined };
     if (headId) {
-      const res = await getLedgerTransactions(headId, { from: fromDate || undefined, to: toDate || undefined, limit: 100000, ...scope });
+      const res = await getLedgerTransactions(headId, { from: fromDate || undefined, to: toDate || undefined, limit: 100000, ...scope }, source);
       return res.transactions as unknown as Record<string, unknown>[];
     }
-    const res = await getAllLedgerTransactions({ from: fromDate || undefined, to: toDate || undefined, limit: 10000, ...scope });
+    const res = await getAllLedgerTransactions({ from: fromDate || undefined, to: toDate || undefined, limit: 10000, ...scope }, source);
     return res.transactions as unknown as Record<string, unknown>[];
-  }, [headId, fromDate, toDate, companyId, projectId]);
+  }, [headId, fromDate, toDate, companyId, projectId, source]);
 
   const showParty = !headId;
   const transactions: LedgerEntry[] = showParty
@@ -589,7 +590,7 @@ export function VendorLedgerReportBody() {
             columns={exportColumns(showParty, !showParty)}
             title={selectedHead ? `Vendor Ledger — ${selectedHead.Name ?? ""}` : "Vendor Ledger — All Transactions"}
             filename="vendor-ledger-report"
-            disabled={loading || !transactions.length || !rights.canExport}
+            disabled={loading || !transactions.length || !(canExport ?? rights.canExport)}
           />
         </div>
 

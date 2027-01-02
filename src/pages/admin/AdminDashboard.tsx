@@ -90,6 +90,7 @@ const PAGE_NAME_MAP: Record<string, string> = {
   "masters/role-master": "Role Master",
   "masters/type-of-doc": "Type of Doc",
   "admin/rights/menu": "Menu Rights",
+  "admin/rights/reports": "Reports Rights",
   "admin/rights/widgets": "Widgets Rights",
   "admin/rights/fin-year": "Fin Year Rights",
   "admin/approval/setup": "Approval Setup",

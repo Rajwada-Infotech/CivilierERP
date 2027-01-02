@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildUserOverridePayload } from "./useMenuRights";
+import { applyChanges, buildUserOverridePayload } from "./useMenuRights";
 import { createPermissionCheckers, ADMIN_ONLY_PAGES, PAGE_DEFINITIONS } from "@/contexts/auth.utils";
 import { ADMIN_PATH_PAGE_KEYS } from "@/contexts/module.utils";
 import type { AppUser, PageKey, PagePermission } from "@/contexts/types";
@@ -81,6 +81,29 @@ describe("buildUserOverridePayload", () => {
       { page: "sa-leads", actions: ["view", "edit"] },
       { page: "legacy-page", actions: ["view"] },
     ]);
+  });
+});
+
+describe("applyChanges", () => {
+  const p = (page: string, ...actions: string[]) => ({ page, actions }) as PagePermission;
+
+  it("changes only the actions ticked here, so two screens can hold the same page", () => {
+    const before = [p("sale-order", "view", "edit")];
+    expect(applyChanges([p("sale-order", "view", "edit", "create"), p("grn", "view")], before, [p("sale-order", "view", "edit", "post-approval")]))
+      .toEqual([p("sale-order", "view", "edit", "create", "post-approval"), p("grn", "view")]);
+    expect(applyChanges([], before, [p("sale-order", "view", "edit", "post-approval")])).toEqual([p("sale-order", "view", "post-approval")]);
+    expect(applyChanges([p("sale-order", "view", "create")], before, [])).toEqual([p("sale-order")]);
+  });
+
+  it("with nothing changed here, keeps the latest as it is", () => {
+    expect(applyChanges([p("grn", "view")], [p("sale-order", "view")], [p("sale-order", "view")])).toEqual([p("grn", "view")]);
+  });
+});
+
+describe("a person's own block", () => {
+  it("stays when something else is saved, though the role doesn't have the page now", () => {
+    const block = { page: "sale-order", actions: [] } as PagePermission;
+    expect(buildUserOverridePayload([{ key: "sale-order" }], [], [], [block])).toEqual([block]);
   });
 });
 

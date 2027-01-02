@@ -408,6 +408,7 @@ function Performance({ recurringView, oneOffView, canExport }: { recurringView: 
 export default function PerformanceReport() {
   const recurring = usePageRights("followup-recurring-report");
   const oneOff = usePageRights("task-performance-report");
+  const report = usePageRights("report-task-performance-report"); // given in Reports Rights
   return (
     <>
       <Breadcrumbs items={["Dashboard", "Follow-Up", "Appraisal", "Performance Report"]} />
@@ -415,7 +416,7 @@ export default function PerformanceReport() {
         title="Performance Report"
         subtitle="How each person kept up their tasks, recurring and one-time in one list: each recurring task's periods (completed, partly done or not worked, with hand-overs marked) and each one-time task's dates, progress and delay."
       >
-        <Performance recurringView={recurring.canView} oneOffView={oneOff.canView} canExport={recurring.canExport || oneOff.canExport} />
+        <Performance recurringView={recurring.canView} oneOffView={oneOff.canView || report.canView} canExport={recurring.canExport || oneOff.canExport || report.canExport} />
       </FollowupShell>
     </>
   );

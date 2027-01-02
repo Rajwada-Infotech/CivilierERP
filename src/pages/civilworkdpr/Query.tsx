@@ -21,6 +21,7 @@ export default function Query() {
       >
       <QueryReportTable
         reportId="cwd-user-daily-work"
+        source="/api/civilworkdpr-reports/user-daily-work"
         onRowOpen={(row) => {
           const rung = Number(row.rungId);
           if (!Number.isInteger(rung) || rung <= 0) return;

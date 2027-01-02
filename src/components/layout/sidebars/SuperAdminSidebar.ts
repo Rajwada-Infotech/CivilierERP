@@ -25,6 +25,7 @@ export const superAdminNavItems: NavItem[] = [
     icon: Shield,
     children: [
       { label: "Menu Rights", path: "/admin/rights/menu" },
+      { label: "Reports Rights", path: "/admin/rights/reports" },
       { label: "Widgets Rights", path: "/admin/rights/widgets" },
       { label: "Financial Year", path: "/admin/rights/fin-year" },
       { label: "Approval Setup", path: "/admin/approval/setup" },

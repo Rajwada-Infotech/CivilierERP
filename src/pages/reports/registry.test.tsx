@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,20 +17,31 @@ afterEach(cleanup);
 
 const open = (...pages: string[]) => sectionsFor((p) => pages.includes(p), []);
 
-describe("Reports shows each report by the right to its own page", () => {
-  it("every report names the page it needs", () => {
-    expect(ALL_REPORTS.filter((r) => r.pageKeys.length === 0).map((r) => r.id)).toEqual([]);
+// The three places a report is written: here, the server's list, and the rights an admin ticks.
+const serverList = [...readFileSync("backend/middleware/reportRights.js", "utf8").matchAll(/^ {2}"([a-z0-9-]+)": \{ path:/gm)].map((m) => m[1]);
+const rights = readFileSync("backend/migrations/801-820/810-reports-rights.sql", "utf8").split("-- The pages that open")[0].matchAll(/\(N'report-([a-z0-9-]+)', N'((?:[^']|'')+)', N'([^']+)'/g);
+const salesKeys = [...readFileSync("backend/routes/saReports.js", "utf8").matchAll(/^ {4}key: "([a-z-]+)", label:/gm)].map((m) => `sa-${m[1]}`);
+
+describe("Reports shows each report by its own right", () => {
+  it("every report has its right, its name and section there, and its line on the server", () => {
+    const given = [...rights].map(([, id, label, section]) => [id, label.replace(/''/g, "'"), section]);
+    const sections = (id: string) => MODULE_SECTIONS.filter((s) => s.reportIds.includes(id)).map((s) => s.label);
+    const own = given.filter(([id]) => !salesKeys.includes(id));
+    expect(own.map(([id, label]) => [id, label]).sort()).toEqual(ALL_REPORTS.map((r) => [r.id, r.label]).sort());
+    for (const [id, , section] of own) expect(sections(id), id).toContain(section); // two of them show in two sections
+    expect(given.map(([id]) => id).filter((id) => id.startsWith("sa-")).sort()).toEqual([...salesKeys].sort());
+    const opensOwnPage = ALL_REPORTS.filter((r) => r.route).map((r) => r.id);
+    expect([...serverList, ...opensOwnPage].sort()).toEqual(given.map(([id]) => id).sort());
   });
 
-  it("shows nothing for the Reports right alone", () => {
-    expect(open("reports")).toEqual([]);
+  it("shows nothing for the Reports right alone, nor for the page a report comes from", () => {
+    expect(open("reports", "crm-bookings", "trial-balance")).toEqual([]);
   });
 
-  it("shows only the reports whose page the person can view", () => {
-    expect(open("reports", "crm-bookings").map((s) => [s.id, s.reportIds])).toEqual([
-      ["crm", ["crm-booking-register", "crm-booking-status-summary", "crm-inventory-status"]],
+  it("shows only the reports given", () => {
+    expect(open("reports", "report-crm-booking-register", "report-ledger-report").map((s) => [s.id, s.reportIds])).toEqual([
+      ["finance", ["ledger-report"]], ["crm", ["crm-booking-register"]],
     ]);
-    expect(open("trial-balance").map((s) => [s.id, s.reportIds])).toEqual([["finance", ["ledger-report"]]]);
   });
 
   it("shows every report to someone with full access", () => {
@@ -44,11 +56,17 @@ describe("Reports shows each report by the right to its own page", () => {
   });
 
   it("the page lists those sections and counts only those reports, whatever the role is called", () => {
-    may.pages = ["reports", "crm-bookings", "trial-balance"];
+    may.pages = ["reports", "report-crm-booking-register", "report-crm-noc-report", "report-ledger-report"];
     render(<MemoryRouter><Reports /></MemoryRouter>);
     const rows = screen.getAllByRole("button", { expanded: false }).map((b) => b.textContent);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatch(/Finance.*1 reports/);
-    expect(rows[1]).toMatch(/CRM.*3 reports/);
+    expect(rows[1]).toMatch(/CRM.*2 reports/);
+  });
+
+  it("says so when no report has been given", () => {
+    may.pages = ["reports"];
+    render(<MemoryRouter><Reports /></MemoryRouter>);
+    expect(screen.getByText(/No reports have been given to you yet/)).toBeTruthy();
   });
 });

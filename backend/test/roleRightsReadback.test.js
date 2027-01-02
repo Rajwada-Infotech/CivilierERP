@@ -1,6 +1,8 @@
 process.env.NODE_ENV = "test";
 
 let mockRoleRightsRows = [];
+let mockPageKeys = [];
+const mockWrites = [];
 let mockUserRightsJson = "[]";
 let mockUserRoleId = 5;
 let mockRoleName = null;
@@ -23,7 +25,18 @@ jest.mock("../redis", () => ({
 }));
 
 jest.mock("../db", () => {
-  const sql = require("mssql");
+  const real = require("mssql");
+  const sql = Object.assign(Object.create(real), {
+    Transaction: class { async begin() {} async commit() {} async rollback() {} },
+    Request: class {
+      constructor() { this.given = {}; }
+      input(name, _type, value) { this.given[name] = value; return this; }
+      async query(text) {
+        if (!/^\s*SELECT/i.test(text)) { mockWrites.push({ what: text.trim().split(" ")[0], ...this.given }); return { recordset: [] }; }
+        return fakePool.request().query(text);
+      }
+    },
+  });
   const fakePool = {
     request: () => ({
       input() {
@@ -32,6 +45,9 @@ jest.mock("../db", () => {
       query: async (text) => {
         if (/FROM dbo\.RoleRights/i.test(text)) {
           return { recordset: mockRoleRightsRows };
+        }
+        if (/FROM dbo\.PageDefinitions/i.test(text)) {
+          return { recordset: mockPageKeys.map((PageKey) => ({ PageKey })) };
         }
         if (/FROM dbo\.UserPageRightsJson/i.test(text)) {
           return { recordset: [{ RightsJson: mockUserRightsJson }] };
@@ -99,6 +115,8 @@ function invokeRouter(router, method, url, body = {}) {
 }
 
 beforeEach(() => {
+  mockPageKeys = [];
+  mockWrites.length = 0;
   mockRoleRightsRows = [];
   mockUserRightsJson = "[]";
   mockUserRoleId = 5;
@@ -220,6 +238,37 @@ describe("Role & user rights readback", () => {
       { page: "stock-ledger", actions: ["view", "print"] },
       { page: "customer-sale-orders", actions: ["view"] },
     ]);
+  });
+
+  describe("rights stored as a module and a short name", () => {
+    const row = (Id, Module, SubModule, more = {}) => ({ Id, Module, SubModule, CanView: 1, CanAdd: 0, CanEdit: 0, CanDelete: 0, CanPrint: 0, CanExport: 0, CanPostApproval: 0, ...more });
+    beforeEach(() => {
+      mockPageKeys = ["dashboard", "maintenance-dashboard", "maintenance-bills", "loan-dashboard", "records", "balance-sheet"];
+      mockRoleRightsRows = [row(1, "Maintenance", "dashboard"), row(2, "Loan", "dashboard"), row(3, "Maintenance", "bills", { CanAdd: 1 }), row(4, "Records", "records"), row(5, "Finance", "Balance Sheet")];
+    });
+
+    test("are read as their own pages, not merged into Home", async () => {
+      const res = await invokeRouter(rolesRouter, "GET", "/5/rights");
+      expect(res.body.map((r) => r.page)).toEqual(["maintenance-dashboard", "loan-dashboard", "maintenance-bills", "records", "balance-sheet"]);
+    });
+
+    test("stay untouched when something else is saved", async () => {
+      const { body } = await invokeRouter(rolesRouter, "GET", "/5/rights");
+      const res = await invokeRouter(rolesRouter, "POST", "/5/rights", { pagePermissions: [...body, { page: "report-pdc", actions: ["view"] }] });
+      expect(res.status).toBe(200);
+      expect(mockWrites).toEqual([expect.objectContaining({ what: "INSERT", SubModule: "report pdc", CanView: 1 })]);
+    });
+
+    test("keep their module and name when changed, and go when taken away", async () => {
+      const { body } = await invokeRouter(rolesRouter, "GET", "/5/rights");
+      const pagePermissions = body.filter((r) => r.page !== "loan-dashboard").map((r) => (r.page === "maintenance-bills" ? { ...r, actions: ["view"] } : r));
+      await invokeRouter(rolesRouter, "POST", "/5/rights", { pagePermissions });
+      expect(mockWrites).toEqual([
+        { what: "DELETE", Id: 2 },
+        { what: "DELETE", Id: 3 },
+        expect.objectContaining({ what: "INSERT", Module: "Maintenance", SubModule: "bills", CanView: 1, CanAdd: 0 }),
+      ]);
+    });
   });
 
   test("GET /api/roles/:roleId/rights denies non-admin callers without menu-rights view", async () => {

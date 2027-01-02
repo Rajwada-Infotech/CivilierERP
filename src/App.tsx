@@ -1,3 +1,4 @@
+import "@/hooks/useOverlayBackClose"; // listens for Back before the router does
 import React, { Suspense, lazy, useState, useEffect } from "react";
 import { RouteErrorBoundary } from "./components/ErrorBoundary";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -1715,7 +1716,7 @@ function AppRoutes() {
       <Route
         path="/followup/recurring-report"
         element={
-          <ProtectedRoute pageKeys={["followup-recurring-report", "task-performance-report"]}>
+          <ProtectedRoute pageKeys={["followup-recurring-report", "task-performance-report", "report-task-performance-report"]}>
             <RecurringReport />
           </ProtectedRoute>
         }
@@ -1760,7 +1761,7 @@ function AppRoutes() {
       <Route
         path="/followup/tag-performance-report"
         element={
-          <ProtectedRoute pageKey="task-performance-report">
+          <ProtectedRoute pageKeys={["task-performance-report", "report-tag-performance-report"]}>
             <TagPerformanceReport />
           </ProtectedRoute>
         }
@@ -1768,7 +1769,7 @@ function AppRoutes() {
       <Route
         path="/followup/entry-type-doc-followup-report"
         element={
-          <ProtectedRoute pageKey="entry-type-doc-followup-report">
+          <ProtectedRoute pageKeys={["entry-type-doc-followup-report", "report-entry-type-doc-followup-report"]}>
             <EntryTypeDocFollowUpReport />
           </ProtectedRoute>
         }
@@ -2564,7 +2565,15 @@ function AppRoutes() {
         path="/admin/rights/menu"
         element={
           <AdminRoute pageKey="menu-rights">
-            <MenuRights />
+            <MenuRights key="menu" />
+          </AdminRoute>
+        }
+      />
+      <Route
+        path="/admin/rights/reports"
+        element={
+          <AdminRoute pageKey="menu-rights">
+            <MenuRights key="reports" reports />
           </AdminRoute>
         }
       />

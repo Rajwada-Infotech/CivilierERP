@@ -1,4 +1,4 @@
-const { getEffectivePagePermissions } = require("./permissions");
+const { getEffectivePagePermissions, REPORT_CALL } = require("./permissions");
 const { hasFullAccess } = require("./role");
 
 // Who may use a page is set in Role Rights (decided 2026-11-10): no role has pages written in code. Only the
@@ -31,7 +31,7 @@ async function deniedBody(pageKeys, actions) {
   const rights = acts.map((a) => `"${ACTION_LABEL[a] || humanise(a)}"`);
   const error =
     `You don't have the ${rights.join(" or ")} right on ${pages.join(" or ")}. ` +
-    "Ask your admin to give it to your role in Role Rights.";
+    `Ask your admin to give it to your role in ${keys[0]?.startsWith("report-") ? "Reports Rights" : "Role Rights"}.`;
   return { error, code: "NO_PAGE_RIGHT", pages: keys, actions: acts };
 }
 
@@ -58,6 +58,7 @@ async function deniedBody(pageKeys, actions) {
  */
 function requirePageRight(pageKey, action) {
   return async (req, res, next) => {
+    if (req[REPORT_CALL] === true) return next();
     try {
       const role = (req.user?.role || "").toLowerCase();
       if (hasFullAccess(role)) return next();
@@ -102,6 +103,7 @@ function requirePageRight(pageKey, action) {
  */
 function requireAnyPageRight(pageKeys, action) {
   return async (req, res, next) => {
+    if (req[REPORT_CALL] === true) return next();
     try {
       const role = (req.user?.role || "").toLowerCase();
       if (hasFullAccess(role)) return next();

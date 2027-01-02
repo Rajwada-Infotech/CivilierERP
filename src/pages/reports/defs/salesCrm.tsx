@@ -17,11 +17,12 @@ interface SalesReportList {
 }
 export const SALES_REPORTS_API = "/api/sa/reports";
 
-export const useSalesReports = () =>
+/** `onReports`: the ones given on the main Reports page (Reports Rights), not those of the Sales Reports page. */
+export const useSalesReports = (onReports = false) =>
   useQuery<SalesReportList>({
-    queryKey: ["sa-reports"],
+    queryKey: ["sa-reports", onReports],
     queryFn: async () => {
-      const res = await fetchWithAuth(`${SALES_REPORTS_API}/`);
+      const res = await fetchWithAuth(`${SALES_REPORTS_API}/${onReports ? "?for=reports" : ""}`);
       if (!res.ok) throw await failure(res, "Couldn't load the reports.");
       return res.json();
     },
@@ -41,7 +42,7 @@ export const salesCell = (c: SalesColumn, row: Record<string, unknown>, exact = 
 
 /** A sales report as an entry of the main Reports section. */
 export const salesReportDef = (r: SalesReport): ReportDef => ({
-  id: `sa-${r.key}`, pageKeys: [], label: r.label, description: r.note, icon: Megaphone, color: "#d946ef", apiPath: `${SALES_REPORTS_API}/${r.key}`,
+  id: `sa-${r.key}`, label: r.label, description: r.note, icon: Megaphone, color: "#d946ef",
   filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to", projectParam: r.project ? "project" : null, dataKey: "rows" },
   columns: r.columns.map((c) => ({ header: c.label, accessor: (row) => salesCell(c, row, true) })),
 });
@@ -50,12 +51,10 @@ export const salesReportDef = (r: SalesReport): ReportDef => ({
 export const SALES_CRM_REPORTS: ReportDef[] = [
   {
     id: "crm-booking-register",
-    pageKeys: ["crm-bookings"],
     label: "Booking Register",
     description: "All bookings with customer, unit & value",
     icon: ClipboardList,
     color: "#0ea5e9",
-    apiPath: "/api/crm/reports/booking-register",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Booking No", accessor: "BookingNo" },
@@ -73,12 +72,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-payment-collection",
-    pageKeys: ["crm-payments"],
     label: "Payment Collection",
     description: "Milestone due, paid & outstanding balance",
     icon: IndianRupee,
     color: "#0284c7",
-    apiPath: "/api/crm/reports/payment-collection",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Booking No", accessor: "BookingNo" },
@@ -93,12 +90,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-receipt-register",
-    pageKeys: ["crm-payments"],
     label: "Receipt Register",
     description: "Payments actually received against milestones",
     icon: Banknote,
     color: "#0369a1",
-    apiPath: "/api/crm/reports/receipt-register",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Receipt No", accessor: "ReceiptNo" },
@@ -117,12 +112,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-overdue-payments",
-    pageKeys: ["crm-payments"],
     label: "Overdue Payments",
     description: "Pending milestones past their due date",
     icon: AlertCircle,
     color: "#dc2626",
-    apiPath: "/api/crm/reports/overdue-payments",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Booking No", accessor: "BookingNo" },
@@ -136,12 +129,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-brokerage-report",
-    pageKeys: ["crm-brokerage"],
     label: "Brokerage Report",
     description: "Broker commission computed vs paid",
     icon: Percent,
     color: "#0891b2",
-    apiPath: "/api/crm/reports/brokerage-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Broker", accessor: "BrokerName" },
@@ -158,12 +149,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-cancellation-report",
-    pageKeys: ["crm-cancellations"],
     label: "Cancellation Report",
     description: "Refunds & deductions on cancelled bookings",
     icon: XCircle,
     color: "#e11d48",
-    apiPath: "/api/crm/reports/cancellation-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Cancellation No", accessor: "CancellationNo" },
@@ -179,12 +168,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-booking-status-summary",
-    pageKeys: ["crm-bookings"],
     label: "Booking Status Summary",
     description: "Booking funnel counts & value by status",
     icon: BarChart3,
     color: "#0e7490",
-    apiPath: "/api/crm/reports/booking-status-summary",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Status", accessor: "Status" },
@@ -194,12 +181,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-customer-report",
-    pageKeys: ["crm-customers"],
     label: "Customer Report",
     description: "Customer master with booking counts",
     icon: Users,
     color: "#155e75",
-    apiPath: "/api/crm/reports/customer-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Customer No", accessor: "CustomerNo" },
@@ -212,12 +197,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-application-funnel",
-    pageKeys: ["crm-applications"],
     label: "Application Funnel",
     description: "Lead-to-booking conversion by application status",
     icon: GitPullRequest,
     color: "#0d9488",
-    apiPath: "/api/crm/reports/application-funnel",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Status", accessor: "Status" },
@@ -227,12 +210,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-service-tickets",
-    pageKeys: ["crm-service-tickets"],
     label: "Service Ticket Report",
     description: "Support tickets, SLA due dates & resolution",
     icon: PhoneCall,
     color: "#059669",
-    apiPath: "/api/crm/reports/service-tickets",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Ticket No", accessor: "TicketNo" },
@@ -248,12 +229,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-legal-milestones",
-    pageKeys: ["crm-legal-milestones"],
     label: "Legal Milestone Report",
     description: "Each booking's legal journey: agreement, both Sub-Registrar visits, NOC, possession, sale deed and mutation",
     icon: BookOpen,
     color: "#047857",
-    apiPath: "/api/crm/reports/legal-milestones",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Booking No", accessor: "BookingNo" },
@@ -269,12 +248,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-noc-report",
-    pageKeys: ["crm-noc"],
     label: "NOC Report",
     description: "Bank & organisation no-objection certificates",
     icon: FileText,
     color: "#065f46",
-    apiPath: "/api/crm/reports/noc-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "NOC No", accessor: "NocNo" },
@@ -289,12 +266,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-sales-deed-report",
-    pageKeys: ["crm-sales-deed"],
     label: "Sales Deed Report",
     description: "Deed execution & registration status",
     icon: FileBarChart2,
     color: "#134e4a",
-    apiPath: "/api/crm/reports/sales-deed-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Deed No", accessor: "DeedNo" },
@@ -310,12 +285,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-handover-report",
-    pageKeys: ["crm-handover"],
     label: "Handover Report",
     description: "Key handover scheduling & completion",
     icon: ArrowDownToLine,
     color: "#0f766e",
-    apiPath: "/api/crm/reports/handover-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Booking No", accessor: "BookingNo" },
@@ -329,12 +302,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-agreement-report",
-    pageKeys: ["crm-agreements"],
     label: "Agreement Report",
     description: "Sale agreement drafting & approval status",
     icon: ClipboardList,
     color: "#115e59",
-    apiPath: "/api/crm/reports/agreement-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Agreement No", accessor: "AgreementNo" },
@@ -348,12 +319,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-welcome-call-report",
-    pageKeys: ["crm-welcome-calls"],
     label: "Welcome Call Report",
     description: "Post-booking onboarding call outcomes",
     icon: PhoneCall,
     color: "#0e7490",
-    apiPath: "/api/crm/reports/welcome-call-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Booking No", accessor: "BookingNo" },
@@ -366,12 +335,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-parking-report",
-    pageKeys: ["crm-parking-booking"],
     label: "Parking Allotment Report",
     description: "Parking slot sales & payment status",
     icon: Warehouse,
     color: "#155e75",
-    apiPath: "/api/crm/reports/parking-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Booking No", accessor: (r) => (r.BookingNo ?? "—") as string },
@@ -385,12 +352,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-possession-notice-report",
-    pageKeys: ["crm-possession-notice"],
     label: "Possession Notice Report",
     description: "Possession offer notices & response deadlines",
     icon: MapPinned,
     color: "#0369a1",
-    apiPath: "/api/crm/reports/possession-notice-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Notice No", accessor: "NoticeNo" },
@@ -404,12 +369,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-pre-possession-report",
-    pageKeys: ["crm-pre-possession"],
     label: "Pre-Possession Inspection",
     description: "Unit inspection scheduling before handover",
     icon: MapPinned,
     color: "#0c4a6e",
-    apiPath: "/api/crm/reports/pre-possession-report",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Booking No", accessor: "BookingNo" },
@@ -421,12 +384,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-construction-updates",
-    pageKeys: ["crm-construction-updates"],
     label: "Construction Update Report",
     description: "Project-wise construction progress log",
     icon: Wrench,
     color: "#164e63",
-    apiPath: "/api/crm/reports/construction-updates",
     filterConfig: { companyParam: null, finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: "from", dateToParam: "to" },
     columns: [
       { header: "Project", accessor: "ProjectName" },
@@ -438,12 +399,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-aging-analysis",
-    pageKeys: ["crm-payments"],
     label: "Aging Analysis",
     description: "Overdue balances bucketed 0–30 / 31–60 / 61–90 / 90+ days",
     icon: Clock,
     color: "#b45309",
-    apiPath: "/api/crm/reports/aging-analysis",
     filterConfig: { companyParam: "companyId", finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Booking No", accessor: "BookingNo" },
@@ -459,12 +418,10 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-inventory-status",
-    pageKeys: ["crm-bookings"],
     label: "Inventory Status",
     description: "Units total, booked & available per project and unit type",
     icon: Boxes,
     color: "#0e7490",
-    apiPath: "/api/crm/reports/inventory-status",
     filterConfig: { companyParam: null, finYearParam: null, projectParam: "projectId", singleDateParam: null, dateFromParam: null, dateToParam: null },
     columns: [
       { header: "Project", accessor: "ProjectName" },

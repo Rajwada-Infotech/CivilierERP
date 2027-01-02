@@ -106,6 +106,7 @@ router.get("/", cache("received-payment", 300, { dropOnAnyWrite: true }), async 
     const companyId = req.query.companyId ? parseInt(req.query.companyId, 10) : null;
     const statusFilter = req.query.status || null;
     const salePaymentsOnly = req.query.salePayment === "1";
+    const emiOnly = req.query.isEmi === "1"; // the EMI Register report
     const pool = getPool();
 
     const req2 = pool.request()
@@ -134,7 +135,7 @@ router.get("/", cache("received-payment", 300, { dropOnAnyWrite: true }), async 
           SUM(CASE WHEN RPStatus = 'Rejected' THEN 1 ELSE 0 END) OVER() AS _rejectedCount
         FROM dbo.ReceivedPayment
         WHERE (@companyId IS NULL OR RPCompanyId = @companyId)${projectPredicate(req.projectScope, "RPProjectId")}
-          AND (@status IS NULL OR RPStatus = @status)${salePaymentsOnly ? ` AND ${SALE_PAYMENT_SQL}` : ""}
+          AND (@status IS NULL OR RPStatus = @status)${salePaymentsOnly ? ` AND ${SALE_PAYMENT_SQL}` : ""}${emiOnly ? " AND RPIsEmi = 1" : ""}
         ORDER BY RPCreatedAt DESC
         OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
       `);

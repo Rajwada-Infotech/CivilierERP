@@ -24,6 +24,9 @@ import type { CompanyOption, FilterState, ReportDef } from "@/pages/reports/type
 
 export const ReportTable: React.FC<{
   report: ReportDef;
+  /** Where its rows are read. */
+  source: string;
+  canExport?: boolean;
   filters: FilterState;
   companies: CompanyOption[];
   projects: { id: number; name: string }[];
@@ -32,7 +35,7 @@ export const ReportTable: React.FC<{
   onRowOpen?: (row: Record<string, unknown>) => void;
   /** Start the inline Date field empty (the Query page shows the section bar's range instead of today only). */
   startWithoutDate?: boolean;
-}> = ({ report, filters, companies, projects, onClose, onRowOpen, startWithoutDate }) => {
+}> = ({ report, source, canExport = true, filters, companies, projects, onClose, onRowOpen, startWithoutDate }) => {
   const [rows, setRows] = useState<Record<string, unknown>[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -86,9 +89,9 @@ export const ReportTable: React.FC<{
 
   // ── Vendor Ledger Report is search-driven (any party/GL head) with its
   //     own internal fetching (search, per-party passbook, all-transactions
-  //     default view) — it doesn't fit the generic apiPath+filters+flat-rows
+  //     default view) — it doesn't fit the generic source+filters+flat-rows
   //     shape at all, so it renders VendorLedgerReportBody directly and
-  //     load() below skips fetching report.apiPath entirely for this id. ──
+  //     load() below skips fetching for this id. ──
   const isVendorLedger = report.id === "vendor-ledger-report";
 
   // ── Payment Reason switcher (payment-reason-report only) ─────────────────
@@ -109,11 +112,19 @@ export const ReportTable: React.FC<{
   const [landOptions, setLandOptions] = useState<{ code: string; name: string }[]>([]);
   useEffect(() => {
     if (!isLegalReport) return;
-    fetchWithAuth("/api/legal/land-reports/land-register")
+    // The list of lands is the register's: whoever wasn't given it picks from the lands of the report itself (below).
+    if (!canOpenPage("report-legal-land-register" as never)) return;
+    fetchWithAuth("/api/reports/run/legal-land-register")
       .then((r) => r.json().catch(() => ({})))
       .then((j) => setLandOptions(Array.isArray(j?.rows) ? j.rows.map((x: Record<string, string>) => ({ code: x["Land ID"], name: x["Land"] })) : []))
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLegalReport]);
+  useEffect(() => {
+    if (!isLegalReport || landCode || canOpenPage("report-legal-land-register" as never)) return;
+    setLandOptions([...new Map(rows.filter((r) => r["Land ID"]).map((r) => [String(r["Land ID"]), String(r["Land"] ?? "")]))].map(([code, name]) => ({ code, name })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLegalReport, rows, landCode]);
 
   // ── Expense Head switcher (expense-register only) — nested (grouped by
   //     parent Account Group) multi-select, so more than one head can be
@@ -314,13 +325,13 @@ export const ReportTable: React.FC<{
   // "500 rows" the old single-fetch `load()` assumed it was getting.
   const fetchAllRows = useCallback(async (): Promise<Record<string, unknown>[]> => {
     const dataKey = report.filterConfig?.dataKey ?? "data";
-    const baseParams = { ...report.defaultParams, ...buildParams() };
+    const baseParams = buildParams();
     const pageSize = 500;
     const all: Record<string, unknown>[] = [];
     let prevFirstRowKey: string | null = null;
     for (let page = 1; page <= 100; page++) {
       const params = new URLSearchParams({ ...baseParams, limit: String(pageSize), page: String(page) });
-      const res = await fetchWithAuth(`${report.apiPath}?${params}`);
+      const res = await fetchWithAuth(`${source}?${params}`);
       if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
       const json = await res.json();
       // Some routes return a plain array; others wrap in { data: [...] }.
@@ -377,10 +388,10 @@ export const ReportTable: React.FC<{
     const cached = pageCache.current.get(pg);
     if (cached && !withTotal) return { rows: cached, total: null as number | null };
     const params = new URLSearchParams({
-      ...report.defaultParams, ...buildParams(),
+      ...buildParams(),
       page: String(pg), limit: String(PAGE_SIZE), withTotal: withTotal ? "1" : "0",
     });
-    const res = await fetchWithAuth(`${report.apiPath}?${params}`);
+    const res = await fetchWithAuth(`${source}?${params}`);
     if (!res.ok) throw await failure(res, `HTTP ${res.status}`);
     const json = await res.json();
     const batch: Record<string, unknown>[] = Array.isArray(json) ? json : (json.data ?? []);
@@ -754,7 +765,7 @@ export const ReportTable: React.FC<{
             </div>
           )}
 
-          {!isVendorLedger && (
+          {!isVendorLedger && canExport && (
           <ExportMenu
             data={rows as unknown as Record<string, unknown>[]}
             fetchData={fetchAllForExport}
@@ -769,7 +780,7 @@ export const ReportTable: React.FC<{
 
       {isVendorLedger ? (
         <div className="p-4">
-          <VendorLedgerReportBody />
+          <VendorLedgerReportBody source={source} canExport={canExport} />
         </div>
       ) : (
         <>

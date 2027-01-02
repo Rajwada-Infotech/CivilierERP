@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useContext, useEffect, useRef } from "react";
+import { UNSAFE_NavigationContext } from "react-router-dom";
 
 // Full-screen overlays (modals, lightboxes) rendered via a portal don't
 // exist as a route, so the browser/hardware "back" action falls straight
@@ -67,4 +68,46 @@ export function useOverlayBackClose(onClose: () => void) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+}
+
+const UNSAVED = "The changes here aren't saved. Leave without saving?";
+
+// Chrome tells the listeners of Back in the order they were added, so this one is added as the app starts (App.tsx
+// imports this file), before the router's: that is the only way to keep a Back from the router.
+let onBack: ((e: PopStateEvent) => void) | null = null;
+if (typeof window !== "undefined") window.addEventListener("popstate", (e) => onBack?.(e), true);
+
+/** Asks before unsaved changes are lost: closing the tab, the app's own menus, and the browser's Back and Forward.
+ *  Returns the same question, for choosing another record on the page. */
+export function useLeaveGuard(dirty: boolean) {
+  const navigator = useContext(UNSAFE_NavigationContext)?.navigator;
+  useEffect(() => {
+    if (!dirty) return;
+    const stay = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", stay);
+    // The sidebar and the top bar change page inside the app, where the browser doesn't ask.
+    const go = navigator?.push;
+    if (navigator) navigator.push = (...to) => { if (window.confirm(UNSAVED)) go!.apply(navigator, to); };
+    // Back and Forward have already moved the address when this runs: "no" moves it back.
+    let here = window.history.state?.idx;
+    let returning = false;
+    const back = (e: PopStateEvent) => {
+      const there = e.state?.idx;
+      if (!returning) {
+        if (typeof there !== "number") return; // an overlay's own entry
+        if (typeof here !== "number") here = there; // the overlay open at the first change has closed
+        if (there === here || window.confirm(UNSAVED)) return;
+        window.history.go(here - there);
+      }
+      e.stopImmediatePropagation();
+      returning = !returning;
+    };
+    onBack = back;
+    return () => {
+      window.removeEventListener("beforeunload", stay);
+      if (onBack === back) onBack = null;
+      if (navigator) navigator.push = go!;
+    };
+  }, [dirty, navigator]);
+  return useCallback(() => !dirty || window.confirm(UNSAVED), [dirty]);
 }

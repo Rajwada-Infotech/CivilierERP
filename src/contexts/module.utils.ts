@@ -78,6 +78,7 @@ export const ADMIN_PATH_PAGE_KEYS: Record<string, string> = {
   "/admin/approval/post-rights": "post-approval-rights",
   "/admin/security/password-reset": "password-reset",
   "/admin/rights/menu": "menu-rights",
+  "/admin/rights/reports": "menu-rights",
   "/admin/rights/widgets": "widgets-rights",
   "/admin/rights/fin-year": "fin-year-rights",
   "/admin/rights/project-access": "project-access",

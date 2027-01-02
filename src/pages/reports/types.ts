@@ -61,21 +61,15 @@ export interface FilterConfig {
 
 export interface ReportDef {
   id: string;
-  /** The report shows to anyone with View on one of these pages (Menu Rights). Empty for the sales reports: the
-   *  server lists only those the person may open. */
-  pageKeys: string[];
   label: string;
   description: string;
   icon: React.ElementType;
   color: string;
-  apiPath: string;
   columns: ExportColumn[];
-  defaultParams?: Record<string, string>;
   filterConfig?: FilterConfig;
   /** When set, the tile is a launcher: clicking it navigates to this route
    *  (a report that lives as its own page, e.g. the Follow-Up performance
-   *  reports) instead of opening an inline table. `apiPath`/`columns` are
-   *  then unused — pass "" / []. */
+   *  reports) instead of opening an inline table; `columns` is then []. */
   route?: string;
   /** The API pages server-side ({ data, total, totalPages } per `page`/`limit`) and the result can be huge
    *  (lakhs of rows): the on-screen table then fetches only the page being viewed instead of every page
