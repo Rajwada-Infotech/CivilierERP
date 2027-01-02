@@ -603,8 +603,9 @@ export const MatchingUnitsDialog: React.FC<{ lead: ActionLead; wants: string; on
 export const LostDialog: React.FC<{ lead: ActionLead & { Status?: string; LostReason?: string; ContactAgainOn?: string }; reasons: string[]; onClose: () => void }> = ({ lead, reasons, onClose }) => {
   const qc = useQueryClient();
   const already = lead.Status === "Lost";
-  const [reason, setReason] = useState(lead.LostReason ?? "");
-  const [again, setAgain] = useState(String(lead.ContactAgainOn ?? "").slice(0, 10));
+  // Lost again after being reopened: asked afresh, not with the last reason already picked.
+  const [reason, setReason] = useState((already && lead.LostReason) || "");
+  const [again, setAgain] = useState(String((already && lead.ContactAgainOn) || "").slice(0, 10));
   const [saving, setSaving] = useState(false);
   const save = async () => {
     setSaving(true);
