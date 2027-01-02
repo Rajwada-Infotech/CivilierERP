@@ -11,17 +11,6 @@ export const PRIVILEGED_ROLES: UserRole[] = ["super_admin", "admin", "dba"];
 export const isPrivilegedRole = (role: UserRole): boolean =>
   PRIVILEGED_ROLES.includes(role);
 
-export const MARKETING_HEAD_SALES_PAGES = new Set<string>([
-  "sale-order",
-  "sale-invoice",
-  "sales-payment",
-]);
-
-export const isMarketingHeadPage = (page: string): boolean =>
-  page.startsWith("sa-") ||
-  page.startsWith("crm-") ||
-  MARKETING_HEAD_SALES_PAGES.has(page);
-
 export const ADMIN_ONLY_PAGES: PageKey[] = [
   "menu-rights",
   "widget-rights",
@@ -53,10 +42,6 @@ export const createPermissionCheckers = (currentUser: AppUser | null) => {
   const canAccessPage = (page: PageKey): boolean => {
     if (!currentUser) return false;
     if (isPrivilegedRole(currentUser.role)) return true;
-    if (currentUser.role === "marketing_head") {
-      if (ADMIN_ONLY_PAGES.includes(page)) return false;
-      return isMarketingHeadPage(page) || page === "dashboard";
-    }
     if (ADMIN_ONLY_PAGES.includes(page)) return false;
     return currentUser.pagePermissions.some(
       (p) => p.page === page && p.actions.includes("view"),
@@ -66,10 +51,6 @@ export const createPermissionCheckers = (currentUser: AppUser | null) => {
   const canDoAction = (page: PageKey, action: PageAction): boolean => {
     if (!currentUser) return false;
     if (isPrivilegedRole(currentUser.role)) return true;
-    if (currentUser.role === "marketing_head") {
-      if (ADMIN_ONLY_PAGES.includes(page)) return false;
-      return isMarketingHeadPage(page) || page === "dashboard";
-    }
     if (ADMIN_ONLY_PAGES.includes(page)) return false;
     return currentUser.pagePermissions.some(
       (p) => p.page === page && p.actions.includes(action),

@@ -183,3 +183,34 @@ describe("createPermissionCheckers for marketing_head", () => {
     expect(keys).toContain("post-approval-rights");
   });
 });
+
+describe("the phone apps follow Menu Rights like the website", () => {
+  type Checkers = { createPermissionCheckers: typeof createPermissionCheckers };
+  const apps = import.meta.glob<Checkers>("/mobile/*/src/auth/permissions.ts", { eager: true });
+  const user = (role: string, pagePermissions: PagePermission[]) =>
+    ({ id: "1", name: "Test", email: "t@example.com", role, initials: "T", pagePermissions, isActive: true }) as AppUser;
+  const full: PagePermission[] = [
+    { page: "approval-inbox", actions: ["view", "edit"] },
+    { page: "followup-unit-master", actions: ["view", "create", "edit"] },
+    { page: "crm-bookings", actions: ["view", "create", "edit"] },
+  ];
+  const viewOnly: PagePermission[] = [{ page: "approval-inbox", actions: ["view"] }, { page: "crm-bookings", actions: ["view"] }];
+  const pages = ["approval-inbox", "followup-unit-master", "broker-master", "crm-bookings", "crm-refunds", "sa-leads", "sale-order", "dashboard", "users"] as PageKey[];
+
+  it("finds every app's copy", () => expect(Object.keys(apps).length).toBeGreaterThanOrEqual(10));
+
+  it.each(Object.keys(apps))("%s", (file) => {
+    for (const role of ["marketing_head", "Accountant", "super_admin"]) {
+      for (const rights of [full, viewOnly, []]) {
+        const app = apps[file].createPermissionCheckers(user(role, rights));
+        const web = createPermissionCheckers(user(role, rights));
+        for (const page of pages) {
+          expect([role, page, app.canAccessPage(page)]).toEqual([role, page, web.canAccessPage(page)]);
+          for (const action of ["view", "create", "edit", "delete"] as const) {
+            expect([role, page, action, app.canDoAction(page, action)]).toEqual([role, page, action, web.canDoAction(page, action)]);
+          }
+        }
+      }
+    }
+  });
+});
