@@ -4,6 +4,7 @@ import { ShieldCheck, Loader2 } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell } from "@/components/sheet/Sheet";
 import { ROLE_PRESETS } from "./menuRights/config";
+import { HR_MODULE } from "./menuRights/hrRights";
 import { useMenuRights } from "./menuRights/useMenuRights";
 import { SubjectPicker } from "./menuRights/SubjectPicker";
 import { RightsToolbar } from "./menuRights/RightsToolbar";
@@ -23,7 +24,7 @@ export default function MenuRights() {
         title="Menu rights"
         subtitle="Which pages a role or a person can open, and what they may do on each of them."
         action={
-          hasSubjectSelected && rights.canEdit && (
+          hasSubjectSelected && rights.canEdit && m.moduleFilter !== HR_MODULE && (
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mr-1">
                 Presets

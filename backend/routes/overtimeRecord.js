@@ -1,5 +1,5 @@
 const allowRoles = require("../middleware/role");
-const { pageRightByMethod } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
 const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -18,7 +18,7 @@ const selectColumns = (paidIn) => `
   JOIN dbo.EmployeeMaster e ON e.EmployeeId = o.EmployeeId
 `;
 
-router.get("/", require("../lib/paging").pageable(), cache("overtime-record", 300), async (req, res) => {
+router.get("/", requirePageRight("attendance-leave-overtime", "view"), require("../lib/paging").pageable(), cache("overtime-record", 300), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`${selectColumns(await extras.paidInColumn(pool, "Overtime", "o.OvertimeId"))} ORDER BY o.OvertimeDate DESC, e.EmployeeName`);

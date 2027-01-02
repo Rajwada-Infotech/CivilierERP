@@ -1,5 +1,5 @@
 const allowRoles = require("../middleware/role");
-const { pageRightByMethod } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
 const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -43,7 +43,7 @@ async function nextDocNo(pool, sql) {
 }
 
 // GET all interviews
-router.get("/", require("../lib/paging").pageable(), cache("interview", 60), async (req, res) => {
+router.get("/", requirePageRight("interview", "view"), require("../lib/paging").pageable(), cache("interview", 60), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`${SELECT_COLUMNS} ORDER BY i.InterviewDate DESC, i.InterviewId DESC`);

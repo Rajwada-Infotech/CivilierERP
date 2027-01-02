@@ -279,8 +279,8 @@ export default function EmployeePortalAccess() {
                     <td className="px-3 py-2 whitespace-nowrap">{fmt(e.LastLoginAt)}</td>
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap justify-end gap-1.5">
-                        {rights.canEdit && (e.Access === "none" || e.Access === "disabled") && e.Email && <button className={`${KEY_INK} h-8 px-3`} onClick={() => setDialog({ kind: "enable", employee: e })}>{e.Access === "none" ? "Enable" : "Re-enable"}</button>}
-                        {rights.canEdit && e.Access === "active" && <>
+                        {rights.canCreate && (e.Access === "none" || e.Access === "disabled") && e.Email && <button className={`${KEY_INK} h-8 px-3`} onClick={() => setDialog({ kind: "enable", employee: e })}>{e.Access === "none" ? "Enable" : "Re-enable"}</button>}
+                        {rights.canCreate && e.Access === "active" && <>
                           <button className={`${KEY_LINE} h-8 px-3`} onClick={() => setDialog({ kind: "reset", employee: e })}><KeyRound size={12} /> Password</button>
                           <button className={`${KEY_RED} h-8 px-3`} disabled={disable.isPending} onClick={() => { if (window.confirm(`Disable Employee Portal access for ${e.EmployeeName}?`)) disable.mutate(e.EmployeeId); }}>Disable</button>
                         </>}

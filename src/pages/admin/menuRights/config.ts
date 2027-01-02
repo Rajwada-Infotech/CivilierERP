@@ -10,6 +10,9 @@ export interface PageDef {
   group: string;
   module: string;
   actions: PageAction[];
+  /** HR & Payroll pages (hrRights.ts): the heading shown for the group, and the name used in the page list. */
+  section?: string;
+  storedLabel?: string;
 }
 
 // ─── ALL ACTIONS ─────────────────────────────────────────────────────────────
