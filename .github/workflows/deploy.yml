@@ -23,6 +23,12 @@ on:
 permissions:
   contents: read
 
+# One deploy at a time: both would build in the same folder on the box and break each other (runs 996 and 997).
+# A second one waits for the first to finish.
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
