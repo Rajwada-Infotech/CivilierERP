@@ -6,39 +6,51 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Camera, History, Image as ImageIcon, MessageSquarePlus, RefreshCw, Send } from "lucide-react";
+import { History, Image as ImageIcon, PenLine, RefreshCw, Send, Camera } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { FollowupShell } from "@/components/followup/FollowupShell";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LiveCamera } from "@/components/LiveCamera";
-import { getMyUpdates, reportNotUpdated, submitUpdate, type RecurringEntry } from "@/api/followupRecurringApi";
+import { addFollowUp, getMyUpdates, reportNotUpdated, submitUpdate, type RecurringEntry } from "@/api/followupRecurringApi";
 import { EntryMark, PhotoDialog } from "./recurring/parts";
 import { FollowUpDialog, HistoryDialog, TransferDialog, TransferLine } from "./recurring/TaskDialogs";
 import { TRANSFER } from "./performance/grid";
 import { DIALOG, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TH, endsIn, fmtWhen } from "./recurring/sheet";
 
-function PostDialog({ entry, today, onClose, onDone }: { entry: RecurringEntry | null; today: string; onClose: () => void; onDone: () => void }) {
+// One dialog for the period's work. Below 100% it saves a progress follow-up (no photo; the period stays open). At
+// 100% it asks for the live photo and completes the period. Or it reports the period as not updated, with the reason.
+function UpdateDialog({ entry, today, onClose, onDone }: { entry: RecurringEntry | null; today: string; onClose: () => void; onDone: () => void }) {
   const [text, setText] = useState("");
   const [photo, setPhoto] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [wantPhoto, setWantPhoto] = useState(false);
   const [busy, setBusy] = useState(false);
-  // Already reported Not updated: only the update itself can follow.
+  // Already reported Not updated: only progress and the update itself can follow.
   const canReport = entry?.status === "Pending";
   const [mode, setMode] = useState<"update" | "not">("update");
-  useEffect(() => { setText(""); setPhoto(null); setMode("update"); }, [entry?.id]);
+  useEffect(() => { setText(""); setPhoto(null); setWantPhoto(false); setMode("update"); setProgress(entry?.progress ?? 0); }, [entry?.id, entry?.progress]);
   const notUpdated = mode === "not" && canReport;
+  const completing = !notUpdated && progress >= 100;
 
   const post = async () => {
     if (!entry) return;
-    if (!text.trim()) return void toast.error(notUpdated ? "Give the reason it wasn't done." : "Write the update (progress or remarks).");
-    if (!notUpdated && !photo) return void toast.error("Take the live photo.");
+    if (!text.trim()) return void toast.error(notUpdated ? "Give the reason it wasn't done." : "Write what was done.");
+    if (completing && !photo) return void toast.error("Take the live photo.");
     setBusy(true);
     try {
-      if (notUpdated) await reportNotUpdated(entry.id, text.trim());
-      else await submitUpdate(entry.id, text.trim(), photo!);
-      toast.success(notUpdated ? "Reported as not updated" : "Update posted");
+      if (notUpdated) {
+        await reportNotUpdated(entry.id, text.trim());
+        toast.success("Reported as not updated");
+      } else if (completing) {
+        await submitUpdate(entry.id, text.trim(), photo!);
+        toast.success("Period completed");
+      } else {
+        await addFollowUp(entry.id, text.trim(), progress, photo);
+        toast.success(`Progress saved: ${progress}%`);
+      }
       onDone();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't post the update");
+      toast.error(e instanceof Error ? e.message : "Couldn't save the update");
     } finally {
       setBusy(false);
     }
@@ -54,34 +66,81 @@ function PostDialog({ entry, today, onClose, onDone }: { entry: RecurringEntry |
           </DialogDescription>
         </DialogHeader>
         {entry?.status === "NotUpdated" && (
-          <p className="text-xs text-muted-foreground">Reported not updated: {entry.updateText}. You can still post the update before the period ends.</p>
+          <p className="text-xs text-muted-foreground">Reported not updated: {entry.updateText}. You can still update it before the period ends.</p>
         )}
         {canReport && (
           <div className="inline-flex w-fit" style={{ border: RULE }}>
-            {([["update", "Updated"], ["not", "Not updated"]] as const).map(([k, l], i) => (
+            {([["update", "Update"], ["not", "Not updated"]] as const).map(([k, l], i) => (
               <button key={k} type="button" onClick={() => setMode(k)} disabled={busy}
                 className={`h-9 px-4 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] ${mode === k ? (k === "not" ? "bg-destructive text-destructive-foreground" : "bg-foreground text-card") : "text-muted-foreground hover:text-foreground"}`}
                 style={{ borderLeft: i ? RULE : undefined }}>{l}</button>
             ))}
           </div>
         )}
+        {!notUpdated && (
+          <div className="space-y-2.5">
+            <div className="flex items-end justify-between gap-3">
+              <span className={LBL}>Progress</span>
+              {/* Typed to the exact figure (37, 43 …); the bar and the keys below set it too. */}
+              <label className="inline-flex items-baseline gap-0.5 border-b border-foreground/40 focus-within:border-foreground">
+                {/* A text box, not type="number": a number box keeps "056" on screen because it equals 56. */}
+                <input type="text" inputMode="numeric" maxLength={3} value={String(progress)} disabled={busy} aria-label="Progress per cent"
+                  onChange={(e) => { const digits = e.target.value.replace(/\D/g, ""); setProgress(Math.min(100, Number(digits || 0))); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowUp") { e.preventDefault(); setProgress((p) => Math.min(100, p + 1)); }
+                    if (e.key === "ArrowDown") { e.preventDefault(); setProgress((p) => Math.max(0, p - 1)); }
+                  }}
+                  onFocus={(e) => e.target.select()}
+                  className="w-[3.2ch] bg-transparent text-right font-heading text-2xl font-bold tabular-nums leading-none outline-none" />
+                <span className="text-sm font-semibold text-muted-foreground">%</span>
+              </label>
+            </div>
+            {/* The bar is the drag target: a transparent range input over a drawn fill, so it keeps the keyboard and the look. */}
+            <div className="relative h-4 border border-foreground bg-card focus-within:ring-2 focus-within:ring-foreground/30">
+              <div className={`absolute inset-y-0 left-0 ${completing ? "bg-primary" : "bg-foreground"}`} style={{ width: `${progress}%` }} />
+              {[25, 50, 75].map((m) => <span key={m} className="absolute inset-y-0 w-px bg-foreground/25" style={{ left: `${m}%` }} />)}
+              <input type="range" min={0} max={100} step={1} value={progress} onChange={(e) => setProgress(Number(e.target.value))}
+                aria-label="Progress" disabled={busy} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed" />
+            </div>
+            <div className="grid grid-cols-5" style={{ border: RULE }}>
+              {[0, 25, 50, 75, 100].map((v, i) => (
+                <button key={v} type="button" disabled={busy} onClick={() => setProgress(v)}
+                  className={`h-8 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] tabular-nums ${progress === v ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground hover:bg-foreground/5"}`}
+                  style={{ borderLeft: i ? RULE : undefined }}>{v === 100 ? "Done" : `${v}%`}</button>
+              ))}
+            </div>
+          </div>
+        )}
         <label className="block space-y-1">
-          <span className={`block ${LBL}`}>{notUpdated ? "Reason *" : "Update *"}</span>
+          <span className={`block ${LBL}`}>{notUpdated ? "Reason *" : completing ? "Update *" : "What was done *"}</span>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={2000}
-            placeholder={notUpdated ? "Why it wasn't done this period" : "Progress or remarks for this period"}
+            placeholder={notUpdated ? "Why it wasn't done this period" : completing ? "What was completed this period" : "What was done, what is waiting on whom"}
             className="w-full border border-foreground/40 focus:border-foreground bg-card px-2.5 py-2 text-sm text-foreground outline-none resize-none" />
         </label>
         {!notUpdated && (
           <div className="space-y-1">
-            <span className={`block ${LBL}`}>Live photo *</span>
-            {entry && <LiveCamera value={photo} onChange={setPhoto} />}
-            <p className="text-[0.6875rem] text-muted-foreground">Taken with the camera now; a photo from the gallery can't be used.</p>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className={`block ${LBL}`}>Live photo {completing ? "*" : ""}</span>
+              <span className="text-[0.6875rem] text-muted-foreground">{completing ? "Needed to complete the period" : "Optional with progress"}</span>
+            </div>
+            {/* The camera starts when it shows: at 100% straight away, below that only when asked for. */}
+            {completing || wantPhoto || photo ? (
+              <>
+                {entry && <LiveCamera value={photo} onChange={setPhoto} />}
+                <p className="text-[0.6875rem] text-muted-foreground">Taken with the camera now; a photo from the gallery can't be used.</p>
+              </>
+            ) : (
+              <button type="button" disabled={busy} onClick={() => setWantPhoto(true)}
+                className="w-full h-20 flex items-center justify-center gap-2 border border-dashed border-foreground/40 bg-muted/30 text-xs font-heading font-semibold uppercase tracking-[0.1em] text-muted-foreground hover:text-foreground hover:border-foreground">
+                <Camera size={16} /> Add photo
+              </button>
+            )}
           </div>
         )}
         <div className="flex justify-end gap-2 pt-3" style={{ borderTop: RULE }}>
           <button className={`${KEY_LINE} h-9 px-4`} disabled={busy} onClick={onClose}>Cancel</button>
-          <button className={`${KEY_INK} h-9 px-4`} disabled={busy || !text.trim() || (!notUpdated && !photo)} onClick={post}>
-            {!notUpdated && <Camera size={13} />} {busy ? "Posting…" : notUpdated ? "Report not updated" : "Post update"}
+          <button className={`${KEY_INK} h-9 px-4`} disabled={busy || !text.trim() || (completing && !photo)} onClick={post}>
+            {completing && <Camera size={13} />} {busy ? "Saving…" : notUpdated ? "Report not updated" : completing ? "Complete period" : "Save progress"}
           </button>
         </div>
       </DialogContent>
@@ -184,7 +243,11 @@ export default function MyUpdates() {
                             <span className="block h-1.5 w-14 border border-foreground"><span className="block h-full bg-foreground" style={{ width: `${e.progress}%` }} /></span>
                             <span className="tabular-nums">{e.progress}%</span>
                           </span>
-                          <span>{e.followUpCount} follow-up{e.followUpCount === 1 ? "" : "s"}{e.lastNote ? ` · last: ${e.lastNote}` : ""}</span>
+                          {e.followUpCount > 0 ? (
+                            <button type="button" className="underline underline-offset-2 hover:text-foreground text-left" onClick={() => setFollowUpOf(e)} title="See the progress saved so far">
+                              {e.followUpCount} follow-up{e.followUpCount === 1 ? "" : "s"}{e.lastNote ? ` · last: ${e.lastNote}` : ""}
+                            </button>
+                          ) : <span>No progress saved yet</span>}
                         </div>
                         {cameFrom.get(e.taskId) && (
                           <p className="mt-1.5 pl-2 py-1 text-[0.6875rem]" style={{ borderLeft: `3px solid ${TRANSFER}`, background: `${TRANSFER}14` }}>
@@ -196,8 +259,7 @@ export default function MyUpdates() {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button className={`${KEY_LINE} h-9 px-3`} onClick={() => setHistoryOf(e.taskId)} title="Every period, transfer and follow-up of this task"><History size={13} /> History</button>
                         <button className={`${KEY_LINE} h-9 px-3`} onClick={() => setTransferOf(e)} title="Hand this task to someone it is waiting on"><Send size={13} /> Transfer</button>
-                        <button className={`${KEY_LINE} h-9 px-3`} onClick={() => setFollowUpOf(e)}><MessageSquarePlus size={13} /> Follow up</button>
-                        <button className={`${KEY_INK} h-9 px-4`} onClick={() => setPosting(e)}><Camera size={13} /> Post update</button>
+                        <button className={`${KEY_INK} h-9 px-4`} onClick={() => setPosting(e)}><PenLine size={13} /> Update</button>
                       </div>
                     </div>
                   ))}
@@ -262,9 +324,10 @@ export default function MyUpdates() {
         </div>
       </FollowupShell>
 
-      <PostDialog entry={posting} today={today} onClose={() => setPosting(null)} onDone={done} />
+      <UpdateDialog entry={posting} today={today} onClose={() => setPosting(null)} onDone={done} />
       <PhotoDialog entry={photoOf} onClose={() => setPhotoOf(null)} />
-      <FollowUpDialog entry={followUpOf} canAdd={!!followUpOf && pending.some((x) => x.id === followUpOf.id)} onClose={() => setFollowUpOf(null)} onDone={done} />
+      {/* Read only here: progress is added through Update. */}
+      <FollowUpDialog entry={followUpOf} canAdd={false} onClose={() => setFollowUpOf(null)} onDone={done} />
       <TransferDialog task={transferOf ? { id: transferOf.taskId, title: transferOf.title, assigneeId: transferOf.assigneeId, assigneeName: transferOf.assigneeName } : null}
         onClose={() => setTransferOf(null)} onDone={done} />
       <HistoryDialog taskId={historyOf} onClose={() => setHistoryOf(null)} />

@@ -45,6 +45,8 @@ export interface RecurringFollowUp {
   note: string;
   progress: number;
   createdAt: string;
+  /** A live photo was saved with it (GET /followups/:id/photo). */
+  hasPhoto?: boolean;
   /** Set in a task's history (which spans occurrences). */
   periodStart?: string | null;
   periodLabel?: string | null;
@@ -145,9 +147,11 @@ export const reportNotUpdated = async (id: number, reason: string): Promise<void
 const pageQs = (beforeId?: number | null, limit = 50) => `limit=${limit}${beforeId ? `&beforeId=${beforeId}` : ""}`;
 export const getEntryFollowUps = async (entryId: number, beforeId?: number | null): Promise<Page<RecurringFollowUp>> =>
   json(await fetchWithAuth(`${BASE}/entries/${entryId}/followups?${pageQs(beforeId)}`), "Couldn't load the follow-ups");
-export const addFollowUp = async (entryId: number, note: string, progress: number): Promise<void> => {
-  await json(await send(`${BASE}/entries/${entryId}/followups`, "POST", { note, progress }), "Couldn't add the follow-up");
+export const addFollowUp = async (entryId: number, note: string, progress: number, photo: string | null = null): Promise<void> => {
+  await json(await send(`${BASE}/entries/${entryId}/followups`, "POST", { note, progress, photo }), "Couldn't add the follow-up");
 };
+export const getFollowUpPhoto = async (id: number): Promise<string> =>
+  (await json<{ photo: string }>(await fetchWithAuth(`${BASE}/followups/${id}/photo`), "Couldn't load the photo")).photo;
 export const getTaskHistory = async (taskId: number, beforeId?: number | null): Promise<TaskHistory> =>
   json(await fetchWithAuth(`${BASE}/tasks/${taskId}/history?${pageQs(beforeId)}`), "Couldn't load the task's history");
 export const transferTask = async (taskId: number, toUserId: number, reason: string): Promise<void> => {

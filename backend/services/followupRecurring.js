@@ -300,12 +300,17 @@ const MAX_REASON_CHARS = 1000;
  * its own row and none is ever changed. Only while the period is open and the occurrence isn't completed, and only by
  * whoever holds it now — so after a transfer the previous assignee can read the history but no longer add to it.
  */
-async function addFollowUp(pool, { entryId, userId, note, progress, now = new Date() }) {
+async function addFollowUp(pool, { entryId, userId, note, progress, photo = null, now = new Date() }) {
   const text = String(note ?? "").trim();
   if (!text) throw new FollowupError("Write the follow-up.");
   if (text.length > MAX_NOTE) throw new FollowupError(`The follow-up is too long (${MAX_NOTE} characters at most).`);
   const pct = Number(progress);
   if (!Number.isInteger(pct) || pct < 0 || pct > 100) throw new FollowupError("Progress must be a whole number from 0 to 100.");
+  // An optional live photo with the progress (completing the period is where one is required).
+  if (photo != null && photo !== "" && (typeof photo !== "string" || !PHOTO_RE.test(photo))) {
+    throw new FollowupError("The photo must be taken with the camera.");
+  }
+  const pic = photo ? photo : null;
 
   const e = (await pool.request().input("Id", sql.Int, entryId).query(`
     SELECT Id, TaskId, AssigneeId, Status, PeriodStart, PeriodEnd FROM dbo.FollowUpRecurringEntry WHERE Id = @Id`)).recordset[0];
@@ -331,9 +336,10 @@ async function addFollowUp(pool, { entryId, userId, note, progress, now = new Da
     const ins = await new sql.Request(tx)
       .input("EntryId", sql.Int, entryId).input("TaskId", sql.Int, e.TaskId).input("UserId", sql.Int, userId)
       .input("Note", sql.NVarChar(MAX_NOTE), text).input("Progress", sql.TinyInt, pct).input("Now", sql.DateTime2(3), now)
+      .input("Photo", sql.NVarChar(sql.MAX), pic)
       .query(`
-        INSERT INTO dbo.FollowUpRecurringFollowUp (EntryId, TaskId, UserId, Note, Progress, CreatedAt)
-        OUTPUT INSERTED.Id VALUES (@EntryId, @TaskId, @UserId, @Note, @Progress, @Now)`);
+        INSERT INTO dbo.FollowUpRecurringFollowUp (EntryId, TaskId, UserId, Note, Progress, CreatedAt, Photo)
+        OUTPUT INSERTED.Id VALUES (@EntryId, @TaskId, @UserId, @Note, @Progress, @Now, @Photo)`);
     await tx.commit();
     return ins.recordset[0].Id;
   } catch (err) {

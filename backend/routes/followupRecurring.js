@@ -171,7 +171,7 @@ async function canReadTask(req, pool, taskId) {
 }
 
 const followUpRow = (f) => ({
-  id: f.Id, entryId: f.EntryId, userId: f.UserId, userName: f.UserName ?? null, note: f.Note, progress: f.Progress,
+  id: f.Id, entryId: f.EntryId, userId: f.UserId, userName: f.UserName ?? null, note: f.Note, progress: f.Progress, hasPhoto: !!f.HasPhoto,
   createdAt: f.CreatedAt, periodStart: ymd(f.PeriodStart), periodLabel: f.Frequency ? fr.periodLabel(f.Frequency, ymd(f.PeriodStart), ymd(f.PeriodEnd)) : null,
 });
 const transferRow = (t) => ({
@@ -193,10 +193,26 @@ router.post("/entries/:id/followups", async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
-    const followUpId = await fr.addFollowUp(getPool(), { entryId: id, userId: userIdOf(req), note: req.body?.note, progress: req.body?.progress });
+    const followUpId = await fr.addFollowUp(getPool(), { entryId: id, userId: userIdOf(req), note: req.body?.note, progress: req.body?.progress, photo: req.body?.photo ?? null });
     res.json({ ok: true, id: followUpId });
   } catch (err) {
     fail(res, err, "POST /entries/:id/followups");
+  }
+});
+
+// GET /followups/:id/photo — the live photo saved with a follow-up, for anyone who may read its task.
+router.get("/followups/:id/photo", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
+    const pool = getPool();
+    const f = (await pool.request().input("Id", sql.Int, id).query(
+      "SELECT TaskId, Photo FROM dbo.FollowUpRecurringFollowUp WHERE Id = @Id")).recordset[0];
+    if (!f || !f.Photo) return res.status(404).json({ error: "No photo" });
+    if (!(await canReadTask(req, pool, f.TaskId))) return res.status(403).json({ error: "You don't have access to this photo" });
+    res.json({ photo: f.Photo });
+  } catch (err) {
+    fail(res, err, "GET /followups/:id/photo");
   }
 });
 
@@ -211,7 +227,7 @@ router.get("/entries/:id/followups", async (req, res) => {
     if (!(await canReadTask(req, pool, e.TaskId))) return res.status(403).json({ error: "You don't have access to this task" });
     const { beforeId, limit } = pageOf(req.query);
     const r = await pool.request().input("EntryId", sql.Int, id).input("BeforeId", sql.Int, beforeId).input("Limit", sql.Int, limit + 1).query(`
-      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt
+      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt, CASE WHEN f.Photo IS NULL THEN 0 ELSE 1 END AS HasPhoto
       FROM dbo.FollowUpRecurringFollowUp f LEFT JOIN dbo.users u ON u.id = f.UserId
       WHERE f.EntryId = @EntryId AND (@BeforeId IS NULL OR f.Id < @BeforeId)
       ORDER BY f.Id DESC`);
@@ -235,7 +251,7 @@ router.get("/tasks/:id/history", async (req, res) => {
       SELECT t.Id, t.Title, t.Description, t.Frequency, t.AssigneeId, au.name AS AssigneeName, t.StartDate, t.EndDate, t.IsActive
       FROM dbo.FollowUpRecurringTask t LEFT JOIN dbo.users au ON au.id = t.AssigneeId WHERE t.Id = @TaskId;
       ${TRANSFER_SELECT} WHERE x.TaskId = @TaskId ORDER BY x.TransferredAt, x.Id;
-      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt,
+      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt, CASE WHEN f.Photo IS NULL THEN 0 ELSE 1 END AS HasPhoto,
              e.PeriodStart, e.PeriodEnd, t.Frequency
       FROM dbo.FollowUpRecurringFollowUp f
       JOIN dbo.FollowUpRecurringEntry e ON e.Id = f.EntryId
