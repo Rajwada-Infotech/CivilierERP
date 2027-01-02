@@ -13,7 +13,7 @@ import { getStatusLabel } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES, LEAD_STAGES, stageLabel } from "@/components/sa/leadStages";
 import { LeadImportDialog } from "@/components/sa/LeadImportDialog";
-import { LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, RescheduleDialog, ScheduleVisitDialog, send, useSalespeople, VisitResultDialog, type ActionLead } from "@/components/sa/LeadActions";
+import { LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, RescheduleDialog, ScheduleVisitDialog, send, useSalesKind, useSalespeople, VisitResultDialog, type ActionLead } from "@/components/sa/LeadActions";
 import { budgetText, dueIn, fmtDay, GridSelect, InterestTag, leadPath, nextCall, plural, rupees } from "@/components/sa/saCells";
 import { LeadHistory, type HistoryRow } from "./SaLeadPage";
 import { IMPORT_LIST_FIELDS, IMPORT_SOURCE_FIELDS } from "./SaLeadManagement";
@@ -131,9 +131,9 @@ type Asking = { what: "visit" | "came" | "lost" | "give" | "reopen" | "crm" | "l
 const SaLeadPipeline: React.FC = () => {
   usePageRights("sa-leads");
   const qc = useQueryClient();
-  const { currentUser, canDoAction } = useAuth();
+  const { canDoAction } = useAuth();
   const { get, change, typed, setTyped } = useAddressFilters();
-  const manager = currentUser?.role !== "sales_person";
+  const { manager } = useSalesKind();
   const canEdit = canDoAction("sa-leads", "edit");
   const canCreate = canDoAction("sa-leads", "create");
   const [importing, setImporting] = useState(false);

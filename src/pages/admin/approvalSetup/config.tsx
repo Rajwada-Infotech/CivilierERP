@@ -349,6 +349,18 @@ export const MODULE_OPTIONS = [
     desc: "Sees and manages every Sales Automation record (leads, tasks, reports, teams); escalates overdue milestones, runs the SLA engine and sees all service tickets; told when a booking is ready and when a milestone is overdue",
   },
   {
+    id: "sales-team-lead",
+    label: "Sales Team Lead",
+    icon: "👥",
+    desc: "Leads a sales team: sees the team's leads and gives them to its salespeople",
+  },
+  {
+    id: "salesperson",
+    label: "Salesperson",
+    icon: "🙋",
+    desc: "Works leads: can join a team, be given leads, and sees only their own",
+  },
+  {
     id: "crm-unit-change",
     label: "CRM Unit Change",
     icon: "🔁",
@@ -434,7 +446,7 @@ export const MODULE_GROUPS = [
     id: "sales",
     label: "Sales",
     icon: "🛍️",
-    modules: ["SaleOrder", "sa-lead-transfers", "marketing-head"],
+    modules: ["SaleOrder", "sa-lead-transfers", "marketing-head", "sales-team-lead", "salesperson"],
   },
   {
     id: "crm",

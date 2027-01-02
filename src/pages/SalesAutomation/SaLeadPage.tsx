@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import type { FieldDef } from "@/components/MasterPage";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { FormDialog, FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, PersonDialog, REACTIONS, removeLearnt, RescheduleDialog, saveLearnt, send, TaskDialog, UnitDialog, unitLine, useFreeUnits, VisitResultDialog, type FreeUnit, type Movable, type Person, type SavedUnit, type Values } from "@/components/sa/LeadActions";
+import { FormDialog, FreeUnits, inputCls, isoDay, Labelled, LeadActionButtons, leadBtn, LeadConfirm, logMissedCall, LostDialog, OwnerDialog, PersonDialog, REACTIONS, removeLearnt, RescheduleDialog, saveLearnt, send, TaskDialog, UnitDialog, unitLine, useFreeUnits, useSalesKind, VisitResultDialog, type FreeUnit, type Movable, type Person, type SavedUnit, type Values } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES, sourceLabel, stageLabel } from "@/components/sa/leadStages";
 import { budgetText, daysAgo, dueIn, dueText, fmtDay, leadPath, moneyText, plural, saidWords, spaced } from "@/components/sa/saCells";
 import { fields as LEAD_FIELDS } from "@/pages/SalesAutomation/SaLeadManagement";
@@ -285,7 +285,8 @@ const SaLeadPage: React.FC = () => {
 };
 
 const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
-  const { canDoAction, currentUser } = useAuth();
+  const { canDoAction } = useAuth();
+  const { manager } = useSalesKind();
   const qc = useQueryClient();
   const [result, setResult] = useState<{ id: number; came: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -369,7 +370,7 @@ const LeadView: React.FC<{ leadId: number }> = ({ leadId }) => {
             <p className="text-sm text-slate-300">{[l.Mobile, stageLabel(l.Status) + (here && !closed ? `, ${plural(here, "day")} at this stage` : "")].filter(Boolean).join(" · ")}</p>
             <p className="text-sm text-slate-300">
               {[l.SalespersonName || "No salesperson", l.TeamLeadName && `team lead ${l.TeamLeadName}`].filter(Boolean).join(", ")}
-              {canManage && !closed && currentUser?.role !== "sales_person" && <button type="button" onClick={() => setOpen("owner")} className="ml-2 underline underline-offset-2 hover:text-white">Change</button>}
+              {canManage && !closed && manager && <button type="button" onClick={() => setOpen("owner")} className="ml-2 underline underline-offset-2 hover:text-white">Change</button>}
             </p>
           </div>
           {j.place && (

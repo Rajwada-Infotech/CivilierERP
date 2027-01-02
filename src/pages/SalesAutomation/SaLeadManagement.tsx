@@ -20,7 +20,7 @@ import { MasterPage, type DataChangeEvent, type RecordWithId, type FieldDef } fr
 import { CrmSideDrawer } from "@/components/crm/CrmSideDrawer";
 import { getStatusClasses, getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { inputCls, Labelled, LeadActionButtons, leadBtn, LeadCallForm, LeadConfirm, MessageDialog, OwnerDialog, RescheduleDialog, ScheduleVisitDialog, send, useSalespeople, useSalesUsers, type ActionLead } from "@/components/sa/LeadActions";
+import { inputCls, Labelled, LeadActionButtons, leadBtn, LeadCallForm, LeadConfirm, MessageDialog, OwnerDialog, RescheduleDialog, ScheduleVisitDialog, send, useSalesKind, useSalespeople, useSalesUsers, type ActionLead, type SalesUser } from "@/components/sa/LeadActions";
 import { LeadMessageForm } from "@/components/sa/LeadMessageForm";
 import { LeadImportDialog } from "@/components/sa/LeadImportDialog";
 import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES, LEAD_SOURCES, LEAD_STAGES, LEAD_START_KEYS, LEAD_STATUS_KEYS, sourceLabel, stageLabel } from "@/components/sa/leadStages";
@@ -39,9 +39,9 @@ async function fetchTeamLeadOptions(): Promise<{ value: string; label: string }[
   try {
     const res = await fetchWithAuth(`${API}/users`);
     if (!res.ok) return [];
-    const data: { Id: number; Name: string; role: string }[] = await res.json();
+    const data: SalesUser[] = await res.json();
     return data
-      .filter((u) => u.role === "sales_team_lead")
+      .filter((u) => u.SalesKind === "lead")
       .map((u) => ({ value: String(u.Id), label: u.Name }));
   } catch { return []; }
 }
@@ -49,9 +49,9 @@ async function fetchSalespersonOptions(): Promise<{ value: string; label: string
   try {
     const res = await fetchWithAuth(`${API}/users`);
     if (!res.ok) return [];
-    const data: { Id: number; Name: string; role: string }[] = await res.json();
+    const data: SalesUser[] = await res.json();
     return data
-      .filter((u) => u.role === "sales_person")
+      .filter((u) => u.SalesKind === "person")
       .map((u) => ({ value: String(u.Id), label: u.Name }));
   } catch { return []; }
 }
@@ -405,7 +405,7 @@ const TransferDialog: React.FC<{ leads: Lead[]; onClose: () => void; onDone: () 
         <Labelled text="Transfer To Team Lead">
           <SearchableNativeSelect value={to} onChange={(e) => setTo(e.target.value)} className={inputCls}>
             <option value="">Select destination TL...</option>
-            {users.filter((u) => u.role === "sales_team_lead" && u.Id !== Number(currentUser?.id)).map((u) => <option key={u.Id} value={u.Id}>{u.Name}</option>)}
+            {users.filter((u) => u.SalesKind === "lead" && u.Id !== Number(currentUser?.id)).map((u) => <option key={u.Id} value={u.Id}>{u.Name}</option>)}
           </SearchableNativeSelect>
         </Labelled>
         <Labelled text="Notes (optional)"><input value={notes} onChange={(e) => setNotes(e.target.value)} className={inputCls} placeholder="Reason for transfer..." /></Labelled>
@@ -431,9 +431,9 @@ const SaLeadManagement: React.FC = () => {
   usePageRights("sa-leads");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { currentUser, canDoAction } = useAuth();
-  const isTL = currentUser?.role === "sales_team_lead";
-  const isSalesperson = currentUser?.role === "sales_person";
+  const { canDoAction } = useAuth();
+  const { lead: isTL, manager } = useSalesKind();
+  const isSalesperson = !manager;
   const canCreate = canDoAction("sa-leads", "create");
   const canEdit = canDoAction("sa-leads", "edit");
   const canGive = canEdit && !isSalesperson;

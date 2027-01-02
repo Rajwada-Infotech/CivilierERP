@@ -7,6 +7,7 @@ import { usePageRights } from "@/hooks/usePageRights";
 import { saDashboardPart } from "@/hooks/useLeadActivities";
 import { SHEET_CSS, Detail, Skel, n0, fmtInt, money, share } from "@/components/sheet/Sheet";
 import { LEAD_CLASSIFICATIONS, LEAD_CLOSED_STATUSES, LEAD_STAGES } from "@/components/sa/leadStages";
+import { useSalesKind } from "@/components/sa/LeadActions";
 import { ADVICE, cost, each, fmtDay, plural } from "@/components/sa/saCells";
 import { getStatusLabel } from "@/components/StatusBadge";
 
@@ -365,8 +366,11 @@ const SaDashboard: React.FC = () => {
 // the dashboard after that.
 const SaHome: React.FC = () => {
   const { currentUser } = useAuth();
-  const [toMyDay] = useState(() => currentUser?.role === "sales_person" && sessionStorage.getItem("sa_opened") !== String(currentUser.id));
+  const { ready, person } = useSalesKind();
+  const [opened] = useState(() => sessionStorage.getItem("sa_opened") === String(currentUser?.id));
+  const toMyDay = person && !opened;
   useEffect(() => { if (toMyDay) sessionStorage.setItem("sa_opened", String(currentUser?.id)); }, [toMyDay, currentUser?.id]);
+  if (!ready && !opened) return null;
   return toMyDay ? <Navigate to="/sales-automation/my-day" replace /> : <SaDashboard />;
 };
 

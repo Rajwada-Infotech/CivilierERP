@@ -16,7 +16,7 @@ import { DateInput } from "@/components/ui/date-input";
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { SaTabs } from "@/components/sa/SaTabs";
-import { CONTACT_TYPES, FormDialog, inputCls, Labelled, LeadConfirm, LogDialog, send, useSalesUsers, ymd } from "@/components/sa/LeadActions";
+import { CONTACT_TYPES, FormDialog, inputCls, Labelled, LeadConfirm, LogDialog, send, useSalesKind, useSalesUsers, ymd } from "@/components/sa/LeadActions";
 import { dueIn, Fig, FigureButton, fmtDay, fmtPct, GridBar, GridSelect, leadPath, Pager, PeriodPicker, periodOf, plural, RecordGrid, RowMenu, SummaryBand, type GridCol, type RowAction } from "@/components/sa/saCells";
 
 // What was done with the leads, day by day and by whom. Who to call next is the Calls page.
@@ -93,10 +93,10 @@ const SaLeadActivities: React.FC = () => {
   const { get, change, typed, setTyped } = useAddressFilters();
   const seesLeads = canDoAction("sa-leads", "view");
   const canLog = rights.canCreate || canDoAction("sa-inquiry", "create");
-  const manager = currentUser?.role !== "sales_person";
+  const { manager, lead } = useSalesKind();
   const people = manager && get("tab") === "people";
   const { data: users = [] } = useSalesUsers(manager && seesLeads);
-  const team = currentUser?.role === "sales_team_lead" ? Number(currentUser.id) : null;
+  const team = lead ? Number(currentUser?.id) : null;
   const persons = users.filter((u) => !team || u.Id === team || u.TeamLeadId === team);
 
   const { from, to, dates, when } = periodOf(get, USUAL);

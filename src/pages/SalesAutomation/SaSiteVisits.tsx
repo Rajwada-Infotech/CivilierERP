@@ -13,7 +13,7 @@ import { RefreshButton } from "@/components/ui/RefreshButton";
 import { DateInput } from "@/components/ui/date-input";
 import { getStatusClasses, getStatusLabel, StatusBadge } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { isoDay, isVisitOpen, LeadActionButtons, LeadConfirm, leadBtn, RescheduleDialog, ScheduleVisitDialog, send, useSalesUsers, useVisitProjects, VISIT_STATUSES, VisitResultForm, type SiteVisit } from "@/components/sa/LeadActions";
+import { isoDay, isVisitOpen, LeadActionButtons, LeadConfirm, leadBtn, RescheduleDialog, ScheduleVisitDialog, send, useSalesKind, useSalesUsers, useVisitProjects, VISIT_STATUSES, VisitResultForm, type SiteVisit } from "@/components/sa/LeadActions";
 import { budgetText, dueIn, leadPath, plural } from "@/components/sa/saCells";
 
 // Who is visiting and when: what is overdue, the day, the week, and one form for how a visit went.
@@ -111,9 +111,9 @@ const VisitRow: React.FC<{ v: SiteVisit; showDay?: boolean; current: boolean; bu
 const SaSiteVisits: React.FC = () => {
   const qc = useQueryClient();
   const { get, change, typed, setTyped } = useAddressFilters();
-  const { currentUser, canDoAction } = useAuth();
+  const { canDoAction } = useAuth();
   const canCreate = canDoAction("sa-site-visits", "create");
-  const manager = currentUser?.role !== "sales_person";
+  const { manager } = useSalesKind();
   const { data: users = [] } = useSalesUsers(manager);
   const { data: projects } = useVisitProjects();
 

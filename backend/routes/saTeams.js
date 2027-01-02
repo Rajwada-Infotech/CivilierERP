@@ -6,7 +6,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { isSaAdmin, actorId } = require("../services/saAccess");
+const { isSaAdmin, actorId, salesPeople, inIds } = require("../services/saAccess");
 const { CLOSED_LEAD_SQL, distributableStatus, LEAD_RESULT_SQL, SA_LIMITS } = require("../constants/saStatuses");
 
 router.use(authMiddleware);
@@ -116,11 +116,8 @@ async function validateTeam(q, body, teamId, currentMembers = []) {
   if (!name) throw badRequest("Team name is required");
   if (!Number.isFinite(leadId)) throw badRequest("Team lead is required");
 
-  const lead = await q.request().input("id", sql.Int, leadId).query(`
-    SELECT u.id FROM dbo.Users u JOIN dbo.Role r ON r.RId = u.RoleId
-    WHERE u.id = @id AND LOWER(r.RName) = 'sales_team_lead' AND u.discontinue = 0
-  `);
-  if (!lead.recordset.length) throw badRequest("The team lead must be an active Sales Team Lead");
+  const { kind } = await salesPeople(getPool());
+  if (kind.get(leadId) !== "lead") throw badRequest("The team lead must be an active Sales Team Lead");
 
   const clash = await q.request().input("tl", sql.Int, leadId).input("nm", sql.NVarChar(100), name).input("id", sql.Int, teamId || 0).query(`
     SELECT TOP 1 CASE WHEN TeamLeadUserId = @tl THEN 'lead' ELSE 'name' END AS Kind
@@ -130,17 +127,10 @@ async function validateTeam(q, body, teamId, currentMembers = []) {
   if (clash.recordset[0]?.Kind === "name") throw badRequest("Another team already has that name");
 
   if (memberIds.length) {
-    const r = q.request();
-    memberIds.forEach((id, i) => r.input(`m${i}`, sql.Int, id));
-    const ok = await r.query(`
-      SELECT u.id AS Id FROM dbo.Users u JOIN dbo.Role r ON r.RId = u.RoleId
-      WHERE u.id IN (${memberIds.map((_, i) => `@m${i}`).join(", ")})
-        AND LOWER(r.RName) = 'sales_person' AND u.discontinue = 0
-    `);
-    const valid = new Set(ok.recordset.map((x) => x.Id));
-    const invalidNew = memberIds.filter((id) => !valid.has(id) && !currentMembers.includes(id));
+    const valid = (id) => kind.get(id) === "person";
+    const invalidNew = memberIds.filter((id) => !valid(id) && !currentMembers.includes(id));
     if (invalidNew.length) throw badRequest("Only active salespeople can be added to a team");
-    return { name, leadId, memberIds: memberIds.filter((id) => valid.has(id)) };
+    return { name, leadId, memberIds: memberIds.filter(valid) };
   }
   return { name, leadId, memberIds };
 }
@@ -212,13 +202,14 @@ const sumTargets = (list) => {
 /** Every team with its people, their targets for the month ("2026-12") and what they booked in it. With `months`, the
  *  targets of all those months added up (the reports). */
 async function monthTargets(pool, month, months = [month]) {
-  const ask = (q) => pool.request().input("m", sql.Date, `${month}-01`).query(q).then((r) => r.recordset);
+  const sales = await salesPeople(pool);
+  const ask = (q) => pool.request().input("m", sql.Date, `${month}-01`).input("people", sql.NVarChar(sql.MAX), sales.people).query(q).then((r) => r.recordset);
   const [targets, teams, people, booked] = await Promise.all([
     ask("SELECT UserId, TeamId, Bookings, Value, FromMonth, CONVERT(CHAR(7), FromMonth, 126) AS Month FROM dbo.SaTarget WHERE FromMonth <= @m ORDER BY FromMonth DESC"),
     ask("SELECT t.Id, t.Name, t.TeamLeadUserId, u.name AS TeamLeadName FROM dbo.SaTeam t JOIN dbo.Users u ON u.id = t.TeamLeadUserId WHERE t.IsActive = 1 ORDER BY t.Name"),
-    ask(`SELECT u.id AS Id, u.name AS Name, u.email AS Email, st.TeamId FROM dbo.Users u JOIN dbo.Role r ON r.RId = u.RoleId
+    ask(`SELECT u.id AS Id, u.name AS Name, u.email AS Email, st.TeamId FROM dbo.Users u
       LEFT JOIN dbo.SaSalesTeam st ON st.MemberUserId = u.id AND st.IsActive = 1
-      WHERE LOWER(r.RName) = 'sales_person' AND u.discontinue = 0 ORDER BY u.name, u.email`),
+      WHERE ${inIds("u.id", "people")} ORDER BY u.name, u.email`),
     ask(`WITH r AS (${LEAD_RESULT_SQL})
       SELECT r.AssignedSalespersonId AS UserId, r.AssignedTeamLeadId AS LeadId,
         SUM(CASE WHEN r.BookingDate >= @m THEN 1 ELSE 0 END) AS Bookings, SUM(CASE WHEN r.BookingDate >= @m THEN r.BookingValue ELSE 0 END) AS Value,
@@ -300,20 +291,20 @@ router.get("/me", requirePageRight("sa-teams", "view"), (req, res) => {
 // each is currently in (so the form can say "moves from Team B").
 router.get("/options", requirePageRight("sa-teams", "view"), async (req, res) => {
   try {
-    const r = await getPool().request().query(`
-      SELECT u.id AS Id, u.name AS Name, u.email AS Email, LOWER(r.RName) AS Role,
+    const { kind } = await salesPeople(getPool());
+    const r = await getPool().request().input("sales", sql.NVarChar(sql.MAX), JSON.stringify([...kind.keys()])).query(`
+      SELECT u.id AS Id, u.name AS Name, u.email AS Email,
              COALESCE(led.Id, st.TeamId) AS TeamId, COALESCE(led.Name, inTeam.Name) AS TeamName
       FROM dbo.Users u
-      JOIN dbo.Role r ON r.RId = u.RoleId
       LEFT JOIN dbo.SaTeam led ON led.TeamLeadUserId = u.id AND led.IsActive = 1
       LEFT JOIN dbo.SaSalesTeam st ON st.MemberUserId = u.id AND st.IsActive = 1
       LEFT JOIN dbo.SaTeam inTeam ON inTeam.Id = st.TeamId
-      WHERE LOWER(r.RName) IN ('sales_team_lead', 'sales_person') AND u.discontinue = 0
+      WHERE ${inIds("u.id", "sales")}
       ORDER BY u.name
     `);
     res.json({
-      leads: r.recordset.filter((u) => u.Role === "sales_team_lead"),
-      salespeople: r.recordset.filter((u) => u.Role === "sales_person"),
+      leads: r.recordset.filter((u) => kind.get(u.Id) === "lead"),
+      salespeople: r.recordset.filter((u) => kind.get(u.Id) === "person"),
     });
   } catch (e) { fail(res, "GET /options", e); }
 });
@@ -325,27 +316,24 @@ router.get("/", requirePageRight("sa-teams", "view"), async (req, res) => {
     const pool = getPool();
     const teams = await pool.request().query(`
       SELECT t.Id, t.Name, t.TeamLeadUserId, u.name AS TeamLeadName, u.email AS TeamLeadEmail, t.CreatedAt,
-        CASE WHEN u.discontinue = 0 AND LOWER(lr.RName) = 'sales_team_lead' THEN 1 ELSE 0 END AS LeadActive,
         (SELECT COUNT(*) FROM dbo.SaLead l WHERE l.AssignedTeamLeadId = t.TeamLeadUserId AND l.IsActive = 1 AND l.${openLeads}) AS OpenLeads,
         (SELECT COUNT(*) FROM dbo.SaLead l WHERE l.AssignedTeamLeadId = t.TeamLeadUserId AND l.AssignedSalespersonId IS NULL
            AND l.IsActive = 1 AND l.${openLeads}) AS ToDistribute
       FROM dbo.SaTeam t
       JOIN dbo.Users u ON u.id = t.TeamLeadUserId
-      LEFT JOIN dbo.Role lr ON lr.RId = u.RoleId
       WHERE t.IsActive = 1
       ORDER BY t.Name
     `);
     const members = await pool.request().query(`
-      SELECT st.TeamId, u.id AS Id, u.name AS Name, u.email AS Email,
-        CASE WHEN u.discontinue = 0 AND LOWER(r.RName) = 'sales_person' THEN 1 ELSE 0 END AS Active
+      SELECT st.TeamId, u.id AS Id, u.name AS Name, u.email AS Email
       FROM dbo.SaSalesTeam st JOIN dbo.Users u ON u.id = st.MemberUserId
-      LEFT JOIN dbo.Role r ON r.RId = u.RoleId
       WHERE st.IsActive = 1 AND st.TeamId IS NOT NULL
       ORDER BY u.name
     `);
+    const { kind } = await salesPeople(pool);
     const byTeam = {};
-    members.recordset.forEach((m) => { (byTeam[m.TeamId] ||= []).push({ Id: m.Id, Name: m.Name, Email: m.Email, Active: !!m.Active }); });
-    res.json(teams.recordset.map((t) => ({ ...t, Members: byTeam[t.Id] || [] })));
+    members.recordset.forEach((m) => { (byTeam[m.TeamId] ||= []).push({ Id: m.Id, Name: m.Name, Email: m.Email, Active: kind.get(m.Id) === "person" }); });
+    res.json(teams.recordset.map((t) => ({ ...t, LeadActive: kind.get(t.TeamLeadUserId) === "lead" ? 1 : 0, Members: byTeam[t.Id] || [] })));
   } catch (e) { fail(res, "GET", e); }
 });
 

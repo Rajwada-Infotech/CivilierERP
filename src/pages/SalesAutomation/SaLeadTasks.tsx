@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { getStatusLabel } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { forEachLead, inputCls, Labelled, leadBtn, LeadConfirm, RescheduleDialog, send, TASK_PRIORITIES, TaskDialog, TASKS, taskTime, useSalesUsers, type LeadTask } from "@/components/sa/LeadActions";
+import { forEachLead, inputCls, Labelled, leadBtn, LeadConfirm, RescheduleDialog, send, TASK_PRIORITIES, TaskDialog, TASKS, taskTime, useSalesKind, useSalesUsers, type LeadTask } from "@/components/sa/LeadActions";
 import { dueIn, FigureButton, fmtDay, GridBar, GridSelect, InterestTag, leadPath, Pager, plural, RowMenu, StageCell, SummaryBand } from "@/components/sa/saCells";
 
 // What was promised to a customer besides a call or a visit, by when it is due.
@@ -105,11 +105,11 @@ type What = "done" | "give" | "move" | "edit" | "cancel" | "new";
 const SaLeadTasks: React.FC = () => {
   const qc = useQueryClient();
   const { get, change, typed, setTyped } = useAddressFilters();
-  const { currentUser, canDoAction } = useAuth();
+  const { canDoAction } = useAuth();
   const canCreate = canDoAction("sa-lead-tasks", "create");
   const canEdit = canDoAction("sa-lead-tasks", "edit");
   const seesLeads = canDoAction("sa-leads", "view");
-  const manager = currentUser?.role !== "sales_person";
+  const { manager } = useSalesKind();
   const { data: users = [] } = useSalesUsers(manager);
 
   const figure = FIGURES.find((f) => f.key === get("figure"));

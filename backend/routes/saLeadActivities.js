@@ -5,7 +5,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
-const { applyLeadScope, applyWorkScope, applyHelperScope, actorId, isSaAdmin, isSaTeamLead } = require("../services/saAccess");
+const { applyLeadScope, applyWorkScope, applyHelperScope, actorId, isSaAdmin, isSaTeamLead, salesPeople, inIds } = require("../services/saAccess");
 const { nextFollowupSql, AFTER_CONTACT_SQL, MISSED_CALLS_SQL, CLOSED_LEAD_SQL, INDIA_TODAY_SQL, indiaAtSql, followupActivitySql } = require("../constants/saStatuses");
 const { messagingStatus, PROVIDER_CHANNEL } = require("../services/messageProviders");
 const { LEAD_CHANNELS, messageLead } = require("../services/saMessaging");
@@ -100,7 +100,8 @@ router.get("/people", requirePageRight("sa-lead-activities", "view"), async (req
     if (!isSaAdmin(req) && !isSaTeamLead(req)) return res.status(403).json({ error: "Only a team lead or the marketing head can see this." });
     const request = getPool().request().input("from", sql.Date, day(req.query.from)).input("to", sql.Date, day(req.query.to));
     const scope = seen(request, req);
-    const team = isSaAdmin(req) ? "ro.RName IN ('sales_person', 'sales_team_lead')"
+    if (isSaAdmin(req)) request.input("sales", sql.NVarChar(sql.MAX), JSON.stringify([...(await salesPeople(getPool())).kind.keys()]));
+    const team = isSaAdmin(req) ? inIds("u.id", "sales")
       : "(u.id = @ActorUserId OR u.id IN (SELECT MemberUserId FROM dbo.SaSalesTeam WHERE TeamLeadUserId = @ActorUserId AND IsActive = 1))";
     const result = await request.query(`
       WITH did AS (SELECT a.CreatedBy, ${figureSums} ${FROM}
@@ -108,7 +109,7 @@ router.get("/people", requirePageRight("sa-lead-activities", "view"), async (req
       latest AS (SELECT a.CreatedBy, MAX(${AT}) AS At ${FROM} WHERE ${scope} GROUP BY a.CreatedBy)
       SELECT u.id AS Id, u.name AS Name, ${[...Object.keys(FIGURES), "Leads"].map((k) => `ISNULL(did.${k}, 0) AS ${k}`).join(", ")},
         CONVERT(CHAR(10), latest.At, 23) AS LastDay, CONVERT(CHAR(5), latest.At, 108) AS LastTime
-      FROM dbo.Users u LEFT JOIN dbo.Role ro ON ro.RId = u.RoleId LEFT JOIN did ON did.CreatedBy = u.id LEFT JOIN latest ON latest.CreatedBy = u.id
+      FROM dbo.Users u LEFT JOIN did ON did.CreatedBy = u.id LEFT JOIN latest ON latest.CreatedBy = u.id
       WHERE did.CreatedBy IS NOT NULL OR (ISNULL(u.discontinue, 0) = 0 AND ${team})
       ORDER BY u.name, u.id`);
     res.json(result.recordset);

@@ -33,7 +33,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     });
 
     test("sales_team_lead sees leads assigned to them or their team members", () => {
-      const req = { user: { userId: 42, role: "sales_team_lead" } };
+      const req = { user: { userId: 42, role: "any" }, salesKind: "lead" };
       const req0 = mockRequest();
       const clause = applyLeadScope(req0, req, "l");
       expect(clause).toContain("l.AssignedTeamLeadId = @ActorUserId");
@@ -43,7 +43,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     });
 
     test("sales_person sees only their own assigned leads", () => {
-      const req = { user: { userId: 88, role: "sales_person" } };
+      const req = { user: { userId: 88, role: "any" }, salesKind: "person" };
       const req0 = mockRequest();
       const clause = applyLeadScope(req0, req, "l");
       expect(clause).toBe("l.AssignedSalespersonId = @ActorUserId");
@@ -55,6 +55,57 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       const req0 = mockRequest();
       expect(applyLeadScope(req0, { user: null }, "l")).toBe("1=0");
       expect(applyLeadScope(req0, { user: { role: "sales_person" } }, "l")).toBe("1=0");
+    });
+  });
+
+  describe("who sells is set in Approval Setup, never by a role name", () => {
+    const load = (levels, users = []) => {
+      jest.resetModules();
+      const query = async (q) => {
+        if (/ApprovalWorkflows/.test(q)) { if (!levels) throw new Error("down"); return { recordset: Object.entries(levels).map(([m, l]) => ({ modules: JSON.stringify([m]), LevelsJson: JSON.stringify([{ id: 1, userIds: [], roles: [], ...l }]) })) }; }
+        return { recordset: users };
+      };
+      const r = { input: () => r, query };
+      const pool = { request: () => r };
+      jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => pool }));
+      return { ...require("../services/saAccess"), pool };
+    };
+
+    test("a role or a person named by a switch counts; nobody else does, whatever their role is called", async () => {
+      const find = await load({ "sales-team-lead": { roles: ["Sales Manager"], userIds: [7] }, salesperson: { roles: ["Pre-Sales Executive", "Sales Manager"] } }).salesKindFinder();
+      expect(find(1, "Pre-Sales Executive")).toBe("person");
+      expect(find(2, "Sales Manager")).toBe("lead"); // named by both
+      expect(find(7, "Accountant")).toBe("lead");
+      expect([find(3, "sales_person"), find(4, "sales_team_lead"), find(5, undefined)]).toEqual([null, null, null]);
+    });
+
+    test("a full-access role passes every switch but sells only when the person is named", async () => {
+      const find = await load({ "sales-team-lead": {}, salesperson: { roles: ["admin"], userIds: [9] } }).salesKindFinder();
+      expect([find(8, "admin"), find(9, "admin"), find(8, "super_admin")]).toEqual([null, "person", null]);
+    });
+
+    test("with no switch nobody sells; when the switches can't be read a person sees only their own", async () => {
+      expect((await load({}).salesKindFinder())(1, "sales_person")).toBe(null);
+      const a = load(null);
+      const req = { user: { userId: 5, role: "sales_person" } };
+      const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
+      await new Promise((next) => a.attachMarketingHead(req, null, next));
+      quiet.mockRestore();
+      expect(req.salesKind).toBe("person");
+      expect(a.ownFiguresOnly(req)).toBe(true);
+    });
+
+    test("the lists hold each active person once, by what the switches say", async () => {
+      const a = load({ "sales-team-lead": { userIds: [1] }, salesperson: { roles: ["Pre-Sales Executive"] } },
+        [{ Id: 1, Role: "Pre-Sales Executive" }, { Id: 2, Role: "Pre-Sales Executive" }, { Id: 3, Role: "Accountant" }]);
+      expect(await a.salesPeople(a.pool)).toMatchObject({ leads: "[1]", people: "[2]" });
+    });
+
+    test("no Sales Automation route or screen decides by a sales role name", () => {
+      const files = [...["routes", "services"].flatMap((d) => fs.readdirSync(path.join(__dirname, "..", d)).filter((f) => /^sa[A-Z].*\.js$/.test(f)).map((f) => path.join(__dirname, "..", d, f))),
+        ...["pages/SalesAutomation", "components/sa"].flatMap((d) => fs.readdirSync(path.join(__dirname, "../../src", d)).filter((f) => /\.tsx?$/.test(f)).map((f) => path.join(__dirname, "../../src", d, f)))];
+      expect(files.length).toBeGreaterThan(30);
+      for (const f of files) expect(fs.readFileSync(f, "utf8")).not.toMatch(/["']sales_(person|team_lead)["']/);
     });
   });
 
@@ -94,9 +145,12 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     const request = require("supertest");
     const calls = [];
     let answer;
+    // Approval Setup as migration 809 leaves it.
+    const SWITCHED = { "sales-team-lead": "sales_team_lead", salesperson: "sales_person" };
+    const switches = () => Object.entries(SWITCHED).map(([m, role]) => ({ modules: JSON.stringify([m]), LevelsJson: JSON.stringify([{ id: 1, userIds: [], roles: [role] }]) }));
     const makeRequest = () => {
       const inputs = {};
-      const r = { input: (k, _t, v) => { inputs[k] = v; return r; }, query: async (sql) => { calls.push({ sql, inputs }); return answer(sql, inputs) || { recordset: [], rowsAffected: [1] }; } };
+      const r = { input: (k, _t, v) => { inputs[k] = v; return r; }, query: async (sql) => { if (/ApprovalWorkflows/.test(sql)) return { recordset: switches() }; calls.push({ sql, inputs }); return answer(sql, inputs) || { recordset: [], rowsAffected: [1] }; } };
       return r;
     };
     const pool = { request: makeRequest, transaction: () => ({ begin: async () => {}, commit: async () => {}, rollback: async () => {}, request: makeRequest }) };
@@ -106,7 +160,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       const pass = (_q, _s, next) => next();
       jest.resetModules();
       jest.doMock("../db", () => ({ sql: require("mssql"), getPool: () => pool }));
-      jest.doMock("../middleware/auth", () => (req, _s, next) => { req.user = { userId: 1, role: req.headers["x-role"] || "super_admin" }; next(); });
+      jest.doMock("../middleware/auth", () => (req, _s, next) => { req.user = { userId: 1, role: req.headers["x-role"] || "super_admin" }; require("../services/saAccess").attachMarketingHead(req, _s, next); });
       jest.doMock("../middleware/apiRateLimit", () => pass);
       jest.doMock("../middleware/requirePageRight", () => ({ requirePageRight: () => pass, requireAnyPageRight: () => pass, hasAnyPageAction: async () => false }));
       jest.doMock("../middleware/requireApprover", () => ({ requireApprover: () => pass }));
@@ -181,7 +235,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       for (const url of ["/distribution/pending?level=2&page=2", "/distribution", "/distribution/room?level=2"]) {
         calls.length = 0;
         expect((await request(app).get(url).set("x-role", "sales_team_lead")).status).toBe(200);
-        for (const c of calls) expect(c.sql).toMatch(/TeamLeadUserId = @(ActorUserId|me)/);
+        for (const c of calls.filter((x) => /dbo\.Sa/.test(x.sql))) expect(c.sql).toMatch(/TeamLeadUserId = @(ActorUserId|me)/);
       }
       await request(app).get("/distribution/pending?level=1&page=2");
       expect(calls.some((c) => c.sql.includes("OFFSET 25 ROWS FETCH NEXT 25 ROWS ONLY"))).toBe(true);
@@ -319,7 +373,7 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
       const { applyHelperScope, myLeadSql } = require("../services/saAccess");
       const inputs = {};
       const r = { input: (k, _t, v) => { inputs[k] = v; return r; } };
-      const scope = applyHelperScope(r, { user: { userId: 5, role: "sales_person" } });
+      const scope = applyHelperScope(r, { user: { userId: 5, role: "any" }, salesKind: "person" });
       expect(scope).toContain("l.AssignedSalespersonId = @ActorUserId");
       expect(scope).toContain("sv.ExecutiveId = @ActorUserId");
       expect(scope).toContain("st.AssignedTo = @ActorUserId");
@@ -489,8 +543,8 @@ describe("Sales Automation (SA) Lead Security & Access Guards", () => {
     test("spend reports give a salesperson or team lead no company figures; others see them", () => {
       jest.resetModules();
       const { ownFiguresOnly } = require("../services/saAccess");
-      const as = (role) => ownFiguresOnly({ user: { userId: 5, role } });
-      expect(["sales_person", "sales_team_lead", "super_admin"].map(as)).toEqual([true, true, false]);
+      const as = (role, salesKind) => ownFiguresOnly({ user: { userId: 5, role }, salesKind });
+      expect([as("any", "person"), as("any", "lead"), as("super_admin", null)]).toEqual([true, true, false]);
       expect(read("routes/saReports.js")).toContain("const seesSpend = !ownFiguresOnly(req) &&");
     });
 
