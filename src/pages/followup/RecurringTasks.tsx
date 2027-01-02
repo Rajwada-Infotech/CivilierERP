@@ -18,6 +18,7 @@ import {
   FREQUENCIES, correctMissing, createRecurringTask, getMissedLog, getRecurringTasks, getTaskEntries, updateRecurringTask,
   type Frequency, type RecurringEntry, type RecurringTask,
 } from "@/api/followupRecurringApi";
+import { RecurringReminderInput, emptyReminder, reminderBody, reminderProblem, type ReminderValue } from "./recurring/RecurringReminderInput";
 import { EntryMark, PhotoDialog } from "./recurring/parts";
 import { HistoryDialog as TaskStoryDialog, TransferDialog } from "./recurring/TaskDialogs";
 import { DIALOG, INP, KEY_INK, KEY_LINE, LBL, RULE, RULE_SOFT, TH, fmtDay, fmtWhen } from "./recurring/sheet";
@@ -30,8 +31,8 @@ async function fetchUsers(): Promise<{ id: number; name: string }[]> {
 }
 
 // ── Set up / edit a task ─────────────────────────────────────────────────────
-interface Form { title: string; description: string; frequency: Frequency; assigneeId: string; parentTaskId: string; startDate: string; endDate: string; isActive: boolean }
-const emptyForm = (): Form => ({ title: "", description: "", frequency: "Daily", assigneeId: "", parentTaskId: "", startDate: istToday(), endDate: "", isActive: true });
+interface Form { title: string; description: string; frequency: Frequency; assigneeId: string; parentTaskId: string; startDate: string; endDate: string; isActive: boolean; reminder: ReminderValue }
+const emptyForm = (): Form => ({ title: "", description: "", frequency: "Daily", assigneeId: "", parentTaskId: "", startDate: istToday(), endDate: "", isActive: true, reminder: emptyReminder() });
 
 /** The ids of a task and every task under it, at any depth (none of them can be its parent). */
 function selfAndBelow(all: RecurringTask[], id: number): Set<number> {
@@ -60,6 +61,7 @@ export function TaskDialog({ open, task, onClose, onSaved }: { open: boolean; ta
       title: task.title, description: task.description, frequency: task.frequency, assigneeId: String(task.assigneeId),
       parentTaskId: task.parentTaskId != null ? String(task.parentTaskId) : "",
       startDate: task.startDate, endDate: task.endDate ?? "", isActive: task.isActive,
+      reminder: { time: task.reminderTime ?? "", day: task.reminderDay != null ? String(task.reminderDay) : "" },
     } : emptyForm());
   }
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -69,13 +71,16 @@ export function TaskDialog({ open, task, onClose, onSaved }: { open: boolean; ta
     if (!form.assigneeId) return void toast.error("Choose who the task is assigned to.");
     if (!form.startDate) return void toast.error("Choose the start date.");
     if (form.endDate && form.endDate < form.startDate) return void toast.error("The end date is before the start date.");
+    const reminderError = reminderProblem(form.frequency, form.reminder);
+    if (reminderError) return void toast.error(reminderError);
     setBusy(true);
     try {
       const body = {
         title: form.title.trim(), description: form.description.trim(), assigneeId: Number(form.assigneeId),
         parentTaskId: form.parentTaskId ? Number(form.parentTaskId) : null, endDate: form.endDate || null,
+        ...reminderBody(form.frequency, form.reminder),
       };
-      if (task) await updateRecurringTask(task.id, { ...body, isActive: form.isActive });
+      if (task) await updateRecurringTask(task.id, { ...body, frequency: form.frequency, isActive: form.isActive });
       else await createRecurringTask({ ...body, frequency: form.frequency, startDate: form.startDate });
       toast.success(task ? "Task saved" : "Task set up — its first update is open");
       onSaved();
@@ -99,18 +104,25 @@ export function TaskDialog({ open, task, onClose, onSaved }: { open: boolean; ta
           <textarea rows={3} maxLength={2000} value={form.description} onChange={(e) => set("description", e.target.value)}
             className="w-full border border-foreground/40 focus:border-foreground bg-card px-2.5 py-2 text-sm text-foreground outline-none resize-none" /></label>
         <div className="space-y-1"><span className={`block ${LBL}`}>Frequency *</span>
-          {task ? (
-            <p className="text-sm">{task.frequency} <span className="text-[0.6875rem] text-muted-foreground">— fixed once set up; end this task and set up a new one to change it</span></p>
-          ) : (
-            <div className="inline-flex" style={{ border: RULE }}>
-              {FREQUENCIES.map((f, i) => (
-                <button key={f} type="button" onClick={() => set("frequency", f)}
-                  className={`h-9 px-4 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] ${form.frequency === f ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground"}`}
-                  style={{ borderLeft: i ? RULE : undefined }}>{f}</button>
-              ))}
-            </div>
-          )}
+          <div className="inline-flex" style={{ border: RULE }}>
+            {FREQUENCIES.map((f, i) => (
+              <button key={f} type="button"
+                // A weekday (1–7) and a day of the month (1–31) mean different things: a new frequency clears the reminder's day.
+                onClick={() => setForm((cur) => (cur.frequency === f ? cur : { ...cur, frequency: f, reminder: { ...cur.reminder, day: "" } }))}
+                className={`h-9 px-4 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] ${form.frequency === f ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground"}`}
+                style={{ borderLeft: i ? RULE : undefined }}>{f}</button>
+            ))}
+          </div>
           <p className="text-[0.6875rem] text-muted-foreground">Daily: every day · Weekly: Monday to Sunday · Monthly: the calendar month (India time).</p>
+          {task && form.frequency !== task.frequency && (
+            <p className="text-[0.6875rem] text-foreground">
+              Changing from {task.frequency} to {form.frequency}: the {task.frequency.toLowerCase()} period open now finishes as it is, and {form.frequency.toLowerCase()} periods
+              start right after it. Past periods stay as they were. (A task with nothing posted yet switches straight away.)
+            </p>
+          )}
+        </div>
+        <div className="space-y-1"><span className={`block ${LBL}`}>Reminder</span>
+          <RecurringReminderInput frequency={form.frequency} value={form.reminder} onChange={(v) => set("reminder", v)} />
         </div>
         <div className="space-y-1"><span className={`block ${LBL}`}>Assigned to *</span>
           <SearchableSelect sheet value={form.assigneeId} onChange={(v) => set("assigneeId", v)} placeholder="Choose a person"

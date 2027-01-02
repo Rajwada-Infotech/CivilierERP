@@ -420,7 +420,7 @@ const CrmProjectAutoSetup: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             <Link to={activeTab === "parking" ? "/crm/parking-matrix" : "/crm/unit-matrix"} className={MATRIX_BTN}>
               <Grid3X3 size={13} />
               <span>{activeTab === "parking" ? "Parking Matrix" : "Unit Matrix"}</span>

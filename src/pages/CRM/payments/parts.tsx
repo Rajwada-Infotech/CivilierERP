@@ -92,7 +92,7 @@ export function MoneyBand({ eyebrow, title, sub, status, actions, lead, leadNote
             </div>
             {sub && <div className="mt-0.5 text-[0.8125rem] text-muted-foreground">{sub}</div>}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>}
         </div>
         <dl className="grid grid-cols-2 sm:grid-cols-none sm:grid-flow-col sm:auto-cols-fr border-t border-border">
           {cells.map((c, i) => (
@@ -126,7 +126,7 @@ export function MoneyBand({ eyebrow, title, sub, status, actions, lead, leadNote
           </div>
           {sub && <div className="mt-0.5 text-[0.8125rem] text-muted-foreground">{sub}</div>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div>}
       </div>
       <div className={cn("grid grid-cols-1 gap-y-4 items-end", compact ? "mt-2 sm:mt-3 gap-y-2.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-x-8" : "mt-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,2fr)] gap-x-10")}>
         <div className="min-w-0">

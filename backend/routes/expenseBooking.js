@@ -1161,7 +1161,8 @@ router.get("/", cache("expense-booking", 60), async (req, res) => {
           eb.ETCId, eb.ETCName, eb.ETCText,
           eb.EVendorInvoiceNo, eb.EVendorInvoiceDate,
           eb.EAdditionalCharges, eb.ECostCenter, eb.EGLAccount, eb.EGLAccountId, eb.EWorkDoneRef,
-          eb.TDSId, eb.TDSNature, eb.TDSName, eb.TDSPercentage, eb.TDSAmount,
+          eb.TDSId, eb.TDSNature, eb.TDSName, eb.TDSPercentage, eb.TDSAmount, eb.SaCampaignId,
+          (SELECT cm.Name FROM dbo.SaCampaign cm WHERE cm.Id = eb.SaCampaignId) AS SaCampaignName,
           gl.LHeadName AS EGLAccountName, gl.LHeadCode AS EGLAccountCode,
           glGroup.Name AS EGLAccountGroupName, glParentGroup.Name AS EGLAccountParentGroupName,
           ${hasPaymentTermId ? "eb.PaymentTermId," : "CAST(NULL AS INT) AS PaymentTermId,"}
@@ -1623,6 +1624,7 @@ router.get("/:id", async (req, res) => {
     const ebSupplierDet = expenseBookingSupplierSql("eb", "dsup");
     const result = await pool.request().input("Eid", sql.Int, id).query(`
         SELECT eb.*,
+               (SELECT cm.Name FROM dbo.SaCampaign cm WHERE cm.Id = eb.SaCampaignId) AS SaCampaignName,
                eb.Eid AS id,
                ecu.name AS CreatedByName,
                CASE
@@ -2328,6 +2330,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
     LHeadId,
     EExpenseHeadAllocations,
     TDSId,
+    SaCampaignId,
   } = req.body;
 
   // EDocumentType, EDocDate and ECompanyId are NOT NULL columns with no
@@ -2885,6 +2888,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
       .input("EWorkDoneRef", sql.NVarChar(100), EWorkDoneRef || null)
       .input("ContractId", sql.Int, ContractId ? parseInt(ContractId, 10) : null)
       .input("LHeadId", sql.Int, LHeadId ? parseInt(LHeadId, 10) : null)
+      .input("SaCampaignId", sql.Int, SaCampaignId ?? null)
       .input("TDSId", sql.Int, tdsSnapshot.TDSId)
       .input("TDSNature", sql.NVarChar(200), tdsSnapshot.TDSNature)
       .input("TDSName", sql.NVarChar(200), tdsSnapshot.TDSName)
@@ -2907,7 +2911,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
           EBillingTermId, EBillingTermName, EBillingTermsData,
           ETCId, ETCName, ETCText,
           EVendorInvoiceNo, EVendorInvoiceDate, EAdditionalCharges,
-          ECostCenter, EGLAccount, EGLAccountId, EWorkDoneRef, ContractId, LHeadId,
+          ECostCenter, EGLAccount, EGLAccountId, EWorkDoneRef, ContractId, LHeadId, SaCampaignId,
           TDSId, TDSNature, TDSName, TDSPercentage, TDSAmount
           ${hasPayTermCol ? ", PaymentTermId" : ""}
           ${hasDirectItemsCol ? ", EDirectItemsData" : ""}
@@ -2922,7 +2926,7 @@ router.post("/", requirePageRight("expense-booking", "create"), validateBody(exp
           @EBillingTermId, @EBillingTermName, @EBillingTermsData,
           @ETCId, @ETCName, @ETCText,
           @EVendorInvoiceNo, @EVendorInvoiceDate, @EAdditionalCharges,
-          @ECostCenter, @EGLAccount, @EGLAccountId, @EWorkDoneRef, @ContractId, @LHeadId,
+          @ECostCenter, @EGLAccount, @EGLAccountId, @EWorkDoneRef, @ContractId, @LHeadId, @SaCampaignId,
           @TDSId, @TDSNature, @TDSName, @TDSPercentage, @TDSAmount
           ${hasPayTermCol ? ", @PaymentTermId" : ""}
           ${hasDirectItemsCol ? ", @EDirectItemsData" : ""}
@@ -3555,6 +3559,7 @@ router.put(
       EDirectItemsData: EDirectItemsDataPut,
       LHeadId,
       TDSId,
+      SaCampaignId,
     } = req.body;
 
     // Same NOT NULL columns as POST / — this UPDATE overwrites them
@@ -3793,6 +3798,7 @@ router.put(
         .input("EGLAccountId", sql.Int, EGLAccountId ? parseInt(EGLAccountId, 10) : null)
         .input("EWorkDoneRef", sql.NVarChar(100), EWorkDoneRef || null)
         .input("LHeadId", sql.Int, LHeadId ? parseInt(LHeadId, 10) : null)
+        .input("SaCampaignId", sql.Int, SaCampaignId ?? null)
         .input("TDSId", sql.Int, tdsSnapshotPut.TDSId)
         .input("TDSNature", sql.NVarChar(200), tdsSnapshotPut.TDSNature)
         .input("TDSName", sql.NVarChar(200), tdsSnapshotPut.TDSName)
@@ -3820,7 +3826,7 @@ router.put(
           EVendorInvoiceNo=@EVendorInvoiceNo, EVendorInvoiceDate=@EVendorInvoiceDate,
           EAdditionalCharges=@EAdditionalCharges,
           ECostCenter=@ECostCenter, EGLAccount=@EGLAccount, EGLAccountId=@EGLAccountId, EWorkDoneRef=@EWorkDoneRef,
-          LHeadId=@LHeadId,
+          LHeadId=@LHeadId${SaCampaignId === undefined ? "" : ", SaCampaignId=@SaCampaignId"},
           TDSId=@TDSId, TDSNature=@TDSNature, TDSName=@TDSName, TDSPercentage=@TDSPercentage, TDSAmount=@TDSAmount,
           TDSAdvanceCovered=@TDSAdvanceCovered
           ${hasPayTermColPut ? ", PaymentTermId=@PaymentTermIdPut" : ""}

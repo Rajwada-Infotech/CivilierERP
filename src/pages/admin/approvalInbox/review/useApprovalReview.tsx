@@ -157,6 +157,11 @@ export function useApprovalReview({ item, open, onClose, onActionDone }: Approva
   const tdsPercentage = detail ? (detail as Record<string, unknown>).TDSPercentage : null;
   const netPayableAfterTds = Math.max(0, (effectiveAmount ?? 0) - rawTdsAmount);
 
+  // A picture or file stored inline (a project logo as data:image/png;base64,…, or bare base64): nothing a reviewer
+  // can read, and one unbroken string that ran out of its box.
+  const isEmbeddedFile = (v: unknown) =>
+    typeof v === "string" && (/^\s*data:[\w.+-]+\/[\w.+-]+;base64,/i.test(v) || (v.length > 200 && /^[A-Za-z0-9+/=\s]+$/.test(v)));
+
   const extraFields = detail
     ? Object.entries(detail).filter(
         ([k, v]) =>
@@ -164,6 +169,7 @@ export function useApprovalReview({ item, open, onClose, onActionDone }: Approva
           !/^tds/i.test(k) &&
           !isIdField(k) &&
           !isJsonBlob(v) &&
+          !isEmbeddedFile(v) &&
           !(Array.isArray(v) && v.length === 0) &&
           typeof v !== "object",
       )

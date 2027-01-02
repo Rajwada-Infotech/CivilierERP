@@ -80,7 +80,9 @@ export function NewCustomerDialog({
         }
         throw new Error(data.error || "Couldn't register the customer.");
       }
-      toast.success(`Customer ${data.CustomerNo} registered`);
+      toast.success(data.linkedExisting
+        ? `Lead linked to existing customer ${data.CustomerNo} (${data.CustomerName})`
+        : `Customer ${data.CustomerNo} registered`);
       ["crm-customers", "crm-customers-counts", "crm-leads-pool"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     } catch (e: any) {

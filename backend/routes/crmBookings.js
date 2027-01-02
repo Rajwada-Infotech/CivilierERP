@@ -864,7 +864,7 @@ router.post("/:id/unit-change", requirePageRight("crm-bookings", "edit"), async 
       const s = ctx.source, t = ctx.target;
       targetUnitName = t.UnitName;
       createdApp = await createCrmApplicationRecord(tx, {
-        CustomerId: s.CustomerId, ApplicantName: s.ApplicantName, Mobile: s.Mobile, AltMobile: s.AltMobile, Email: s.Email,
+        LeadId: null, CustomerId: s.CustomerId, ApplicantName: s.ApplicantName, Mobile: s.Mobile, AltMobile: s.AltMobile, Email: s.Email,
         ProjectId: t.ProjectId, CompanyId: t.CompanyId, PreferredUnitId: t.Id, InterestedProject: t.ProjectName, InterestedUnit: t.UnitName,
         PropertyType: s.PropertyType, BhkPreference: s.BhkPreference,
         Source: require("../services/crmEntityCreation").SOURCE_TYPES.includes(s.Source) ? s.Source : "Other",

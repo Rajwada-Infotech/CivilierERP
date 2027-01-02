@@ -63,8 +63,28 @@ function periodFor(frequency, ymd) {
   throw new FollowupError(`Unknown frequency "${frequency}"`);
 }
 
-/** When the "ends soon" reminder goes: a day at 5 pm, a week on Saturday 10 am, a month two days before, 10 am. */
-function dueReminderAt(frequency, period) {
+/** "HH:mm" of a TIME column (mssql hands it over as a Date on 1 Jan 1970 UTC) or of an "HH:mm[:ss]" string; null if unset. */
+function hhmm(v) {
+  if (v == null || v === "") return null;
+  if (v instanceof Date) return `${String(v.getUTCHours()).padStart(2, "0")}:${String(v.getUTCMinutes()).padStart(2, "0")}`;
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(v));
+  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
+}
+
+/**
+ * When the "still pending" reminder goes. The task's own reminder when it has one: that time each day (Daily), that
+ * weekday and time (Weekly, 1 = Monday … 7 = Sunday) or that day of the month and time (Monthly; a short month uses
+ * its last day). Otherwise the standard one: a day at 5 pm, a week on Saturday 10 am, a month two days before, 10 am.
+ */
+function dueReminderAt(frequency, period, reminder = null) {
+  const time = hhmm(reminder?.time);
+  if (time) {
+    const [hh, mm] = time.split(":").map(Number);
+    if (frequency === "Daily") return istAt(period.start, hh, mm);
+    const day = Math.max(1, Number(reminder.day) || 1);
+    const length = Math.round((parseYmd(period.end) - parseYmd(period.start)) / 86400000) + 1;
+    return istAt(addDays(period.start, Math.min(day, length) - 1), hh, mm);
+  }
   if (frequency === "Daily") return istAt(period.end, 17);
   if (frequency === "Weekly") return istAt(addDays(period.end, -1), 10);
   return istAt(addDays(period.end, -2), 10);
@@ -94,7 +114,7 @@ async function generateEntries(pool, { taskId = null, now = new Date() } = {}) {
   if (taskId) req.input("TaskId", sql.Int, taskId);
   const tasks = (await req.query(`
     SELECT t.Id, t.Frequency, t.AssigneeId, t.StartDate, t.EndDate, t.CreatedAt,
-           (SELECT MAX(e.PeriodStart) FROM dbo.FollowUpRecurringEntry e WHERE e.TaskId = t.Id) AS LastStart
+           (SELECT MAX(e.PeriodEnd) FROM dbo.FollowUpRecurringEntry e WHERE e.TaskId = t.Id) AS LastEnd
     FROM dbo.FollowUpRecurringTask t
     WHERE t.IsActive = 1 ${taskId ? "AND t.Id = @TaskId" : ""}`)).recordset;
 
@@ -103,11 +123,17 @@ async function generateEntries(pool, { taskId = null, now = new Date() } = {}) {
     const start = toYmd(t.StartDate);
     const end = t.EndDate ? toYmd(t.EndDate) : null;
     const createdDay = istToday(new Date(t.CreatedAt));
-    // After the last period opened; for a new task, the period of its start date, or of the day it was created if it
-    // was set up with a past start (nothing that had already ended).
-    let p = t.LastStart
-      ? periodFor(t.Frequency, addDays(periodFor(t.Frequency, toYmd(t.LastStart)).end, 1))
-      : periodFor(t.Frequency, start > createdDay ? start : createdDay);
+    // The first period that starts after the last one opened ended (after a change of frequency, the first period of
+    // the new frequency after the old one's last period); for a new task, the period of its start date, or of the day
+    // it was created if it was set up with a past start (nothing that had already ended).
+    let p;
+    if (t.LastEnd) {
+      const lastEnd = toYmd(t.LastEnd);
+      p = periodFor(t.Frequency, addDays(lastEnd, 1));
+      if (p.start <= lastEnd) p = periodFor(t.Frequency, addDays(p.end, 1));
+    } else {
+      p = periodFor(t.Frequency, start > createdDay ? start : createdDay);
+    }
     // Up to and including the current period; not past the end date.
     for (let guard = 0; guard < 400 && p.start <= today && (!end || p.start <= end); guard++) {
       const r = await pool.request()
@@ -149,7 +175,7 @@ async function sendReminders(pool, { now = new Date() } = {}) {
   const today = istToday(now);
   const rows = (await pool.request().input("Today", sql.Date, today).query(`
     SELECT e.Id, e.AssigneeId, e.PeriodStart, e.PeriodEnd, e.Status,
-           e.OpenReminderAt, e.DueReminderAt, e.MissedNoticeAt, t.Title, t.Frequency
+           e.OpenReminderAt, e.DueReminderAt, e.MissedNoticeAt, t.Title, t.Frequency, t.ReminderTime, t.ReminderDay
     FROM dbo.FollowUpRecurringEntry e
     JOIN dbo.FollowUpRecurringTask t ON t.Id = e.TaskId
     WHERE (e.Status = N'Pending' AND e.PeriodStart <= @Today AND (e.OpenReminderAt IS NULL OR e.DueReminderAt IS NULL))
@@ -169,8 +195,10 @@ async function sendReminders(pool, { now = new Date() } = {}) {
       }
       continue;
     }
-    const dueAt = dueReminderAt(e.Frequency, period);
-    if (!e.OpenReminderAt && now >= openReminderAt(period) && await claim(pool, e.Id, "OpenReminderAt", now)) {
+    const dueAt = dueReminderAt(e.Frequency, period, { time: e.ReminderTime, day: e.ReminderDay });
+    // A task's own reminder set before 9 am on the period's first day: the opening reminder goes at that time instead.
+    const openAt = Math.min(openReminderAt(period).getTime(), dueAt.getTime());
+    if (!e.OpenReminderAt && now.getTime() >= openAt && await claim(pool, e.Id, "OpenReminderAt", now)) {
       // Opened after its "ends soon" time (a task set up late in the day): one reminder says both.
       const late = now >= dueAt;
       if (late) await claim(pool, e.Id, "DueReminderAt", now);
@@ -272,12 +300,17 @@ const MAX_REASON_CHARS = 1000;
  * its own row and none is ever changed. Only while the period is open and the occurrence isn't completed, and only by
  * whoever holds it now — so after a transfer the previous assignee can read the history but no longer add to it.
  */
-async function addFollowUp(pool, { entryId, userId, note, progress, now = new Date() }) {
+async function addFollowUp(pool, { entryId, userId, note, progress, photo = null, now = new Date() }) {
   const text = String(note ?? "").trim();
   if (!text) throw new FollowupError("Write the follow-up.");
   if (text.length > MAX_NOTE) throw new FollowupError(`The follow-up is too long (${MAX_NOTE} characters at most).`);
   const pct = Number(progress);
   if (!Number.isInteger(pct) || pct < 0 || pct > 100) throw new FollowupError("Progress must be a whole number from 0 to 100.");
+  // An optional live photo with the progress (completing the period is where one is required).
+  if (photo != null && photo !== "" && (typeof photo !== "string" || !PHOTO_RE.test(photo))) {
+    throw new FollowupError("The photo must be taken with the camera.");
+  }
+  const pic = photo ? photo : null;
 
   const e = (await pool.request().input("Id", sql.Int, entryId).query(`
     SELECT Id, TaskId, AssigneeId, Status, PeriodStart, PeriodEnd FROM dbo.FollowUpRecurringEntry WHERE Id = @Id`)).recordset[0];
@@ -303,9 +336,10 @@ async function addFollowUp(pool, { entryId, userId, note, progress, now = new Da
     const ins = await new sql.Request(tx)
       .input("EntryId", sql.Int, entryId).input("TaskId", sql.Int, e.TaskId).input("UserId", sql.Int, userId)
       .input("Note", sql.NVarChar(MAX_NOTE), text).input("Progress", sql.TinyInt, pct).input("Now", sql.DateTime2(3), now)
+      .input("Photo", sql.NVarChar(sql.MAX), pic)
       .query(`
-        INSERT INTO dbo.FollowUpRecurringFollowUp (EntryId, TaskId, UserId, Note, Progress, CreatedAt)
-        OUTPUT INSERTED.Id VALUES (@EntryId, @TaskId, @UserId, @Note, @Progress, @Now)`);
+        INSERT INTO dbo.FollowUpRecurringFollowUp (EntryId, TaskId, UserId, Note, Progress, CreatedAt, Photo)
+        OUTPUT INSERTED.Id VALUES (@EntryId, @TaskId, @UserId, @Note, @Progress, @Now, @Photo)`);
     await tx.commit();
     return ins.recordset[0].Id;
   } catch (err) {
@@ -403,7 +437,7 @@ async function transferTask(pool, { taskId, userId, toUserId, reason, mayActForA
 
 module.exports = {
   FREQUENCIES, FollowupError, REF_TYPE, PHOTO_RE,
-  istToday, periodFor, periodLabel, dueReminderAt, openReminderAt, toYmd, addDays,
+  istToday, periodFor, periodLabel, dueReminderAt, openReminderAt, toYmd, addDays, hhmm,
   generateEntries, closeEndedEntries, sendReminders, runFollowupRecurringJob, submitUpdate, correctMissing,
   addFollowUp, transferTask, moveTask, wordCount, MAX_REASON_WORDS,
 };

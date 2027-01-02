@@ -171,7 +171,7 @@ async function canReadTask(req, pool, taskId) {
 }
 
 const followUpRow = (f) => ({
-  id: f.Id, entryId: f.EntryId, userId: f.UserId, userName: f.UserName ?? null, note: f.Note, progress: f.Progress,
+  id: f.Id, entryId: f.EntryId, userId: f.UserId, userName: f.UserName ?? null, note: f.Note, progress: f.Progress, hasPhoto: !!f.HasPhoto,
   createdAt: f.CreatedAt, periodStart: ymd(f.PeriodStart), periodLabel: f.Frequency ? fr.periodLabel(f.Frequency, ymd(f.PeriodStart), ymd(f.PeriodEnd)) : null,
 });
 const transferRow = (t) => ({
@@ -193,10 +193,26 @@ router.post("/entries/:id/followups", async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
-    const followUpId = await fr.addFollowUp(getPool(), { entryId: id, userId: userIdOf(req), note: req.body?.note, progress: req.body?.progress });
+    const followUpId = await fr.addFollowUp(getPool(), { entryId: id, userId: userIdOf(req), note: req.body?.note, progress: req.body?.progress, photo: req.body?.photo ?? null });
     res.json({ ok: true, id: followUpId });
   } catch (err) {
     fail(res, err, "POST /entries/:id/followups");
+  }
+});
+
+// GET /followups/:id/photo — the live photo saved with a follow-up, for anyone who may read its task.
+router.get("/followups/:id/photo", async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
+    const pool = getPool();
+    const f = (await pool.request().input("Id", sql.Int, id).query(
+      "SELECT TaskId, Photo FROM dbo.FollowUpRecurringFollowUp WHERE Id = @Id")).recordset[0];
+    if (!f || !f.Photo) return res.status(404).json({ error: "No photo" });
+    if (!(await canReadTask(req, pool, f.TaskId))) return res.status(403).json({ error: "You don't have access to this photo" });
+    res.json({ photo: f.Photo });
+  } catch (err) {
+    fail(res, err, "GET /followups/:id/photo");
   }
 });
 
@@ -211,7 +227,7 @@ router.get("/entries/:id/followups", async (req, res) => {
     if (!(await canReadTask(req, pool, e.TaskId))) return res.status(403).json({ error: "You don't have access to this task" });
     const { beforeId, limit } = pageOf(req.query);
     const r = await pool.request().input("EntryId", sql.Int, id).input("BeforeId", sql.Int, beforeId).input("Limit", sql.Int, limit + 1).query(`
-      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt
+      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt, CASE WHEN f.Photo IS NULL THEN 0 ELSE 1 END AS HasPhoto
       FROM dbo.FollowUpRecurringFollowUp f LEFT JOIN dbo.users u ON u.id = f.UserId
       WHERE f.EntryId = @EntryId AND (@BeforeId IS NULL OR f.Id < @BeforeId)
       ORDER BY f.Id DESC`);
@@ -235,7 +251,7 @@ router.get("/tasks/:id/history", async (req, res) => {
       SELECT t.Id, t.Title, t.Description, t.Frequency, t.AssigneeId, au.name AS AssigneeName, t.StartDate, t.EndDate, t.IsActive
       FROM dbo.FollowUpRecurringTask t LEFT JOIN dbo.users au ON au.id = t.AssigneeId WHERE t.Id = @TaskId;
       ${TRANSFER_SELECT} WHERE x.TaskId = @TaskId ORDER BY x.TransferredAt, x.Id;
-      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt,
+      SELECT TOP (@Limit) f.Id, f.EntryId, f.UserId, u.name AS UserName, f.Note, f.Progress, f.CreatedAt, CASE WHEN f.Photo IS NULL THEN 0 ELSE 1 END AS HasPhoto,
              e.PeriodStart, e.PeriodEnd, t.Frequency
       FROM dbo.FollowUpRecurringFollowUp f
       JOIN dbo.FollowUpRecurringEntry e ON e.Id = f.EntryId
@@ -321,7 +337,7 @@ router.get("/tasks", requirePageRight(PAGE, "view"), async (req, res) => {
     const r = await request.query(`
       SELECT t.Id, t.Title, t.Description, t.Frequency, t.AssigneeId, au.name AS AssigneeName,
              t.ParentTaskId, pt.Title AS ParentTitle,
-             t.StartDate, t.EndDate, t.IsActive, t.CreatedAt, cb.name AS CreatedByName,
+             t.StartDate, t.EndDate, t.IsActive, t.CreatedAt, cb.name AS CreatedByName, t.ReminderTime, t.ReminderDay,
              ISNULL(c.Updated, 0) AS UpdatedCount, ISNULL(c.Missing, 0) AS MissingCount, ISNULL(c.Pending, 0) AS PendingCount,
              ISNULL(c.NotUpdated, 0) AS NotUpdatedCount,
              cur.Id AS CurrentEntryId, cur.Status AS CurrentStatus, cur.PeriodStart AS CurrentStart, cur.PeriodEnd AS CurrentEnd
@@ -346,6 +362,7 @@ router.get("/tasks", requirePageRight(PAGE, "view"), async (req, res) => {
       parentTaskId: t.ParentTaskId ?? null, parentTitle: t.ParentTitle ?? null,
       startDate: ymd(t.StartDate), endDate: ymd(t.EndDate), isActive: !!t.IsActive,
       createdAt: t.CreatedAt, createdByName: t.CreatedByName ?? null,
+      reminderTime: fr.hhmm(t.ReminderTime), reminderDay: t.ReminderDay ?? null,
       counts: { updated: t.UpdatedCount, notUpdated: t.NotUpdatedCount, missing: t.MissingCount, pending: t.PendingCount },
       current: t.CurrentEntryId
         ? { id: t.CurrentEntryId, status: t.CurrentStatus, label: fr.periodLabel(t.Frequency, ymd(t.CurrentStart), ymd(t.CurrentEnd)) }
@@ -378,6 +395,25 @@ function readTaskBody(body, { creating }) {
   return out;
 }
 
+/**
+ * The task's own reminder from the body: { time: "HH:mm" | null, day: number | null }. Daily takes a time only;
+ * Weekly a weekday (1 = Monday … 7 = Sunday) and a time; Monthly a day of the month (1–31) and a time. No time means
+ * no reminder of its own (the standard ones apply).
+ */
+function readReminder(body, frequency) {
+  const raw = body?.reminderTime == null ? "" : String(body.reminderTime).trim();
+  if (!raw) return { time: null, day: null };
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(raw);
+  if (!m) throw new fr.FollowupError("The reminder time isn't a time (HH:mm).");
+  if (frequency === "Daily") return { time: raw, day: null };
+  const day = parseInt(body?.reminderDay, 10);
+  const max = frequency === "Weekly" ? 7 : 31;
+  if (!Number.isInteger(day) || day < 1 || day > max) {
+    throw new fr.FollowupError(frequency === "Weekly" ? "Choose the weekday for the reminder." : "Choose the day of the month for the reminder.");
+  }
+  return { time: raw, day };
+}
+
 /** The parent must exist and must not be the task itself or one of its own sub-tasks (no loops). */
 async function checkParent(pool, taskId, parentTaskId) {
   if (parentTaskId == null) return;
@@ -397,6 +433,7 @@ async function checkParent(pool, taskId, parentTaskId) {
 router.post("/tasks", requirePageRight(PAGE, "create"), async (req, res) => {
   try {
     const b = readTaskBody(req.body, { creating: true });
+    const reminder = readReminder(req.body, b.frequency);
     const pool = getPool();
     await checkParent(pool, null, b.parentTaskId);
     const r = await pool.request()
@@ -404,10 +441,12 @@ router.post("/tasks", requirePageRight(PAGE, "create"), async (req, res) => {
       .input("Frequency", sql.NVarChar(10), b.frequency).input("AssigneeId", sql.Int, b.assigneeId)
       .input("StartDate", sql.Date, b.startDate).input("EndDate", sql.Date, b.endDate)
       .input("ParentTaskId", sql.Int, b.parentTaskId).input("CreatedBy", sql.Int, userIdOf(req))
+      .input("ReminderTime", sql.VarChar(5), reminder.time).input("ReminderDay", sql.TinyInt, reminder.day)
       .query(`
-        INSERT INTO dbo.FollowUpRecurringTask (Title, Description, Frequency, AssigneeId, StartDate, EndDate, ParentTaskId, CreatedBy)
+        INSERT INTO dbo.FollowUpRecurringTask (Title, Description, Frequency, AssigneeId, StartDate, EndDate, ParentTaskId, CreatedBy, ReminderTime, ReminderDay)
         OUTPUT INSERTED.Id
-        VALUES (@Title, @Description, @Frequency, @AssigneeId, @StartDate, @EndDate, @ParentTaskId, @CreatedBy)`);
+        VALUES (@Title, @Description, @Frequency, @AssigneeId, @StartDate, @EndDate, @ParentTaskId, @CreatedBy,
+                CAST(@ReminderTime AS TIME(0)), @ReminderDay)`);
     const id = r.recordset[0].Id;
     await fr.generateEntries(pool, { taskId: id });
     await fr.sendReminders(pool).catch((e) => console.error("[followup-recurring] reminders after create:", e.message));
@@ -417,8 +456,8 @@ router.post("/tasks", requirePageRight(PAGE, "create"), async (req, res) => {
   }
 });
 
-// PUT /tasks/:id — title, description, assignee, parent, end date, active. The frequency and start date stay as set (end the
-// task and set up a new one to change them). A new assignee takes over the open updates; ending or stopping a task
+// PUT /tasks/:id — title, description, frequency, assignee, parent, end date, reminder, active. The start date stays as
+// set. A new frequency follows the period open now (or replaces it, on a task with nothing done yet). A new assignee takes over the open updates; ending or stopping a task
 // withdraws its open updates (nothing is owed for them), never a Missing one.
 router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
   try {
@@ -428,9 +467,17 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     const isActive = req.body?.isActive !== false;
     const pool = getPool();
     const cur = (await pool.request().input("Id", sql.Int, id).query(
-      "SELECT Id, StartDate, AssigneeId, Frequency FROM dbo.FollowUpRecurringTask WHERE Id = @Id")).recordset[0];
+      "SELECT Id, StartDate, AssigneeId, Frequency, ReminderTime, ReminderDay FROM dbo.FollowUpRecurringTask WHERE Id = @Id")).recordset[0];
     if (!cur) return res.status(404).json({ error: "Task not found" });
     if (b.endDate && b.endDate < fr.toYmd(cur.StartDate)) throw new fr.FollowupError("The end date is before the start date.");
+    // A client that doesn't send the reminder at all (an older app) leaves it as it is.
+    // A new frequency, if one is sent (an older client sends none and keeps it).
+    const frequency = req.body?.frequency == null || req.body.frequency === "" ? cur.Frequency : String(req.body.frequency);
+    if (!fr.FREQUENCIES.includes(frequency)) throw new fr.FollowupError("Choose Daily, Weekly or Monthly.");
+    const frequencyChanged = frequency !== cur.Frequency;
+    const reminder = req.body && "reminderTime" in req.body
+      ? readReminder(req.body, frequency)
+      : frequencyChanged ? { time: null, day: null } : { time: fr.hhmm(cur.ReminderTime), day: cur.ReminderDay ?? null };
     await checkParent(pool, id, b.parentTaskId);
 
     await fr.closeEndedEntries(pool); // what has ended is Missing before anything is withdrawn
@@ -445,10 +492,21 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
         .input("AssigneeId", sql.Int, b.assigneeId).input("EndDate", sql.Date, b.endDate)
         .input("IsActive", sql.Bit, isActive ? 1 : 0).input("ParentTaskId", sql.Int, b.parentTaskId)
         .input("UpdatedBy", sql.Int, userIdOf(req))
+        .input("ReminderTime", sql.VarChar(5), reminder.time).input("ReminderDay", sql.TinyInt, reminder.day)
+        .input("Frequency", sql.NVarChar(10), frequency).input("FrequencyChanged", sql.Bit, frequencyChanged ? 1 : 0)
         .query(`
+          -- A change of frequency: a task with nothing done yet (only untouched open periods) starts over in the new
+          -- frequency; otherwise the period open now finishes as it is and the new frequency follows it.
+          IF @FrequencyChanged = 1 AND NOT EXISTS (
+               SELECT 1 FROM dbo.FollowUpRecurringEntry
+               WHERE TaskId = @Id AND (Status <> N'Pending' OR SubmittedAt IS NOT NULL OR FollowUpCount > 0))
+             AND NOT EXISTS (SELECT 1 FROM dbo.FollowUpRecurringFollowUp WHERE TaskId = @Id)
+            DELETE FROM dbo.FollowUpRecurringEntry WHERE TaskId = @Id;
+          UPDATE dbo.FollowUpRecurringTask SET Frequency = @Frequency WHERE Id = @Id;
           UPDATE dbo.FollowUpRecurringTask
           SET Title = @Title, Description = @Description, AssigneeId = @AssigneeId, EndDate = @EndDate,
-              ParentTaskId = @ParentTaskId, IsActive = @IsActive, UpdatedBy = @UpdatedBy, UpdatedAt = SYSUTCDATETIME()
+              ParentTaskId = @ParentTaskId, IsActive = @IsActive, UpdatedBy = @UpdatedBy, UpdatedAt = SYSUTCDATETIME(),
+              ReminderTime = CAST(@ReminderTime AS TIME(0)), ReminderDay = @ReminderDay
           WHERE Id = @Id;
           UPDATE dbo.FollowUpRecurringEntry SET AssigneeId = @AssigneeId,
                  OpenReminderAt = CASE WHEN AssigneeId = @AssigneeId THEN OpenReminderAt END,
@@ -468,6 +526,38 @@ router.put("/tasks/:id", requirePageRight(PAGE, "edit"), async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     fail(res, err, "PUT /tasks/:id");
+  }
+});
+
+// DELETE /tasks/:id — the task and all it holds: its periods (updates, photos), follow-ups and transfers. Not while it
+// has sub-tasks (move or delete those first).
+router.delete("/tasks/:id", requirePageRight(PAGE, "delete"), async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid id" });
+    const pool = getPool();
+    const cur = (await pool.request().input("Id", sql.Int, id).query(`
+      SELECT Id, (SELECT COUNT(*) FROM dbo.FollowUpRecurringTask c WHERE c.ParentTaskId = t.Id) AS Children
+      FROM dbo.FollowUpRecurringTask t WHERE Id = @Id`)).recordset[0];
+    if (!cur) return res.status(404).json({ error: "Task not found" });
+    if (cur.Children > 0) throw new fr.FollowupError(`This task has ${cur.Children} sub-task${cur.Children === 1 ? "" : "s"} — move or delete ${cur.Children === 1 ? "it" : "them"} first.`);
+    const tx = new sql.Transaction(pool);
+    await tx.begin();
+    try {
+      await new sql.Request(tx).input("Id", sql.Int, id).query(`
+        DELETE FROM dbo.FollowUpRecurringFollowUp WHERE TaskId = @Id
+           OR EntryId IN (SELECT Id FROM dbo.FollowUpRecurringEntry WHERE TaskId = @Id);
+        DELETE FROM dbo.FollowUpRecurringTransfer WHERE TaskId = @Id;
+        DELETE FROM dbo.FollowUpRecurringEntry WHERE TaskId = @Id;
+        DELETE FROM dbo.FollowUpRecurringTask WHERE Id = @Id;`);
+      await tx.commit();
+    } catch (e) {
+      await tx.rollback().catch(() => {});
+      throw e;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    fail(res, err, "DELETE /tasks/:id");
   }
 });
 

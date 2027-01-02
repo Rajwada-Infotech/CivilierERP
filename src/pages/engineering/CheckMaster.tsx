@@ -248,11 +248,11 @@ export default function CheckMaster() {
             </div>
 
             <div className="bg-card" style={{ border: RULE }}>
-              <div className="flex items-baseline gap-2.5 px-4 py-3" style={{ borderBottom: RULE }}>
+              <div className="flex items-center gap-2.5 px-4 py-2.5" style={{ borderBottom: RULE }}>
                 <span className={HEAD}>Checks</span>
                 <span className="font-heading text-[0.6875rem] tabular-nums text-muted-foreground">{isLoading ? "…" : types.length}</span>
                 <span className="flex-1" />
-                <Link to="/masters/engineering-activity" className="text-xs text-muted-foreground underline hover:text-foreground">Set checks on activities</Link>
+                <Link to="/masters/engineering-activity" className={`${KEY_LINE} h-8 px-3 inline-flex items-center`}>Set checks on activities</Link>
               </div>
               {isLoading ? (
                 <div className="m-4 h-20 border border-foreground/20 bg-muted/30 animate-pulse" />

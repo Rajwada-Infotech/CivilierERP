@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowRight, ArrowRightLeft, Send } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, Image as ImageIcon, Send } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SearchableNativeSelect } from "@/components/SearchableNativeSelect";
 import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import {
-  addFollowUp, getEntryFollowUps, getTaskHistory, transferTask,
+  addFollowUp, getEntryFollowUps, getFollowUpPhoto, getTaskHistory, transferTask,
   type RecurringEntry, type RecurringFollowUp, type RecurringTransfer,
 } from "@/api/followupRecurringApi";
 import { EntryMark } from "./parts";
@@ -28,8 +28,22 @@ function Progress({ value }: { value: number }) {
 }
 
 function FollowUpList({ items, showPeriod }: { items: RecurringFollowUp[]; showPeriod?: boolean }) {
+  const [photoOf, setPhotoOf] = useState<RecurringFollowUp | null>(null);
+  const photo = useQuery({ queryKey: ["followup-recurring-followup-photo", photoOf?.id], queryFn: () => getFollowUpPhoto(photoOf!.id), enabled: !!photoOf, staleTime: Infinity });
   if (items.length === 0) return <p className="py-6 text-center text-sm text-muted-foreground">No follow-ups yet.</p>;
   return (
+    <>
+    <Dialog open={!!photoOf} onOpenChange={(o) => !o && setPhotoOf(null)}>
+      <DialogContent className={`max-w-2xl ${DIALOG}`} style={{ border: RULE }}>
+        <DialogHeader>
+          <DialogTitle className="font-heading text-sm font-bold">Photo · {photoOf?.progress}%</DialogTitle>
+          <DialogDescription className="text-xs">{photoOf?.userName ?? "—"} · {photoOf ? fmtWhen(photoOf.createdAt) : ""}</DialogDescription>
+        </DialogHeader>
+        {photo.isLoading ? <div className="h-64 bg-muted/40 animate-pulse" />
+          : photo.data ? <img src={photo.data} alt="Photo saved with the progress" className="w-full max-h-[70vh] object-contain border border-foreground/20" />
+          : <p className="text-sm text-muted-foreground">Couldn't load the photo.</p>}
+      </DialogContent>
+    </Dialog>
     <ol>
       {items.map((f) => (
         <li key={f.id} className="py-2.5" style={{ borderBottom: RULE_SOFT }}>
@@ -40,9 +54,13 @@ function FollowUpList({ items, showPeriod }: { items: RecurringFollowUp[]; showP
             <span className="ml-auto"><Progress value={f.progress} /></span>
           </div>
           <p className="text-sm mt-1 whitespace-pre-wrap break-words">{f.note}</p>
+          {f.hasPhoto && (
+            <button type="button" onClick={() => setPhotoOf(f)} className={`${KEY_LINE} h-7 px-2 mt-1.5`}><ImageIcon size={12} /> Photo</button>
+          )}
         </li>
       ))}
     </ol>
+    </>
   );
 }
 
@@ -110,7 +128,7 @@ export function FollowUpDialog({ entry, canAdd, onClose, onDone }: { entry: Recu
             <p className="text-[0.6875rem] text-muted-foreground">Post the update with the live photo when the period's work is done; that completes it.</p>
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground pb-3" style={{ borderBottom: RULE }}>Read only: only the task's current assignee can add a follow-up, while the period is open.</p>
+          <p className="text-xs text-muted-foreground pb-3" style={{ borderBottom: RULE }}>The progress saved for this period, newest first. The assignee adds progress with Update on My Updates.</p>
         )}
         {q.isLoading ? <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>
           : q.isError ? <p className="py-6 text-center text-sm text-destructive">{(q.error as Error).message}</p>

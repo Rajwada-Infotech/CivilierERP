@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   type SetupItem,
@@ -63,6 +63,7 @@ import { GENIE_CSS } from "@/components/navbar/navPanelStyles";
 import { useGeniePanel } from "@/components/navbar/useGeniePanel";
 import { loanNavItems } from "./sidebars/LoanSidebar";
 import { legalNavItems } from "./sidebars/LegalSidebar";
+import { navItemAllowed } from "./sidebars/SidebarPrimitives";
 import type {
   NavItem as DesktopNavItem,
   SubItem as DesktopSubItem,
@@ -75,6 +76,7 @@ interface NavItemChild {
   icon?: React.ElementType;
   count?: number;
   pageKey?: string;
+  pageKeys?: string[];
 }
 
 interface NavItem {
@@ -85,8 +87,8 @@ interface NavItem {
   count?: number;
   disabled?: boolean;
   pageKey?: string;
-  /** Shown when the user has any of these (an item that merges two pages). */
   pageKeys?: string[];
+  heading?: string;
 }
 
 
@@ -212,12 +214,13 @@ export const MobileNav: React.FC = () => {
 
   // ── Nav item definitions ────────────────────────────────────────────────────
   const adaptChild = (child: DesktopSubItem): NavItemChild | null => {
-    if (child.pageKey && !canAccessPage(child.pageKey as any)) return null;
+    if (!navItemAllowed(child, canAccessPage)) return null;
     return {
       label: child.label,
       path: child.path,
       count: child.badge,
       pageKey: child.pageKey,
+      pageKeys: child.pageKeys,
     };
   };
 
@@ -242,9 +245,9 @@ export const MobileNav: React.FC = () => {
         }
         return acc;
       }
-      if (item.pageKeys?.length ? !item.pageKeys.some((k) => canAccessPage(k as any)) : item.pageKey && !canAccessPage(item.pageKey as any)) return acc;
+      if (!navItemAllowed(item, canAccessPage)) return acc;
       if (item.path) {
-        acc.push({ label: item.label, icon: item.icon, path: item.path });
+        acc.push({ label: item.label, icon: item.icon, path: item.path, heading: item.heading });
       }
       return acc;
     }, []);
@@ -305,7 +308,7 @@ export const MobileNav: React.FC = () => {
     return items.reduce<NavItem[]>((acc, item) => {
       if (item.children) {
         const visibleChildren = item.children.filter(
-          (child) => !child.pageKey || canAccessPage(child.pageKey),
+          (child) => navItemAllowed(child, canAccessPage),
         );
         if (visibleChildren.length > 0) {
           acc.push({ ...item, children: visibleChildren });
@@ -566,7 +569,7 @@ export const MobileNav: React.FC = () => {
                             <span className="mn-label">{navItems.length}</span>
                           </header>
                           <div className="mn-box">
-                            {navItems.map((item) => {
+                            {navItems.map((item, i) => {
                               const active = isItemActive(item);
                               if (item.children) {
                                 const isExpanded = expandedGroup === item.label;
@@ -605,8 +608,11 @@ export const MobileNav: React.FC = () => {
                                 );
                               }
                               return (
+                                <Fragment key={item.path}>
+                                {item.heading && item.heading !== navItems[i - 1]?.heading && (
+                                  <p className="px-3 pt-3 pb-1 mn-label ink" style={{ color: modColor() }}>{item.heading}</p>
+                                )}
                                 <button
-                                  key={item.path}
                                   onClick={() => go(item.path!)}
                                   className={`mn-row ${active ? "on" : ""}`}
                                   aria-current={active ? "page" : undefined}
@@ -616,6 +622,7 @@ export const MobileNav: React.FC = () => {
                                   <span className="mn-text"><span className="mn-name">{item.label}</span></span>
                                   {active ? <i className="mn-here" /> : <TbChevronRight size={14} stroke={1.5} className="mn-chev" />}
                                 </button>
+                                </Fragment>
                               );
                             })}
                           </div>

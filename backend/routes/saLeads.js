@@ -5,7 +5,7 @@ const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
-const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
+const { requirePageRight, requireAnyPageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
 const { convertLead } = require("../services/saHandoff");
 const { applyLeadScope, applyHelperScope, actorId, isSaAdmin, withOwner } = require("../services/saAccess");
 const { alertAssigned } = require("../services/saMessaging");
@@ -19,34 +19,13 @@ router.use(authMiddleware);
 
 const { validateSourceChain } = require("../services/sourceChain");
 
-const { STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, followupActivitySql, readyForCrmSql } = require("../constants/saStatuses");
+const { INDIA_TODAY_SQL, dayStartSql, indiaDaySql, utcAtSql, LIVE_BOOKING_SQL, GOING_COLD_SQL, NOT_CALLED_SQL, LEAD_RESULTS, STATUS_TRANSITIONS, CLOSED_LEAD_STATUSES, CLOSED_LEAD_SQL, LOST_REASONS, MISSED_CALLS_SQL, UNIT_REACTIONS, SA_LEAD_CONVERTED, LATEST_FOLLOWUP_SQL, STAGE_SINCE_SQL, QUIET_SQL, STUCK_SQL, SA_LIMITS, limitSql, LEAD_SOURCE_SQL, LEAD_HOME_SQL, LEAD_PROJECT_SQL, FIRST_CALL_SQL, followupActivitySql, openVisitSql, undatedLeadSql, readyForCrmSql } = require("../constants/saStatuses");
+const { bookingReceivedSql } = require("../constants/crmStatuses");
+const { projectPredicate } = require("../services/projectScope");
+const { findFreeUnits, FREE_UNIT_SQL } = require("./unitMatrix");
 
-// A lead as every screen shows it. (The raw ad payload stays in the table: nothing displays it.)
-const LEAD_SELECT = `
-  SELECT
-    l.Id, l.LeadUid, l.CustomerName, l.Mobile, l.AltMobile, l.Email,
-    l.DateGenerated, l.Status, l.Classification, l.CustomerRemarks,
-    l.AssignedTeamLeadId, l.AssignedSalespersonId,
-    l.FollowupCustomerId, l.BookingId, l.CrmApplicationId, l.CrmBookingId, l.IsActive, l.CreatedAt,
-    l.PlatformId, l.CampaignId, l.AdId, l.AdSetId,
-    l.ExternalCampaignId, l.ExternalAdSetId, l.ExternalAdId,
-    l.ExternalLeadId, l.LeadFormName, l.SourceCampaignName, l.SourceAdName,
-    l.SourcePlacement, l.LeadCaptureUrl, l.UtmSource, l.UtmMedium,
-    l.UtmCampaign, l.UtmContent, l.UtmTerm, l.CapturedAt,
-    -- CRM preference fields
-    l.SourceType, l.ChannelPartnerId, l.BudgetMin, l.BudgetMax,
-    l.PropertyType, l.BhkPreference, l.PreferredLocation, l.PurchaseTimeline,
-    l.LastActivityAt,
-    CASE WHEN ${readyForCrmSql("l.")} THEN 1 ELSE 0 END AS ReadyForCrm,
-    cp.Name AS ChannelPartnerName,
-    p.Name AS PlatformName,
-    c.Name AS CampaignName,
-    a.Name AS AdName,
-    ads.Name AS AdSetName,
-    tl.name AS TeamLeadName,
-    sp.name AS SalespersonName,
-    -- Computed lead score (0–100)
-    (
+// Computed lead score (0-100).
+const LEAD_SCORE_SQL = `(
       CASE l.Classification WHEN 'Hot' THEN 30 WHEN 'Warm' THEN 20 WHEN 'Cold' THEN 5 ELSE 0 END +
       CASE l.Status
         WHEN 'VisitScheduled' THEN 20 WHEN 'Visited' THEN 20 WHEN 'Converted' THEN 20
@@ -55,7 +34,33 @@ const LEAD_SELECT = `
       CASE WHEN l.PurchaseTimeline IN ('Immediate','3Months') THEN 15 ELSE 0 END +
       CASE WHEN l.BudgetMax IS NOT NULL THEN 10 ELSE 0 END +
       CASE WHEN l.LastActivityAt >= DATEADD(DAY, -7, SYSDATETIME()) THEN 15 ELSE 0 END
-    ) AS LeadScore
+    )`;
+
+// A lead as every screen shows it. (The raw ad payload stays in the table: nothing displays it.)
+const LEAD_SELECT = `
+  SELECT
+    l.Id, l.LeadUid, l.CustomerName, l.Mobile, l.AltMobile, l.Email,
+    l.DateGenerated, l.Status, l.Classification, l.CustomerRemarks,
+    l.AssignedTeamLeadId, l.AssignedSalespersonId,
+    l.FollowupCustomerId, l.BookingId, l.CrmApplicationId, l.CrmBookingId, l.IsActive, ${utcAtSql("l.CreatedAt")} AS CreatedAt,
+    l.PlatformId, l.CampaignId, l.AdId, l.AdSetId,
+    l.ExternalCampaignId, l.ExternalAdSetId, l.ExternalAdId,
+    l.ExternalLeadId, l.LeadFormName, l.SourceCampaignName, l.SourceAdName,
+    l.SourcePlacement, l.LeadCaptureUrl, l.UtmSource, l.UtmMedium,
+    l.UtmCampaign, l.UtmContent, l.UtmTerm, l.CapturedAt,
+    -- CRM preference fields
+    l.SourceType, l.ChannelPartnerId, l.BudgetMin, l.BudgetMax,
+    l.PropertyType, l.BhkPreference, l.PreferredLocation, l.PurchaseTimeline,
+    l.LastActivityAt, l.LostReason, l.ContactAgainOn,
+    CASE WHEN ${readyForCrmSql("l.")} THEN 1 ELSE 0 END AS ReadyForCrm,
+    cp.Name AS ChannelPartnerName,
+    p.Name AS PlatformName,
+    c.Name AS CampaignName,
+    a.Name AS AdName,
+    ads.Name AS AdSetName,
+    tl.name AS TeamLeadName,
+    sp.name AS SalespersonName,
+    ${LEAD_SCORE_SQL} AS LeadScore
   FROM dbo.SaLead l
   LEFT JOIN dbo.SaSocialMediaPlatform p  ON l.PlatformId      = p.Id
   LEFT JOIN dbo.SaCampaign c             ON l.CampaignId      = c.Id
@@ -88,15 +93,209 @@ router.get("/", requirePageRight("sa-leads", "view"), async (req, res) => {
   }
 });
 
+// All Leads: the figures above the list. Each counts open leads, and pressing it lists exactly those.
+const OPEN = `l.Status NOT IN ${CLOSED_LEAD_SQL}`;
+const DAY_SQL = INDIA_TODAY_SQL;
+const LEAD_FIGURES = {
+  Overdue: `${OPEN} AND last.NextFollowupDate < ${DAY_SQL}`,
+  Today: `${OPEN} AND last.NextFollowupDate = ${DAY_SQL}`,
+  Never: `${OPEN} AND said.CreatedAt IS NULL`,
+  Hot: `${OPEN} AND l.Classification = 'Hot'`,
+  NotGiven: `${OPEN} AND l.AssignedSalespersonId IS NULL`,
+  Ready: `${readyForCrmSql("l.")} AND l.CrmApplicationId IS NULL`,
+  // Calls: who to call now. ToCall is the overdue, today's, the never contacted and those left without a date together.
+  ToCall: `${OPEN} AND (last.NextFollowupDate <= ${DAY_SQL} OR ${undatedLeadSql()})`,
+  NewCall: `${OPEN} AND said.CreatedAt IS NULL AND ${undatedLeadSql()}`,
+  NoDate: `${OPEN} AND said.CreatedAt IS NOT NULL AND ${undatedLeadSql()}`,
+  // What the Dashboard's figures open.
+  OpenLeads: OPEN,
+  GoingCold: `${OPEN} AND ${GOING_COLD_SQL}`,
+  NotCalled: NOT_CALLED_SQL,
+};
+const LEAD_IN_CRM = { app: "l.CrmApplicationId IS NOT NULL", booked: "l.CrmBookingId IS NOT NULL" };
+// A lead nobody has called yet is due from the day it came, unless it is not interested; a finished one comes last.
+const LEAD_SORTS = {
+  next: `CASE WHEN ${OPEN} THEN 0 ELSE 1 END, ISNULL(last.NextFollowupDate, CASE WHEN said.CreatedAt IS NULL AND ISNULL(l.Classification, '') <> 'NotInterested' THEN ${indiaDaySql("l.CreatedAt")} ELSE '9999-12-31' END), l.CreatedAt`,
+  newest: "l.CreatedAt DESC",
+  score: `${LEAD_SCORE_SQL} DESC, l.CreatedAt DESC`,
+  budget: "ISNULL(l.BudgetMax, l.BudgetMin) DESC, l.CreatedAt DESC",
+  name: "l.CustomerName",
+};
+
+// Calls reads leads too, and is opened with the Inquiry or the Follow-Up right.
+const readLeads = requireAnyPageRight(["sa-leads", "sa-inquiry", "sa-followups"], "view");
+
+const text = (v) => (typeof v === "string" ? v.trim() : "");
+const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, text(key)) ? map[text(key)] : null);
+/** The filters All Leads, Calls and the Stage Board share. Every request needs its own inputs, so each is given one. */
+function leadFilter(req, figures = LEAD_FIGURES, q = req.query) {
+  const whose = parseId(q.whose);
+  const ofWhom = (request) => (whose === null ? "1=1" : (request.input("whose", sql.Int, whose), "l.AssignedSalespersonId = @whose"));
+  const conditions = (request) => {
+    const conds = ["l.IsActive = 1", applyLeadScope(request, req, "l"), ofWhom(request)];
+    const search = text(q.q);
+    if (search) {
+      request.input("q", sql.NVarChar(200), search);
+      conds.push("CHARINDEX(@q, CONCAT_WS(' ', l.CustomerName, l.Mobile, l.AltMobile, l.LeadUid)) > 0");
+    }
+    if (text(q.interest) === "none") conds.push("l.Classification IS NULL");
+    else if (text(q.interest)) { request.input("interest", sql.NVarChar(30), text(q.interest)); conds.push("l.Classification = @interest"); }
+    for (const [key, column] of [["salesperson", "l.AssignedSalespersonId"], ["team", "l.AssignedTeamLeadId"], ["campaign", "l.CampaignId"], ["adset", "l.AdSetId"], ["ad", "l.AdId"], ["partner", "l.ChannelPartnerId"], ["lead", "l.Id"]]) {
+      const id = text(q[key]).includes(",") ? null : parseId(q[key]);
+      if (id !== null) { request.input(key, sql.Int, id); conds.push(`${column} = @${key}`); }
+    }
+    // A lead's budget range, or the one end it has, meets the range asked for.
+    const money = (key, cond) => { const n = Number(text(q[key])); if (text(q[key]) && Number.isFinite(n)) { request.input(key, sql.Decimal(18, 2), n); conds.push(cond); } };
+    money("budgetFrom", "ISNULL(l.BudgetMax, l.BudgetMin) > @budgetFrom");
+    money("budgetTo", "ISNULL(l.BudgetMin, l.BudgetMax) <= @budgetTo");
+    if (text(q.reason)) { request.input("reason", sql.NVarChar(100), text(q.reason)); conds.push(text(q.reason) === "none" ? "l.LostReason IS NULL" : "l.LostReason = @reason"); }
+    // "none": the leads that have none.
+    for (const [key, column] of [["source", LEAD_SOURCE_SQL], ["home", LEAD_HOME_SQL]]) {
+      if (text(q[key])) { request.input(key, sql.NVarChar(100), text(q[key]) === "none" ? "" : text(q[key])); conds.push(`${column} = @${key}`); }
+    }
+    for (const [key, column] of [["campaign", "l.CampaignId"], ["ad", "l.AdId"], ["partner", "l.ChannelPartnerId"]]) if (text(q[key]) === "none") conds.push(`${column} IS NULL`);
+    // Several partners, as Channel Partners' totals open them.
+    if (/^\d+(,\d+)+$/.test(text(q.partner))) { request.input("partners", sql.NVarChar(sql.MAX), `[${text(q.partner)}]`); conds.push("l.ChannelPartnerId IN (SELECT TRY_CAST(value AS INT) FROM OPENJSON(@partners))"); }
+    if (parseId(q.project) !== null) { request.input("project", sql.Int, parseId(q.project)); conds.push(LEAD_PROJECT_SQL); }
+    if (text(q.firstCall)) { request.input("firstCall", sql.NVarChar(10), text(q.firstCall)); conds.push(`EXISTS (SELECT 1 FROM (SELECT 1 AS One) z ${FIRST_CALL_SQL} WHERE called.Band = @firstCall)`); }
+    // The day the lead came, was booked (its live booking) or was lost; both ends counted.
+    const booking = (cond) => `EXISTS (SELECT 1 FROM dbo.CrmBooking bk WHERE bk.Id = l.CrmBookingId AND ${LIVE_BOOKING_SQL} AND bk.BookingDate ${cond})`;
+    const lost = (cond) => `l.Status = 'Lost' AND EXISTS (SELECT 1 FROM (SELECT 1 AS One) z ${STAGE_SINCE_SQL} WHERE stage.Since ${cond})`;
+    for (const [key, cond] of [["from", `l.CreatedAt >= ${dayStartSql("@from")}`], ["to", `l.CreatedAt < ${dayStartSql("DATEADD(DAY, 1, @to)")}`],
+      ["bookedFrom", booking(">= @bookedFrom")], ["bookedTo", booking("< DATEADD(DAY, 1, @bookedTo)")],
+      ["lostFrom", lost(`>= ${dayStartSql("@lostFrom")}`)], ["lostTo", lost(`< ${dayStartSql("DATEADD(DAY, 1, @lostTo)")}`)]]) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(text(q[key]))) { request.input(key, sql.Date, text(q[key])); conds.push(cond); }
+    }
+    // `result` is how far the lead got: what the figures on Campaigns, Reports and the Dashboard open.
+    for (const cond of [own(figures, q.figure), own(LEAD_IN_CRM, q.crm), own(LEAD_RESULTS, q.result)]) if (cond) conds.push(`(${cond})`);
+    return conds;
+  };
+  return { conditions, ofWhom };
+}
+
+/** The leads found, in that order, as every screen shows them: what was found out about each is added, empty fields left out. */
+async function leadRows(pool, found) {
+  if (!found.length) return [];
+  const leads = (await pool.request().input("ids", sql.NVarChar(sql.MAX), JSON.stringify(found.map((r) => r.Id)))
+    .query(`${LEAD_SELECT} WHERE l.Id IN (SELECT CAST(value AS INT) FROM OPENJSON(@ids))`)).recordset;
+  const byId = new Map(leads.map((l) => [l.Id, l]));
+  return found.filter((r) => byId.has(r.Id)).map((r) => {
+    const lead = byId.get(r.Id);
+    const due = CLOSED_LEAD_STATUSES.includes(lead.Status) ? null : r.NextFollowupDate;
+    return Object.fromEntries(Object.entries({ ...lead, ...r, NextFollowupDate: due }).filter(([, v]) => v !== null && v !== ""));
+  });
+}
+
+// GET /list — one page of All Leads or Calls, with the filters, the figures above it and how many leads are at each stage.
+// `all=1` gives every matching lead (export), `lead` just that one. Stage counts follow every filter except the stage itself.
+// `whose` narrows everything to one salesperson, the figures and the calls done today too (Calls).
+router.get("/list", readLeads, async (req, res) => {
+  try {
+    const q = req.query;
+    const pool = getPool();
+    const { conditions: filtered, ofWhom } = leadFilter(req);
+    const whose = parseId(q.whose);
+
+    const all = q.all === "1";
+    const pageSize = Math.min(Math.max(parseInt(q.pageSize) || 25, 1), 200);
+    const page = Math.max(parseInt(q.page) || 1, 1);
+    const pageReq = pool.request();
+    const conds = filtered(pageReq);
+    if (text(q.stage)) { pageReq.input("stage", sql.NVarChar(30), text(q.stage)); conds.push("l.Status = @stage"); }
+    const stageReq = pool.request();
+    const stageConds = filtered(stageReq);
+    const sumReq = pool.request().input("me", sql.Int, actorId(req));
+    const counted = { AllLeads: "1=1", ...LEAD_FIGURES, InCrm: LEAD_IN_CRM.app, Booked: LEAD_IN_CRM.booked };
+    const sumScope = applyLeadScope(sumReq, req, "l");
+    const sumOf = ofWhom(sumReq);
+    const [found, stages, sums] = await Promise.all([
+      pageReq.query(`
+        SELECT l.Id, last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, ${utcAtSql("said.CreatedAt")} AS SaidAt
+        FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL}
+        WHERE ${conds.join(" AND ")}
+        ORDER BY ${own(LEAD_SORTS, q.sort) || LEAD_SORTS.next}, l.Id
+        ${all ? "" : `OFFSET ${(page - 1) * pageSize} ROWS FETCH NEXT ${pageSize} ROWS ONLY`}`),
+      all ? null : stageReq.query(`
+        SELECT l.Status, COUNT(*) AS Leads FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE ${stageConds.join(" AND ")} GROUP BY l.Status`),
+      all ? null : sumReq.query(`
+        SELECT (SELECT COUNT(*) FROM dbo.SaLeadActivity a ${whose === null ? "WHERE a.CreatedBy = @me" : `JOIN dbo.SaLead l ON l.Id = a.LeadId WHERE a.CreatedBy = @whose AND ${sumScope}`} AND a.ActivityType = 'Call' AND a.CreatedAt >= ${dayStartSql(DAY_SQL)}) AS CallsDone,
+          SUM(x.OpenBudget) AS OpenBudget, ${Object.keys(counted).map((k) => `ISNULL(SUM(x.${k}), 0) AS ${k}`).join(", ")}
+        FROM (SELECT CASE WHEN ${OPEN} THEN ISNULL(l.BudgetMax, l.BudgetMin) END AS OpenBudget,
+            ${Object.entries(counted).map(([k, cond]) => `CASE WHEN ${cond} THEN 1 ELSE 0 END AS ${k}`).join(", ")}
+          FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} WHERE l.IsActive = 1 AND ${sumScope} AND ${sumOf}) x`),
+    ]);
+    const rows = await leadRows(pool, found.recordset);
+    if (all) return res.json({ rows });
+    const byStage = Object.fromEntries(stages.recordset.map((s) => [s.Status, s.Leads]));
+    const everyStage = stages.recordset.reduce((n, s) => n + s.Leads, 0);
+    res.json({ rows, total: text(q.stage) ? byStage[text(q.stage)] || 0 : everyStage, everyStage, stages: byStage, figures: sums.recordset[0] });
+  } catch (e) {
+    console.error("[sa-leads] GET /list error:", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// GET /board — the Stage Board: how many leads and how much budget each stage holds, how long they stay, its flags, and the
+// first cards of every stage. `show` asks for more of some ("FollowUp:30"). `moves` is where a lead may be taken by hand.
+const CARDS = 10;
+const BOARD_FIGURES = {
+  ...LEAD_FIGURES,
+  Quiet: `${OPEN} AND ${QUIET_SQL}`,
+  Stuck: `${OPEN} AND ${STUCK_SQL}`,
+};
+const BOARD_COUNTS = Object.fromEntries(["Quiet", "Overdue", "NotGiven", "Stuck"].map((k) => [k, BOARD_FIGURES[k]]));
+router.get("/board", requirePageRight("sa-leads", "view"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const { conditions } = leadFilter(req, BOARD_FIGURES);
+    const { conditions: unflagged } = leadFilter(req, BOARD_FIGURES, { ...req.query, figure: "" });
+    const more = text(req.query.show).split(",").map((x) => x.split(":")).filter(([k, n]) => Object.keys(STATUS_TRANSITIONS).includes(k) && parseId(n) !== null)
+      .map(([k, n]) => `WHEN '${k}' THEN ${Math.min(parseId(n), 200)}`).join(" ");
+    const [cardReq, stageReq, sumReq] = [pool.request(), pool.request(), pool.request()];
+    const FROM = `FROM dbo.SaLead l ${LATEST_FOLLOWUP_SQL} ${STAGE_SINCE_SQL}`;
+    const [cards, stages, sums] = await Promise.all([
+      cardReq.query(`
+        SELECT x.*, v.Id AS VisitId, v.PreferredDate AS VisitDate, v.PreferredTime AS VisitTime, un.UnitName AS LikedUnit
+        FROM (SELECT l.Id, l.Status, last.NextFollowupDate, said.Summary AS Said, said.Outcome AS SaidOutcome, ${utcAtSql("said.CreatedAt")} AS SaidAt, ${utcAtSql("stage.Since")} AS StageSince,
+            ROW_NUMBER() OVER (PARTITION BY l.Status ORDER BY CASE WHEN ${OPEN} THEN NULL ELSE stage.Since END DESC, ${LEAD_SORTS.next}, l.Id) AS Place
+          ${FROM} WHERE ${conditions(cardReq).join(" AND ")}) x
+        OUTER APPLY (SELECT TOP 1 sv.Id, sv.PreferredDate, sv.PreferredTime FROM dbo.SaSiteVisit sv WHERE sv.LeadId = x.Id AND ${openVisitSql("sv.")} ORDER BY sv.PreferredDate, sv.PreferredTime) v
+        OUTER APPLY (SELECT TOP 1 u.UnitName FROM dbo.SaLeadUnit su JOIN dbo.UnitMaster u ON u.Id = su.UnitId WHERE su.LeadId = x.Id AND su.IsActive = 1 AND su.Reaction = 'Liked' ORDER BY su.Id DESC) un
+        WHERE x.Place <= ${more ? `CASE x.Status ${more} ELSE ${CARDS} END` : CARDS}
+        ORDER BY x.Status, x.Place`),
+      stageReq.query(`
+        SELECT x.Status, COUNT(*) AS Leads, SUM(x.Budget) AS Budget, AVG(CAST(x.Days AS FLOAT)) AS Days
+        FROM (SELECT l.Status, ISNULL(l.BudgetMax, l.BudgetMin) AS Budget, DATEDIFF(DAY, ${indiaDaySql("stage.Since")}, ${DAY_SQL}) AS Days ${FROM} WHERE ${conditions(stageReq).join(" AND ")}) x
+        GROUP BY x.Status`),
+      sumReq.query(`
+        SELECT ${limitSql("coldDays")} AS quietDays, ${limitSql("stuckDays")} AS stuckDays, COUNT(*) AS AllLeads, ISNULL(SUM(x.IsOpen), 0) AS OpenLeads, SUM(CASE WHEN x.IsOpen = 1 THEN x.Budget END) AS OpenBudget, ISNULL(SUM(x.Booked), 0) AS Booked,
+          ${Object.keys(BOARD_COUNTS).map((k) => `ISNULL(SUM(x.${k}), 0) AS ${k}`).join(", ")}
+        FROM (SELECT ISNULL(l.BudgetMax, l.BudgetMin) AS Budget, CASE WHEN ${OPEN} THEN 1 ELSE 0 END AS IsOpen, CASE WHEN l.Status = 'Booking' THEN 1 ELSE 0 END AS Booked,
+            ${Object.entries(BOARD_COUNTS).map(([k, cond]) => `CASE WHEN ${cond} THEN 1 ELSE 0 END AS ${k}`).join(", ")}
+          ${FROM} WHERE ${unflagged(sumReq).join(" AND ")}) x`),
+    ]);
+    const { quietDays = SA_LIMITS.coldDays.value, stuckDays = SA_LIMITS.stuckDays.value, ...figures } = sums.recordset[0] ?? {};
+    res.json({
+      stages: Object.fromEntries(stages.recordset.map(({ Status, ...s }) => [Status, s])), figures, cards: await leadRows(pool, cards.recordset),
+      moves: STATUS_TRANSITIONS, lostReasons: LOST_REASONS, quietDays, stuckDays,
+    });
+  } catch (e) {
+    console.error("[sa-leads] GET /board error:", e.message);
+    res.status(500).json({ error: "Couldn't load the board." });
+  }
+});
+
 // GET /users — dropdown for assigning leads (SA roles only). CRM Bookings' "Assigned To", Welcome Calls' "Called by"
 // and Handover's "Key handed by" read it too, so a CRM user without Sales Automation's right still gets the list.
 router.get("/users", requireAnyPageRight(["sa-leads", "crm-bookings", "crm-welcome-calls", "crm-handover", "crm-service-tickets"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     const r = await pool.request().query(`
-      SELECT u.id AS Id, u.name AS Name, ro.RName AS role
+      SELECT u.id AS Id, u.name AS Name, ro.RName AS role, u.email AS Email, tl.id AS TeamLeadId, tl.name AS TeamLeadName
       FROM dbo.Users u
       JOIN dbo.Role ro ON ro.RId = u.RoleId
+      OUTER APPLY (SELECT TOP 1 TeamLeadUserId FROM dbo.SaSalesTeam WHERE MemberUserId = u.id AND IsActive = 1) m
+      LEFT JOIN dbo.Users tl ON tl.id = m.TeamLeadUserId
       WHERE u.discontinue = 0
         AND ro.RName IN ('super_admin','admin','dba','marketing_head','sales_team_lead','sales_person')
       ORDER BY u.name
@@ -148,7 +347,7 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
                BhkPreference, PreferredLocation, PurchaseTimeline,
                PlatformId, CampaignId, AdId, ExternalLeadId, LeadFormName,
                SourceCampaignName, SourceAdName, SourcePlacement, LeadCaptureUrl,
-               UtmSource, UtmMedium, UtmCampaign, UtmContent, UtmTerm, CapturedAt
+               UtmSource, UtmMedium, UtmCampaign, UtmContent, UtmTerm, CapturedAt, LostReason, ContactAgainOn
         FROM dbo.SaLead WHERE Id = @id AND IsActive = 1
       `);
     if (!currentResult.recordset.length) {
@@ -186,6 +385,16 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
         return res.status(400).json({ error: `Cannot transition lead from '${old.Status}' to '${b.Status}'` });
       }
     }
+
+    // Why it was lost and when to contact the customer again: optional, and only for a Lost lead. Losing a lead afresh
+    // starts them afresh; on one already Lost, what isn't sent is kept.
+    const lost = (b.Status || old.Status) === "Lost";
+    if (lost && b.LostReason && !LOST_REASONS.includes(b.LostReason)) return res.status(400).json({ error: "Choose a reason from the list" });
+    const day = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+    const lostValue = (key) => (!lost ? old[key] : b[key] !== undefined ? b[key] || null : old.Status === "Lost" ? old[key] : null);
+    const lostReason = lostValue("LostReason") ?? null;
+    if (lost && b.ContactAgainOn && Number.isNaN(Date.parse(b.ContactAgainOn))) return res.status(400).json({ error: "Choose a valid date" });
+    const contactAgain = day(lostValue("ContactAgainOn"));
 
     const sourceError = await validateSourceChain(pool, {
       PlatformId: b.PlatformId,
@@ -249,9 +458,12 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
       .input("utmContent", sql.NVarChar(200), b.UtmContent || null)
       .input("utmTerm", sql.NVarChar(200), b.UtmTerm || null)
       .input("capturedAt", sql.DateTime2(3), b.CapturedAt || null)
+      .input("lostReason", sql.NVarChar(50), lostReason)
+      .input("contactAgain", sql.Date, contactAgain)
       .input("ub",  sql.Int,           actor)
       .query(`
         UPDATE dbo.SaLead SET
+          LostReason = @lostReason, ContactAgainOn = @contactAgain,
           CustomerName = ISNULL(@cn, CustomerName), Mobile = ISNULL(@mob, Mobile),
           ${set("AltMobile", "@alt")}, ${set("Email", "@em")},
           PlatformId = ISNULL(@pid, PlatformId), CampaignId = ISNULL(@cid, CampaignId), AdId = ISNULL(@aid, AdId),
@@ -305,6 +517,8 @@ router.put("/:id", requirePageRight("sa-leads", "edit"), async (req, res) => {
       { field: "UtmContent",           oldVal: old.UtmContent,           newVal: eff("UtmContent") },
       { field: "UtmTerm",              oldVal: old.UtmTerm,              newVal: eff("UtmTerm") },
       { field: "CapturedAt",           oldVal: old.CapturedAt,           newVal: eff("CapturedAt") },
+      { field: "LostReason",           oldVal: old.LostReason,           newVal: lostReason },
+      { field: "ContactAgainOn",       oldVal: day(old.ContactAgainOn),  newVal: contactAgain },
     ];
     for (const af of auditFields) {
       const o = af.oldVal == null ? "" : String(af.oldVal);
@@ -368,7 +582,7 @@ router.get("/:id", requirePageRight("sa-leads", "view"), async (req, res) => {
 
 // GET /:id/history — everything that happened on a lead, newest first: calls and messages, visits, tasks, who it was
 // given to, and changes. Title is what it was; Field / OldValue / NewValue only on a change.
-router.get("/:id/history", requirePageRight("sa-leads", "view"), async (req, res) => {
+router.get("/:id/history", readLeads, async (req, res) => {
   try {
     const pool = getPool();
     const id = parseId(req.params.id);
@@ -387,18 +601,18 @@ router.get("/:id/history", requirePageRight("sa-leads", "view"), async (req, res
       ELSE ${value} END`;
     const q = (text) => pool.request().input("id", sql.Int, id).query(text).then((r) => r.recordset);
     const [activities, visits, tasks, given, changes] = await Promise.all([
-      q(`SELECT 'activity' AS Kind, a.Id, a.CreatedAt AS At, u.name AS ByName, a.ActivityType AS Title, a.Outcome, a.Summary AS Detail,
+      q(`SELECT 'activity' AS Kind, a.Id, ${utcAtSql("a.CreatedAt")} AS At, u.name AS ByName, a.ActivityType AS Title, a.Outcome, a.Summary AS Detail,
            a.DurationSeconds, a.NextFollowupDate AS DueDate
          FROM dbo.SaLeadActivity a LEFT JOIN dbo.Users u ON u.id = a.CreatedBy WHERE a.LeadId = @id`),
-      q(`SELECT 'visit' AS Kind, v.Id, v.CreatedAt AS At, u.name AS ByName, v.ProjectName AS Title, v.Status, v.CustomerNotes AS Detail,
+      q(`SELECT 'visit' AS Kind, v.Id, ${utcAtSql("v.CreatedAt")} AS At, u.name AS ByName, v.ProjectName AS Title, v.Status, v.CustomerNotes AS Detail,
            v.PreferredDate AS DueDate, v.PreferredTime AS DueTime, ex.name AS ForName
          FROM dbo.SaSiteVisit v LEFT JOIN dbo.Users u ON u.id = v.CreatedBy LEFT JOIN dbo.Users ex ON ex.id = v.ExecutiveId
          WHERE v.LeadId = @id AND v.IsActive = 1`),
-      q(`SELECT 'task' AS Kind, t.Id, t.CreatedAt AS At, u.name AS ByName, t.Title, t.Status, t.Description AS Detail, t.DueDate, f.name AS ForName
+      q(`SELECT 'task' AS Kind, t.Id, ${utcAtSql("t.CreatedAt")} AS At, u.name AS ByName, t.Title, t.Status, t.Description AS Detail, t.DueDate, f.name AS ForName
          FROM dbo.SaLeadTask t LEFT JOIN dbo.Users u ON u.id = t.CreatedBy LEFT JOIN dbo.Users f ON f.id = t.AssignedTo WHERE t.LeadId = @id`),
-      q(`SELECT 'given' AS Kind, d.Id, d.DistributedAt AS At, u.name AS ByName, t.name AS ForName
+      q(`SELECT 'given' AS Kind, d.Id, ${utcAtSql("d.DistributedAt")} AS At, u.name AS ByName, t.name AS ForName
          FROM dbo.SaLeadDistribution d LEFT JOIN dbo.Users u ON u.id = d.DistributedBy LEFT JOIN dbo.Users t ON t.id = d.ToUserId WHERE d.LeadId = @id`),
-      q(`SELECT 'change' AS Kind, x.Id, x.ChangedAt AS At, u.name AS ByName, x.Field, ${named("x.OldValue")} AS OldValue, ${named("x.NewValue")} AS NewValue
+      q(`SELECT 'change' AS Kind, x.Id, ${utcAtSql("x.ChangedAt")} AS At, u.name AS ByName, x.Field, ${named("x.OldValue")} AS OldValue, ${named("x.NewValue")} AS NewValue
          FROM dbo.SaLeadAudit x LEFT JOIN dbo.Users u ON u.id = x.ChangedBy WHERE x.LeadId = @id`),
     ]);
     res.json([...activities, ...visits, ...tasks, ...given, ...changes].sort((a, b) => new Date(b.At) - new Date(a.At)));
@@ -443,6 +657,177 @@ router.get("/:id/audit", requirePageRight("sa-leads", "view"), async (req, res) 
 // A lead/enquiry is a permanent record — editable, never deletable, even by
 // admins. Route kept (rather than removed) so any existing caller gets a
 // clear, explicit rejection instead of a 404.
+// The lead, if this person may open its page: theirs, their team's, or one they were given a visit or task on.
+async function openLead(pool, req, id) {
+  const r = pool.request().input("id", sql.Int, id);
+  const scope = applyHelperScope(r, req);
+  return (await r.query(`SELECT l.Id, l.Status, l.BhkPreference, l.BudgetMax, l.CrmApplicationId, l.CrmBookingId FROM dbo.SaLead l WHERE l.Id = @id AND l.IsActive = 1 AND ${scope}`)).recordset[0];
+}
+const NOT_YOURS = "This lead was not found among your team's leads: it may have been deleted, or it belongs to another team.";
+
+// GET /:id/journey — everything the lead's page shows beyond the lead itself: when it reached each stage, what was
+// learnt while selling, what comes next, and how the sale goes on in CRM.
+router.get("/:id/journey", requirePageRight("sa-leads", "view"), async (req, res) => {
+  try {
+    const pool = getPool();
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
+    const lead = await openLead(pool, req, id);
+    if (!lead) return res.status(404).json({ error: NOT_YOURS });
+    const inCrm = lead.Status === SA_LEAD_CONVERTED || !!(lead.CrmApplicationId || lead.CrmBookingId);
+    // Amounts follow each person's own CRM rights; the rest see how far it has come.
+    const seesMoney = inCrm && (await hasAnyPageAction(req, "crm-bookings", ["view"]));
+    const q = (text) => pool.request().input("id", sql.Int, id).input("me", sql.Int, actorId(req)).query(text).then((r) => r.recordset);
+    const placeReq = pool.request().input("id", sql.Int, id);
+    const mine = applyLeadScope(placeReq, req, "l");
+    const [stages, units, people, concerns, visits, tasks, figures, said, crm, place] = await Promise.all([
+      // The date noted when the stage changed, else the first thing that shows it was reached (older leads).
+      q(`SELECT ${["New", "Assigned", "Contacted", "FollowUp", "VisitScheduled", "Visited", "Converted", "Booking", "Lost"].map((s) => `${utcAtSql(`j.${s}`)} AS ${s}`).join(", ")} FROM (SELECT l.CreatedAt AS New,
+           ISNULL(a.Assigned, (SELECT MIN(DistributedAt) FROM dbo.SaLeadDistribution WHERE LeadId = l.Id)) AS Assigned,
+           ISNULL(a.Contacted, (SELECT MIN(CreatedAt) FROM dbo.SaLeadActivity WHERE LeadId = l.Id AND ActivityType IN ('Call', 'Meeting', 'SiteVisit'))) AS Contacted,
+           a.FollowUp,
+           ISNULL(a.VisitScheduled, (SELECT MIN(CreatedAt) FROM dbo.SaSiteVisit WHERE LeadId = l.Id AND IsActive = 1)) AS VisitScheduled,
+           ISNULL(a.Visited, (SELECT MIN(ISNULL(UpdatedAt, CreatedAt)) FROM dbo.SaSiteVisit WHERE LeadId = l.Id AND IsActive = 1 AND Status = 'Completed')) AS Visited,
+           ISNULL(a.Converted, (SELECT CreatedAt FROM dbo.CrmApplication WHERE Id = l.CrmApplicationId)) AS Converted,
+           (SELECT CreatedAt FROM dbo.CrmBooking WHERE Id = l.CrmBookingId) AS Booking, a.Lost
+         FROM dbo.SaLead l
+         OUTER APPLY (SELECT ${["Assigned", "Contacted", "FollowUp", "VisitScheduled", "Visited", "Converted", "Lost"].map((s) => `MAX(CASE WHEN x.NewValue = '${s}' THEN x.ChangedAt END) AS ${s}`).join(", ")}
+           FROM dbo.SaLeadAudit x WHERE x.LeadId = l.Id AND x.Field = 'Status') a
+         WHERE l.Id = @id) j`),
+      q(`SELECT s.Id, s.UnitId, s.ShownOn, s.Reaction, s.OfferedPrice, s.Remarks, u.UnitName, u.FloorNo, u.UnitType, u.AreaSqFt, blk.BlockName, pr.name AS ProjectName,
+           CASE WHEN own.Id IS NOT NULL THEN 'Booked' WHEN ${FREE_UNIT_SQL} THEN 'Free' ELSE 'Gone' END AS Availability
+         FROM dbo.SaLeadUnit s JOIN dbo.UnitMaster u ON u.Id = s.UnitId
+         LEFT JOIN dbo.BlockMaster blk ON blk.Id = u.BlockId LEFT JOIN dbo.enterprise pr ON pr.id = u.ProjectId
+         LEFT JOIN dbo.CrmBooking own ON own.Id = (SELECT CrmBookingId FROM dbo.SaLead WHERE Id = @id) AND own.UnitId = u.Id
+         WHERE s.LeadId = @id AND s.IsActive = 1 ORDER BY ISNULL(s.ShownOn, ${indiaDaySql("s.CreatedAt")}) DESC, s.Id DESC`),
+      q("SELECT Id, Name, Relation, Mobile, VisitedOn FROM dbo.SaLeadPerson WHERE LeadId = @id AND IsActive = 1 ORDER BY Id"),
+      q("SELECT Id, Concern, SettledOn, CreatedAt FROM dbo.SaLeadConcern WHERE LeadId = @id AND IsActive = 1 ORDER BY CASE WHEN SettledOn IS NULL THEN 0 ELSE 1 END, Id"),
+      q(`SELECT v.Id, v.ProjectName, v.PreferredDate, v.PreferredTime, v.PickupRequired, v.CustomerNotes, v.Status, ex.name AS ExecutiveName
+         FROM dbo.SaSiteVisit v LEFT JOIN dbo.Users ex ON ex.id = v.ExecutiveId WHERE v.LeadId = @id AND ${openVisitSql("v.")} ORDER BY v.PreferredDate, v.PreferredTime`),
+      q(`SELECT t.Id, t.Title, t.DueDate, t.Priority, u.name AS AssignedToName FROM dbo.SaLeadTask t LEFT JOIN dbo.Users u ON u.id = t.AssignedTo
+         WHERE t.LeadId = @id AND t.Status NOT IN ('Done', 'Cancelled') ORDER BY CASE WHEN t.DueDate IS NULL THEN 1 ELSE 0 END, t.DueDate`),
+      q(`SELECT
+           (SELECT COUNT(*) FROM dbo.SaLeadActivity WHERE LeadId = @id AND ActivityType = 'Call') AS Calls,
+           (SELECT COUNT(*) FROM dbo.SaLeadActivity WHERE LeadId = @id AND ActivityType = 'Call' AND ISNULL(Outcome, '') NOT IN ${MISSED_CALLS_SQL}) AS Answered,
+           (SELECT COUNT(*) FROM dbo.SaSiteVisit WHERE LeadId = @id AND IsActive = 1 AND Status = 'Completed') AS VisitsDone`),
+      q(`SELECT TOP 1 a.Summary, a.Outcome, ${utcAtSql("a.CreatedAt")} AS CreatedAt, u.name AS ByName FROM dbo.SaLeadActivity a LEFT JOIN dbo.Users u ON u.id = a.CreatedBy
+         WHERE a.LeadId = @id AND a.ActivityType IN ('Call', 'Meeting', 'SiteVisit') AND ISNULL(a.Outcome, '') NOT IN ${MISSED_CALLS_SQL} AND ISNULL(a.Summary, '') <> '' ORDER BY a.CreatedAt DESC`),
+      !inCrm ? [] : q(`SELECT a.Id AS ApplicationId, a.ApplicationNo, a.Status AS ApplicationStatus, a.CreatedAt AS AppliedAt,
+           b.Id AS BookingId, b.BookingNo, b.BookingDate, b.Status AS BookingStatus, b.WorkflowStage, b.RejectedFromStage, b.StageRemarks,
+           b.ProjectName, b.BlockName, b.UnitNo, CASE WHEN p.Received > 0 THEN 1 ELSE 0 END AS MoneyReceived
+           ${seesMoney ? ", ISNULL(b.GrandTotal, b.TotalValue) AS BookingValue, p.Received" : ""}
+         FROM dbo.SaLead l LEFT JOIN dbo.CrmApplication a ON a.Id = l.CrmApplicationId LEFT JOIN dbo.CrmBooking b ON b.Id = l.CrmBookingId
+         OUTER APPLY (SELECT ${bookingReceivedSql("b.")} AS Received) p WHERE l.Id = @id`),
+      // Where it stands among this person's open leads, in the order All Leads lists them.
+      placeReq.query(`SELECT * FROM (
+           SELECT l.Id, ROW_NUMBER() OVER (ORDER BY l.CreatedAt DESC, l.Id DESC) AS Position, COUNT(*) OVER () AS Total,
+             LAG(l.Id) OVER (ORDER BY l.CreatedAt DESC, l.Id DESC) AS PrevId, LEAD(l.Id) OVER (ORDER BY l.CreatedAt DESC, l.Id DESC) AS NextId
+           FROM dbo.SaLead l WHERE l.IsActive = 1 AND l.Status NOT IN ${CLOSED_LEAD_SQL} AND ${mine}) x WHERE x.Id = @id`).then((r) => r.recordset),
+    ]);
+    res.json({
+      stages: stages[0] ?? {}, units, people, concerns, visits, tasks, figures: figures[0] ?? {}, said: said[0] ?? null,
+      crm: inCrm ? crm[0] ?? {} : null, place: place[0] ?? null, lostReasons: LOST_REASONS,
+    });
+  } catch (e) {
+    console.error("[sa-leads] GET /:id/journey error:", e.message);
+    res.status(500).json({ error: "Couldn't load the lead." });
+  }
+});
+
+// GET /:id/free-units?q= — units that can still be sold and suit this lead, or that match the typed words. Under the
+// lead's own right: a salesperson works from here and holds no Unit Matrix right.
+router.get("/:id/free-units", requirePageRight("sa-leads", "view"), async (req, res) => {
+  try {
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "Invalid id" });
+    const lead = await openLead(getPool(), req, id);
+    if (!lead) return res.status(404).json({ error: NOT_YOURS });
+    const q = String(req.query.q || "").trim();
+    res.json((await findFreeUnits(req.projectScope, { bhk: lead.BhkPreference, budget: lead.BudgetMax, q, top: q ? 20 : 6 })) ?? { total: 0, units: [] });
+  } catch (e) {
+    console.error("[sa-leads] GET /:id/free-units error:", e.message);
+    res.status(500).json({ error: "Couldn't load the units." });
+  }
+});
+
+// What is learnt while selling: units shown, who decides, what holds the customer back. One set of routes for the three.
+const textUpTo = (max) => ({ type: sql.NVarChar(max), read: (v) => ({ value: String(v ?? "").trim().slice(0, max) || null }) });
+const date = { type: sql.Date, read: (v) => (!v ? { value: null } : Number.isNaN(Date.parse(v)) ? { error: "Choose a valid date" } : { value: v }) };
+const LEARNT = {
+  units: {
+    table: "SaLeadUnit", field: "UnitShown", need: "UnitId", needText: "Choose the unit",
+    columns: {
+      UnitId: { type: sql.Int, fixed: true, read: (v) => ({ value: parseId(v) }) },
+      ShownOn: date,
+      Reaction: { type: sql.NVarChar(20), read: (v) => (v && !UNIT_REACTIONS.includes(v) ? { error: "Choose what the customer thought from the list" } : { value: v || null }) },
+      OfferedPrice: { type: sql.Decimal(18, 2), read: (v) => (v === "" || v == null ? { value: null } : Number(v) > 0 && Number(v) < 1e13 ? { value: Number(v) } : { error: "Enter a price above 0" }) },
+      Remarks: textUpTo(500),
+    },
+    label: "(SELECT CONCAT(u.UnitName, N' · ' + CASE r.Reaction WHEN 'NotLiked' THEN 'Not liked' ELSE r.Reaction END, CASE WHEN r.OfferedPrice IS NOT NULL THEN CONCAT(N' · ₹', FORMAT(r.OfferedPrice, 'N0', 'en-IN')) END) FROM dbo.UnitMaster u WHERE u.Id = r.UnitId)",
+  },
+  people: {
+    table: "SaLeadPerson", field: "WhoDecides", need: "Name", needText: "Enter the person's name",
+    columns: { Name: textUpTo(200), Relation: textUpTo(50), Mobile: { type: sql.NVarChar(20), read: (v) => (v ? normalizeMobile(v) : { value: null }) }, VisitedOn: date },
+    label: "CONCAT(r.Name, CASE WHEN r.Relation IS NOT NULL THEN CONCAT(' (', r.Relation, ')') END, CASE WHEN r.VisitedOn IS NOT NULL THEN N' · visited' END)",
+  },
+  concerns: {
+    table: "SaLeadConcern", field: "HoldingBack", need: "Concern", needText: "Enter what is holding the customer back",
+    columns: { Concern: textUpTo(300), SettledOn: date },
+    label: "CONCAT(r.Concern, CASE WHEN r.SettledOn IS NOT NULL THEN N' · settled' ELSE N' · open' END)",
+  },
+};
+
+async function saveLearnt(req, res) {
+  const kind = Object.hasOwn(LEARNT, req.params.kind) ? LEARNT[req.params.kind] : null;
+  if (!kind) return res.status(404).json({ error: "Not found" });
+  try {
+    const pool = getPool();
+    const id = parseId(req.params.id);
+    const rowId = req.params.rowId === undefined ? null : parseId(req.params.rowId);
+    if (id === null || (req.params.rowId !== undefined && rowId === null)) return res.status(400).json({ error: "Invalid id" });
+    if (!(await openLead(pool, req, id))) return res.status(404).json({ error: NOT_YOURS });
+
+    const r = pool.request().input("id", sql.Int, id).input("row", sql.Int, rowId).input("by", sql.Int, actorId(req)).input("field", sql.NVarChar(50), kind.field);
+    const removing = req.method === "DELETE";
+    const sent = [];
+    if (!removing) {
+      for (const [name, col] of Object.entries(kind.columns)) {
+        if (req.body?.[name] === undefined || (rowId && col.fixed)) continue;
+        const v = col.read(req.body[name]);
+        if (v.error) return res.status(400).json({ error: v.error });
+        r.input(name, col.type, v.value ?? null);
+        sent.push(name);
+        if (name === kind.need && !v.value) return res.status(400).json({ error: kind.needText });
+      }
+      if (!rowId && !sent.includes(kind.need)) return res.status(400).json({ error: kind.needText });
+      if (!sent.length) return res.status(400).json({ error: "Nothing to save" });
+      if (!rowId && kind === LEARNT.units) {
+        const unit = await pool.request().input("u", sql.Int, parseId(req.body.UnitId)).query(`SELECT u.Id FROM dbo.UnitMaster u WHERE u.Id = @u AND u.IsActive = 1${projectPredicate(req.projectScope, "u.ProjectId")}`);
+        if (!unit.recordset.length) return res.status(400).json({ error: kind.needText });
+      }
+    }
+    const now = `(SELECT LEFT(${kind.label}, 500) FROM dbo.${kind.table} r WHERE r.Id = @row)`;
+    const saved = await r.query(`
+      DECLARE @before NVARCHAR(500) = ${now}, @n INT;
+      ${rowId === null
+        ? `INSERT INTO dbo.${kind.table} (LeadId, CreatedBy, ${sent.join(", ")}) VALUES (@id, @by, ${sent.map((n) => `@${n}`).join(", ")});
+      SET @n = @@ROWCOUNT; SET @row = SCOPE_IDENTITY();`
+        : `UPDATE dbo.${kind.table} SET ${removing ? "IsActive = 0" : sent.map((n) => `${n} = @${n}`).join(", ")}, UpdatedBy = @by, UpdatedAt = SYSDATETIME() WHERE Id = @row AND LeadId = @id AND IsActive = 1;
+      SET @n = @@ROWCOUNT;`}
+      IF @n > 0 INSERT INTO dbo.SaLeadAudit (LeadId, Field, OldValue, NewValue, ChangedBy) VALUES (@id, @field, @before, ${removing ? "NULL" : now}, @by);
+      SELECT @n AS Saved, @row AS Id;`);
+    if (!saved.recordset?.[0]?.Saved) return res.status(404).json({ error: "This was already removed. Refresh the page." });
+    res.status(rowId === null ? 201 : 200).json({ success: true, Id: saved.recordset[0].Id });
+  } catch (e) {
+    if (e.number === 2601 || e.number === 2627) return res.status(409).json({ error: "This unit is already in the list." });
+    console.error("[sa-leads] save learnt error:", e.message);
+    res.status(500).json({ error: "Couldn't save." });
+  }
+}
+router.post("/:id/learnt/:kind", requirePageRight("sa-leads", "edit"), saveLearnt);
+router.put("/:id/learnt/:kind/:rowId", requirePageRight("sa-leads", "edit"), saveLearnt);
+router.delete("/:id/learnt/:kind/:rowId", requirePageRight("sa-leads", "edit"), saveLearnt);
+
 router.delete("/:id", requirePageRight("sa-leads", "view"), async (req, res) => {
   res.status(403).json({ error: "Leads cannot be deleted — this is a permanent record. Edit its status/classification instead." });
 });

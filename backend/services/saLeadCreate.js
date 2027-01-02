@@ -18,7 +18,7 @@ const { validateSourceChain } = require("./sourceChain");
 const { welcomeLead, alertAssignedMany } = require("./saMessaging");
 const { emitNotification } = require("./notify");
 const { autoDistribute } = require("./saDistributionEngine");
-const { SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
+const { INDIA_TODAY_SQL, SA_LEAD_BOOKED, SA_LEAD_CONVERTED } = require("../constants/saStatuses");
 
 /** Leads that arrived by themselves: given to a team lead and then a salesperson at once, where the rules say so. */
 async function distributeArrivals(pool, leadIds) {
@@ -41,7 +41,7 @@ async function noteRepeatEnquiry(pool, leadId, via, remarks, actor) {
     .input("cb", sql.Int, actor)
     .query(`
       INSERT INTO dbo.SaLeadActivity (LeadId, ActivityType, Direction, Outcome, Summary, NextFollowupDate, CreatedBy)
-      VALUES (@lid, 'Note', 'Inbound', 'Enquired again', @summary, CAST(SYSDATETIME() AS DATE), @cb);
+      VALUES (@lid, 'Note', 'Inbound', 'Enquired again', @summary, ${INDIA_TODAY_SQL}, @cb);
       INSERT INTO dbo.SaLeadAudit (LeadId, Field, OldValue, NewValue, ChangedBy)
       SELECT Id, 'Status', 'Lost', ${reopened}, @cb FROM dbo.SaLead WHERE Id = @lid AND Status = 'Lost';
       UPDATE dbo.SaLead SET LastActivityAt = SYSDATETIME(), Status = CASE WHEN Status = 'Lost' THEN ${reopened} ELSE Status END
@@ -147,7 +147,7 @@ async function createLead(pool, input, actor, { welcome = true, dryRun = false, 
         VALUES
           (@uid, @cn, @mob, @alt, @em, @pid, @cid, @aid,
            @adsetId, @extCampaignId, @extAdSetId, @extAdId,
-           ISNULL(@dg, CAST(SYSDATETIME() AS DATE)), @rem, @st, @cl,
+           ISNULL(@dg, ${INDIA_TODAY_SQL}), @rem, @st, @cl,
            @tl, @sp, @srcType, @cpid, @bmin, @bmax, @ptype, @bhk, @loc, @timeline,
            @externalLeadId, @leadFormName, @sourceCampaignName, @sourceAdName,
            @sourcePlacement, @leadCaptureUrl, @utmSource, @utmMedium, @utmCampaign,

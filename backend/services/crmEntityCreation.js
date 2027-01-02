@@ -19,6 +19,8 @@ const { guardAndConvertHold, assertEntityNotTaken, findActiveHold, placeHoldIfNe
 const { rollupBookingTotals, applyAddParking } = require("../routes/crmParking");
 const { recalculateRemainingMilestones, syncParkingPaymentStatus } = require("./crmWorkflowGuards");
 const { ensureBrokerForChannelPartner } = require("./channelPartnerBrokerBridge");
+const { openLeadOfCustomer, markLeadBooked } = require("./saHandoff");
+const { leadApplicationSql, indiaAtSql } = require("../constants/saStatuses");
 
 const SOURCE_TYPES = ["Ad", "WalkIn", "Referral", "PortalInquiry", "ColdCall", "Website", "EventLead", "Other"];
 
@@ -192,41 +194,43 @@ async function findOrCreateCustomer(pool, { name, mobile, altMobile, email, lead
 // the moment of conversion, so this has to run at creation time to reflect
 // whatever history has accumulated since. Prepends to any Notes text staff
 // already typed on the New Application form, rather than overwriting it.
+// Times as India reads them, whatever clock the server runs on: "31 Dec 2026, 3:08 PM".
+const NOTE_TIME_SQL = (column) => `FORMAT(${indiaAtSql(column)}, 'd MMM yyyy, h:mm tt', 'en-US')`;
 async function appendLeadHandoffNotes(pool, leadId, lead, existingNotes) {
   const callsResult = await pool.request()
     .input("lid", sql.Int, leadId)
     .query(`
-      SELECT Outcome, Remarks, Classification, CallTime, DurationSeconds
+      SELECT Outcome, Remarks, Classification, ${NOTE_TIME_SQL("CallTime")} AS CallTime, DurationSeconds
       FROM dbo.SaInquiryCall
       WHERE LeadId = @lid
       ORDER BY CallTime ASC
     `);
   const callNotes = callsResult.recordset.map((c, i) =>
-    `[Call ${i + 1}] ${c.CallTime ? String(c.CallTime).slice(0, 16) : ""} | ${c.Outcome || ""} | ${c.Classification || ""} | ${c.DurationSeconds || 0}s\n${c.Remarks || ""}`
+    `[Call ${i + 1}] ${c.CallTime || ""} | ${c.Outcome || ""} | ${c.Classification || ""} | ${c.DurationSeconds || 0}s\n${c.Remarks || ""}`
   ).join("\n---\n");
 
   const visitResult = await pool.request()
     .input("lid", sql.Int, leadId)
     .query(`
-      SELECT ProjectName, PreferredDate, Status, CustomerNotes
+      SELECT ProjectName, FORMAT(PreferredDate, 'd MMM yyyy', 'en-US') AS PreferredDate, Status, CustomerNotes
       FROM dbo.SaSiteVisit
       WHERE LeadId = @lid AND IsActive = 1
       ORDER BY CreatedAt DESC
     `);
   const visitNotes = visitResult.recordset.map((v) =>
-    `[Visit] ${v.ProjectName || ""} | ${v.PreferredDate ? String(v.PreferredDate).slice(0, 10) : ""} | ${v.Status}\n${v.CustomerNotes || ""}`
+    `[Visit] ${v.ProjectName || ""} | ${v.PreferredDate || ""} | ${v.Status}\n${v.CustomerNotes || ""}`
   ).join("\n");
 
   const activityResult = await pool.request()
     .input("lid", sql.Int, leadId)
     .query(`
-      SELECT TOP 30 ActivityType, Direction, Outcome, Summary, CreatedAt
-      FROM dbo.SaLeadActivity
-      WHERE LeadId = @lid
-      ORDER BY CreatedAt ASC
+      SELECT TOP 30 ActivityType, Direction, Outcome, Summary, ${NOTE_TIME_SQL("a.CreatedAt")} AS CreatedAt
+      FROM dbo.SaLeadActivity a
+      WHERE a.LeadId = @lid
+      ORDER BY a.CreatedAt ASC
     `);
   const activityNotes = activityResult.recordset.map((a) =>
-    `[${a.ActivityType}${a.Direction ? `/${a.Direction}` : ""}] ${a.CreatedAt ? String(a.CreatedAt).slice(0, 16) : ""}${a.Outcome ? ` | ${a.Outcome}` : ""}\n${a.Summary || ""}`
+    `[${a.ActivityType}${a.Direction ? `/${a.Direction}` : ""}] ${a.CreatedAt || ""}${a.Outcome ? ` | ${a.Outcome}` : ""}\n${a.Summary || ""}`
   ).join("\n---\n");
 
   const leadHistory = [
@@ -257,6 +261,10 @@ async function createCrmApplicationRecord(pool, b, actorUserId) {
   if (b.Source && !SOURCE_TYPES.includes(b.Source))
     throw new CrmCreationError(`Invalid Source. Must be one of: ${SOURCE_TYPES.join(", ")}`);
 
+  // Staff pick the customer, not the lead: the lead the customer was made from comes with them. A caller that must not
+  // take it (a unit change, whose sale already has its lead) sends LeadId null.
+  if (b.LeadId === undefined && b.CustomerId) b.LeadId = await openLeadOfCustomer(pool, parseInt(b.CustomerId, 10));
+
   let prefill = {};
   if (b.LeadId) {
     const lr = await pool.request()
@@ -265,12 +273,12 @@ async function createCrmApplicationRecord(pool, b, actorUserId) {
         SELECT CustomerName, Mobile, AltMobile, Email,
                PropertyType, BhkPreference, PreferredLocation,
                SourceType, PlatformId, CampaignId, AdId, ChannelPartnerId,
-               Status, CrmApplicationId
-        FROM dbo.SaLead WHERE Id = @lid
+               Status, CASE WHEN EXISTS (SELECT 1 ${leadApplicationSql()}) THEN 1 ELSE 0 END AS InUse
+        FROM dbo.SaLead l WHERE l.Id = @lid
       `);
     prefill = lr.recordset[0] || {};
     if (!lr.recordset.length) throw new CrmCreationError("Selected lead does not exist");
-    if (prefill.CrmApplicationId) throw new CrmCreationError("This lead has already been used for another application", 409);
+    if (prefill.InUse) throw new CrmCreationError("This lead has already been used for another application", 409);
     if (prefill.Status !== "Converted") {
       throw new CrmCreationError(`This lead isn't converted yet (status: ${prefill.Status}) — only converted leads can be used to start an application`);
     }
@@ -511,9 +519,7 @@ async function createCrmApplicationRecord(pool, b, actorUserId) {
   // Create-Booking button's own comment) — this was the missing half.
   await logStatusChange(pool, applicationId, null, "Draft", "Manual", "Application created", actorUserId);
 
-  // Stamp the reverse FK so this lead drops out of the "available" pool —
-  // CrmApplicationId being set is the sole "already used" signal (Status
-  // stays 'Converted' permanently, it doesn't change again here).
+  // The lead's own link to its application (its page in Sales Automation reads it).
   if (b.LeadId) {
     await pool.request()
       .input("lid", sql.Int, parseInt(b.LeadId))
@@ -1310,6 +1316,7 @@ async function createCrmBookingRecord(pool, b, actorUserId) {
       await generateMilestonesForBooking(tx, bookingId, total, effectivePaymentPlanId, b.BookingDate, actorUserId, bookingAmount);
     }
 
+    await markLeadBooked(tx, parseInt(b.ApplicationId, 10), bookingId);
     await tx.commit();
   } catch (e) {
     await tx.rollback().catch(() => {});

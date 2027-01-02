@@ -267,6 +267,8 @@ interface MasterPageProps {
       /** Span both columns of the view modal (for wide content such as a photo or a map). */
       wide?: boolean;
     }[];
+    /** A different field list for some rows (e.g. a repeating task among one-off ones); falls back to `fields`. */
+    fieldsFor?: (row: RecordWithId) => { key: string; label: string; mono?: boolean; render?: (value: unknown, row: RecordWithId) => React.ReactNode; wide?: boolean }[] | null | undefined;
   };
   /**
    * When provided, a Print button appears per row. Called with the row record
@@ -274,6 +276,8 @@ interface MasterPageProps {
    */
   onPrint?: (row: RecordWithId) => void;
   rowActions?: (row: RecordWithId, data: RecordWithId[]) => React.ReactNode;
+  /** Keep the Actions column in view while a wide table scrolls sideways under it. */
+  pinActions?: boolean;
   /** Clicking a row (outside its buttons, links and inputs) calls this, e.g. to show the row's details. */
   onRowClick?: (row: RecordWithId) => void;
   /** Extra classes for a row, e.g. a tint by status. */
@@ -310,6 +314,9 @@ interface MasterPageProps {
    * passed; has no effect on its own on the Edit button.
    */
   isDeleteLocked?: (row: RecordWithId) => string | null | undefined;
+  /** Rows whose edit and delete come from rowActions instead (a different kind of record in the same list): the
+   *  standard Edit and Delete keys are left off those rows rather than shown greyed out. */
+  ownRowButtons?: (row: RecordWithId) => boolean;
   /** Form field grid columns at the md breakpoint. Defaults to 2. */
   gridCols?: 2 | 3;
   /**
@@ -326,6 +333,11 @@ interface MasterPageProps {
    * (existing always-open behavior, unchanged for every other page).
    */
   collapsibleAddForm?: boolean;
+  /**
+   * For a page that shows the form only when asked (with `hideTable`): called after a save, on Cancel, and by the
+   * Close button this puts in the form's header.
+   */
+  onFormClose?: () => void;
   /** Label of the button that opens a collapsed add form (default "New Entry"). */
   addButtonLabel?: string;
   /** Word before the title on the new-record form ("Add" by default; Legal uses "New"). */
@@ -370,8 +382,10 @@ export const MasterPage: React.FC<MasterPageProps> = ({
   exportConfig,
   hideTable,
   viewConfig,
+  ownRowButtons,
   onPrint,
   rowActions,
+  pinActions = false,
   onRowClick,
   rowClassName,
   canCreate = true,
@@ -384,6 +398,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
   isEditLocked,
   isDeleteLocked,
   collapsibleAddForm = false,
+  onFormClose,
   addButtonLabel = "New Entry",
   addWord = "Add",
   statusTabs = false,
@@ -612,6 +627,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
         toast.success(`${title.replace(/ Master$/, "")} updated`);
         setForm({ ...getDefaults(fields), ...(externalFormPatch ?? {}) });
         if (collapsibleAddForm) setFormOpen(false);
+        onFormClose?.();
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : "Failed to save. Please try again.",
@@ -642,6 +658,11 @@ export const MasterPage: React.FC<MasterPageProps> = ({
             : {}),
         });
         if (collapsibleAddForm) setFormOpen(false);
+        if (onFormClose) {
+          // Gone from the page before the draft effect below could clear it.
+          try { localStorage.removeItem(draftKey); } catch { /* no storage, no draft */ }
+          onFormClose();
+        }
       } catch (err) {
         toast.error(
           err instanceof Error ? err.message : "Failed to save. Please try again.",
@@ -704,6 +725,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
     setEditingId(null);
     setErrors({});
     if (collapsibleAddForm) setFormOpen(false);
+    if (editingId !== null) onFormClose?.();
   };
 
   const defaults = { ...getDefaults(fields), ...(externalFormPatch ?? {}) };
@@ -832,6 +854,11 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                     : "Fill in the details to create a new record."}
             </p>
           </div>
+          {onFormClose && (
+            <button type="button" onClick={onFormClose} className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-heading font-semibold border border-border text-muted-foreground hover:bg-muted hover:text-foreground">
+              <X size={12} /> Close
+            </button>
+          )}
           {collapsibleAddForm && editingId === null && (
             <button
               onClick={() => setFormOpen((v) => !v)}
@@ -1272,7 +1299,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                       </th>
                     );
                   })}
-                  <th className="px-4 py-3 text-right text-[0.625rem] font-heading uppercase tracking-widest text-muted-foreground">
+                  <th className={`${pinActions ? "sticky right-0 z-10 bg-card px-2 sm:px-4" : "px-4"} py-3 text-right text-[0.625rem] font-heading uppercase tracking-widest text-muted-foreground`}>
                     Actions
                   </th>
                 </tr>
@@ -1354,7 +1381,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                           )}
                         </td>
                       ))}
-                      <td className="px-4 py-3">
+                      <td className={pinActions ? "sticky right-0 z-10 bg-card px-2 sm:px-4 py-3" : "px-4 py-3"}>
                         <div className="flex items-center justify-end gap-1">
                           {deleteConfirmId === row._id ? (
                             <>
@@ -1397,7 +1424,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                                 </button>
                               )}
                               {rowActions?.(row, data)}
-                              {canEdit && (
+                              {canEdit && !ownRowButtons?.(row) && (
                                 (lockReason || editOnlyLockReason || pendingLockReason) ? (
                                   <button
                                     disabled
@@ -1416,7 +1443,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                                   </button>
                                 )
                               )}
-                              {canDelete && (
+                              {canDelete && !ownRowButtons?.(row) && (
                                 (lockReason || deleteOnlyLockReason || pendingLockReason) ? (
                                   <button
                                     disabled
@@ -1477,10 +1504,10 @@ export const MasterPage: React.FC<MasterPageProps> = ({
           open={!!viewRow}
           onOpenChange={(open) => !open && setViewRow(null)}
         >
-          <DialogContent className={sx("max-w-lg", "sheet-frame max-w-lg")} style={sheet ? { margin: 0 } : undefined}>
+          <DialogContent className={sx("max-w-lg", "sheet-frame max-w-2xl p-8")} style={sheet ? { margin: 0 } : undefined}>
             <DialogHeader>
               {sheet ? (
-                <div className="pb-3" style={{ borderBottom: RULE }}>
+                <div className="pb-4" style={{ borderBottom: RULE }}>
                   <p className="font-heading text-[0.625rem] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{title}</p>
                   <DialogTitle className="font-heading text-lg font-bold tracking-tight mt-1">{viewConfig.title}</DialogTitle>
                 </div>
@@ -1491,8 +1518,8 @@ export const MasterPage: React.FC<MasterPageProps> = ({
               )}
             </DialogHeader>
             {viewRow && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 pt-1">
-                {viewConfig.fields.map(({ key, label, mono, render, wide }) => {
+              <div className={sx("grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 pt-1", "grid grid-cols-1 sm:grid-cols-2 gap-x-12 gap-y-6 pt-4")}>
+                {(viewConfig.fieldsFor?.(viewRow) ?? viewConfig.fields).map(({ key, label, mono, render, wide }) => {
                   const val = viewRow[key];
                   const display =
                     typeof val === "boolean"
@@ -1504,7 +1531,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                         : "—";
                   return (
                     <div key={key} className={wide ? "sm:col-span-2" : undefined}>
-                      <p className={sx("text-[0.625rem] uppercase tracking-widest font-heading text-muted-foreground mb-0.5", "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mb-1")}>
+                      <p className={sx("text-[0.625rem] uppercase tracking-widest font-heading text-muted-foreground mb-0.5", "font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mb-1.5")}>
                         {label}
                       </p>
                       {render ? (
@@ -1521,7 +1548,7 @@ export const MasterPage: React.FC<MasterPageProps> = ({
                 })}
               </div>
             )}
-            <div className={sx("flex justify-end gap-2 pt-2 border-t border-border mt-2", "flex justify-end gap-2 pt-3 mt-3")} style={sheet ? { borderTop: RULE } : undefined}>
+            <div className={sx("flex justify-end gap-2 pt-2 border-t border-border mt-2", "flex justify-end gap-2 pt-4 mt-5")} style={sheet ? { borderTop: RULE } : undefined}>
               {onPrint && viewRow && (
                 <button
                   onClick={() => {

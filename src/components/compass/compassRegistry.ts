@@ -169,7 +169,7 @@ function collect(src: ModuleSource, isAdminTier: boolean, isSuperAdmin: boolean)
   };
 
   for (const item of src.nav({ isAdminTier, isSuperAdmin })) {
-    push(item.path, item.label, { pageKey: item.pageKey, isDashboard: item.isDashboard });
+    push(item.path, item.label, { group: item.heading, pageKey: item.pageKey, isDashboard: item.isDashboard });
     for (const c of item.children ?? []) {
       push(c.path, c.label, { group: item.label, pageKey: c.pageKey, state: c.state });
     }

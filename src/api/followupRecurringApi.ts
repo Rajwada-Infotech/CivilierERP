@@ -45,6 +45,8 @@ export interface RecurringFollowUp {
   note: string;
   progress: number;
   createdAt: string;
+  /** A live photo was saved with it (GET /followups/:id/photo). */
+  hasPhoto?: boolean;
   /** Set in a task's history (which spans occurrences). */
   periodStart?: string | null;
   periodLabel?: string | null;
@@ -95,9 +97,16 @@ export interface RecurringTask {
   isActive: boolean;
   createdAt: string;
   createdByName: string | null;
+  /** Its own reminder: "HH:mm" (India time) and, for Weekly, 1 = Monday … 7 = Sunday; for Monthly, 1–31. */
+  reminderTime: string | null;
+  reminderDay: number | null;
   counts: { updated: number; notUpdated: number; missing: number; pending: number };
   current: { id: number; status: EntryStatus; label: string } | null;
 }
+
+/** A repeating task's number: RTK + its id to six digits, the same way the database numbers one-off tasks
+ * (TSK000001 from theirs), so every repeating task has one from the moment it exists. */
+export const recurringTaskNo = (id: number) => `RTK${String(id).padStart(6, "0")}`;
 
 export interface TaskInput {
   title: string;
@@ -108,6 +117,8 @@ export interface TaskInput {
   startDate?: string;
   endDate: string | null;
   isActive?: boolean;
+  reminderTime?: string | null;
+  reminderDay?: number | null;
 }
 
 async function json<T>(res: Response, fallback: string): Promise<T> {
@@ -136,9 +147,11 @@ export const reportNotUpdated = async (id: number, reason: string): Promise<void
 const pageQs = (beforeId?: number | null, limit = 50) => `limit=${limit}${beforeId ? `&beforeId=${beforeId}` : ""}`;
 export const getEntryFollowUps = async (entryId: number, beforeId?: number | null): Promise<Page<RecurringFollowUp>> =>
   json(await fetchWithAuth(`${BASE}/entries/${entryId}/followups?${pageQs(beforeId)}`), "Couldn't load the follow-ups");
-export const addFollowUp = async (entryId: number, note: string, progress: number): Promise<void> => {
-  await json(await send(`${BASE}/entries/${entryId}/followups`, "POST", { note, progress }), "Couldn't add the follow-up");
+export const addFollowUp = async (entryId: number, note: string, progress: number, photo: string | null = null): Promise<void> => {
+  await json(await send(`${BASE}/entries/${entryId}/followups`, "POST", { note, progress, photo }), "Couldn't add the follow-up");
 };
+export const getFollowUpPhoto = async (id: number): Promise<string> =>
+  (await json<{ photo: string }>(await fetchWithAuth(`${BASE}/followups/${id}/photo`), "Couldn't load the photo")).photo;
 export const getTaskHistory = async (taskId: number, beforeId?: number | null): Promise<TaskHistory> =>
   json(await fetchWithAuth(`${BASE}/tasks/${taskId}/history?${pageQs(beforeId)}`), "Couldn't load the task's history");
 export const transferTask = async (taskId: number, toUserId: number, reason: string): Promise<void> => {
@@ -159,6 +172,9 @@ export const createRecurringTask = async (t: TaskInput): Promise<{ id: number }>
   json(await send(`${BASE}/tasks`, "POST", t), "Couldn't create the task");
 export const updateRecurringTask = async (id: number, t: TaskInput): Promise<void> => {
   await json(await send(`${BASE}/tasks/${id}`, "PUT", t), "Couldn't save the task");
+};
+export const deleteRecurringTask = async (id: number): Promise<void> => {
+  await json(await fetchWithAuth(`${BASE}/tasks/${id}`, { method: "DELETE" }), "Couldn't delete the task");
 };
 export const getTaskEntries = async (id: number): Promise<RecurringEntry[]> =>
   json(await fetchWithAuth(`${BASE}/tasks/${id}/entries`), "Couldn't load the task's history");

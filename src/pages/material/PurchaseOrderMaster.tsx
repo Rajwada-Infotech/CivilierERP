@@ -33,7 +33,7 @@ const PurchaseOrderMaster: React.FC = () => {
     return (
       <>
         <Breadcrumbs
-          items={["Dashboard", "Material", "Purchase Order Master"]}
+          items={["Dashboard", "Material", "Purchase Order"]}
         />
         <SheetShell
           eyebrow="CivilierERP · Material"
@@ -111,7 +111,7 @@ const PurchaseOrderMaster: React.FC = () => {
         items={[
           "Dashboard",
           "Material",
-          "Purchase Order Master",
+          "Purchase Order",
           viewMode === "create" ? "New" : viewMode === "edit" ? (m.amending ? "Amend" : "Edit") : "View",
         ]}
       />

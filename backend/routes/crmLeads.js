@@ -9,6 +9,7 @@ router.use(apiRateLimit);
 const { getPool } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requireAnyPageRight } = require("../middleware/requirePageRight");
+const { leadApplicationSql } = require("../constants/saStatuses");
 
 router.use(authMiddleware);
 
@@ -25,9 +26,10 @@ router.get("/", requireAnyPageRight(["crm-leads", "crm-customers", "crm-applicat
         cp.LHeadName AS ChannelPartnerName,
         -- "Used" means an active customer carries the lead: the same rule Create Customer refuses on.
         c.Id AS CustomerId, c.CustomerNo, c.CreatedAt AS CustomerCreatedAt,
-        (SELECT COUNT(*) FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id AND a.IsActive = 1) AS ApplicationCount,
-        (SELECT TOP 1 a.Id FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id AND a.IsActive = 1 ORDER BY a.Id DESC) AS LatestApplicationId,
-        (SELECT TOP 1 a.ApplicationNo FROM dbo.CrmApplication a WHERE a.CustomerId = c.Id AND a.IsActive = 1 ORDER BY a.Id DESC) AS LatestApplicationNo
+        -- This lead's own live application. A cancelled one, or another purchase of the customer, leaves it free to start.
+        (SELECT COUNT(*) ${leadApplicationSql()}) AS ApplicationCount,
+        (SELECT TOP 1 a.Id ${leadApplicationSql()} ORDER BY a.Id DESC) AS LatestApplicationId,
+        (SELECT TOP 1 a.ApplicationNo ${leadApplicationSql()} ORDER BY a.Id DESC) AS LatestApplicationNo
       FROM dbo.SaLead l
       LEFT JOIN dbo.Users sp ON sp.id = l.AssignedSalespersonId
       LEFT JOIN dbo.AccountHeadMaster cp ON cp.LHeadId = l.ChannelPartnerId

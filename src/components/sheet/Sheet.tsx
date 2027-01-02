@@ -151,6 +151,8 @@ export const SHEET_FRAME_CSS =
 .sheet-frame table:where(:not(.sheet-grid)) thead tr { background: transparent !important; border-bottom: 1px solid var(--ink) !important; }
 .sheet-frame table:where(:not(.sheet-grid)) thead th { font-family: "Sora", sans-serif; font-weight: 600; font-size: 0.625rem !important; letter-spacing: 0.12em;
   text-transform: uppercase; color: var(--graphite); background: transparent !important; }
+/* A header pinned with sticky keeps a solid ground, or the rows scroll visibly under it. */
+.sheet-frame table:where(:not(.sheet-grid)) thead th.sticky { background: hsl(var(--card)) !important; }
 .sheet-frame table:where(:not(.sheet-grid)) tbody { border: 0; }
 .sheet-frame table:where(:not(.sheet-grid)) tbody tr { background: transparent !important; border-top: 0 !important; border-bottom: 1px solid var(--rule-soft) !important; transition: background-color .15s; }
 .sheet-frame table:where(:not(.sheet-grid)) tbody tr:hover { background: var(--blue-wash) !important; }
