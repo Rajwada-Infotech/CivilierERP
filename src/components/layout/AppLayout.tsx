@@ -117,10 +117,10 @@ function NavPanelAutoExpand({
   // same mount point/rationale as the sidebar toggle above.
   useModuleSwitchShortcut();
 
-  // Alt, S then O signs out at once and opens the sign-in page.
-  useSignOutShortcut();
+  // Alt, S then O signs out ("Signing out…", like the menu) and opens the sign-in page.
+  const signOutOverlay = useSignOutShortcut();
 
-  return <>{children}</>;
+  return <>{children}{signOutOverlay}</>;
 }
 
 // ── AppLayout ─────────────────────────────────────────────────────────────────
