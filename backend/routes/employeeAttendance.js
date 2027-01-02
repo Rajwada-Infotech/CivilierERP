@@ -175,8 +175,11 @@ router.post("/hr/punch-attempts/:id/review", requirePageRight(HR, "edit"), async
   if (!id) return res.status(400).json({ error: "Invalid id" });
   try { res.json(await attempts.review(getPool(), id, req.body?.note, req.user)); } catch (e) { attemptFail(res, e, "POST /hr/punch-attempts/review"); }
 });
-router.get("/hr/employee-days", requirePageRight(HR, "view"), async (req, res) => {
-  try { res.json(await bulk.employeeOffDays(getPool(), { employeeId: req.query.employeeId, from: String(req.query.from || ""), to: String(req.query.to || "") })); }
+// The employee goes in the path, not the query string (ids in a GET query get logged and cached along with the URL).
+router.get("/hr/employee-days/:employeeId", requirePageRight(HR, "view"), async (req, res) => {
+  const employeeId = toInt(req.params.employeeId);
+  if (!employeeId) return res.status(400).json({ error: "Invalid employee" });
+  try { res.json(await bulk.employeeOffDays(getPool(), { employeeId, from: String(req.query.from || ""), to: String(req.query.to || "") })); }
   catch (e) { bulkFail(res, e, "GET /hr/employee-days"); }
 });
 router.post("/hr/bulk/preview", requirePageRight(HR, "view"), async (req, res) => {
