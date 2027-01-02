@@ -20,8 +20,6 @@ import { useSignBackInShortcut } from "@/hooks/useGlobalShortcuts";
 
 export default function Login() {
   const { appVersion } = useAppVersion();
-  // Alt, S then I: back into the session that Alt, S then O just left.
-  useSignBackInShortcut();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -43,7 +41,7 @@ export default function Login() {
       });
   }, []);
 
-  const { login, currentUser } = useAuth();
+  const { login, resumeSession, currentUser } = useAuth();
   const navigate = useNavigate();
 
   // Signing in holds this page for its handover (App's /login route checks the flag). Left behind by a reload in that
@@ -56,6 +54,37 @@ export default function Login() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Where a signed-in user lands, and the welcome curtain over the way in — shared by signing in and Alt S I.
+  const enterApp = (result: { role?: string; userId?: string; name?: string }) => {
+    setLoginSuccess(true);
+    const role = result.role;
+    const uid = result.userId ?? "";
+    // The Home URL carries the user's name, not their id (the page never reads it; it's only a label).
+    const slug = (result.name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    const to =
+      role === "customer" ? `/customer-portal/${uid}`
+        : role === "supplier" ? "/supplier"
+        : role === "dba" ? `/dba/${uid}`
+        : slug ? `/home/${slug}` : "/home";
+    // The site tops out on the right, the welcome wipes across the whole screen, and the app opens under it
+    // (the curtain uncovers it by itself).
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setTimeout(() => handover.cover(result.name || ""), still ? 0 : 550);
+    setTimeout(() => {
+      sessionStorage.removeItem(LOGIN_HANDOVER_KEY);
+      navigate(to, { replace: true });
+    }, still ? 600 : 1350);
+  };
+
+  // Alt, S then I: back into the session that Alt, S then O just left, with the same welcome as signing in.
+  useSignBackInShortcut((token, user) => {
+    if (isLoading || loginSuccess) return;
+    sessionStorage.setItem(LOGIN_HANDOVER_KEY, "1");
+    const result = resumeSession(token, user);
+    if (result.success) enterApp(result);
+    else sessionStorage.removeItem(LOGIN_HANDOVER_KEY);
+  });
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLoading) return;
@@ -65,24 +94,7 @@ export default function Login() {
     try {
       const result = await login(email, password);
       if (result.success) {
-        setLoginSuccess(true);
-        const role = result.role;
-        const uid = result.userId ?? "";
-        // The Home URL carries the user's name, not their id (the page never reads it; it's only a label).
-        const slug = (result.name || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-        const to =
-          role === "customer" ? `/customer-portal/${uid}`
-            : role === "supplier" ? "/supplier"
-            : role === "dba" ? `/dba/${uid}`
-            : slug ? `/home/${slug}` : "/home";
-        // The site tops out on the right, the welcome wipes across the whole screen, and the app opens under it
-        // (the curtain uncovers it by itself).
-        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        setTimeout(() => handover.cover(result.name || ""), still ? 0 : 550);
-        setTimeout(() => {
-          sessionStorage.removeItem(LOGIN_HANDOVER_KEY);
-          navigate(to, { replace: true });
-        }, still ? 600 : 1350);
+        enterApp(result);
       } else {
         sessionStorage.removeItem(LOGIN_HANDOVER_KEY);
         setError(result.error || "Invalid email or password.");
