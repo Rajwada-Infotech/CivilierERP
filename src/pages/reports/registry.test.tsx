@@ -48,7 +48,10 @@ describe("Reports shows each report by the right to its own page", () => {
     render(<MemoryRouter><Reports /></MemoryRouter>);
     const rows = screen.getAllByRole("button", { expanded: false }).map((b) => b.textContent);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatch(/Finance.*1 reports/);
-    expect(rows[1]).toMatch(/CRM.*3 reports/);
+    // The card shows its count before the name, so each is checked on its own.
+    expect(rows[0]).toContain("Finance");
+    expect(rows[0]).toMatch(/(^|\D)1\s*reports/);
+    expect(rows[1]).toContain("CRM");
+    expect(rows[1]).toMatch(/(^|\D)3\s*reports/);
   });
 });
