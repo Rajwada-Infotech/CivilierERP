@@ -177,7 +177,7 @@ const SaLeadPipeline: React.FC = () => {
   const move = (lead: Card, to: string) => {
     if (!targetsOf(lead).includes(to)) return;
     const what = to === "VisitScheduled" ? "visit" : to === "Lost" ? "lost" : to === "Assigned" ? "give" : lead.Status === "Lost" ? "reopen"
-      : to === "Visited" && lead.VisitId && canDoAction("sa-site-visits", "edit") ? "came" : null;
+      : to === "Visited" && lead.VisitId !== undefined && canDoAction("sa-site-visits", "edit") ? "came" : null;
     if (what) setAsking({ what, lead, to });
     else save(lead, to);
   };

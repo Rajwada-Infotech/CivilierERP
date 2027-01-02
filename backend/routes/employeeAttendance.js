@@ -182,7 +182,7 @@ router.get("/hr/employee-days", requirePageRight(HR, "view"), async (req, res) =
 router.post("/hr/bulk/preview", requirePageRight(HR, "view"), async (req, res) => {
   try { res.json(await bulk.bulkPlan(getPool(), req.body || {})); } catch (e) { bulkFail(res, e, "POST /hr/bulk/preview"); }
 });
-router.post("/hr/bulk/apply", requirePageRight(HR, "create"), async (req, res) => {
+router.post("/hr/bulk/apply", requirePageRight(HR, "edit"), async (req, res) => {
   try { res.json(await bulk.bulkApply(getPool(), req.user, req.body || {})); } catch (e) { bulkFail(res, e, "POST /hr/bulk/apply"); }
 });
 

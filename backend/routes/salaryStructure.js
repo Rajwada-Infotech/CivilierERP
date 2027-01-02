@@ -1,5 +1,5 @@
 const allowRoles = require("../middleware/role");
-const { pageRightByMethod } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -120,7 +120,7 @@ function headerErrors(body) {
 }
 
 // GET all salary structures, each with its lines attached
-router.get("/", cache("salary-structure", 300), async (req, res) => {
+router.get("/", requirePageRight("salary-structure", "view"), cache("salary-structure", 300), async (req, res) => {
   try {
     const pool = getPool();
     const headers = await pool.request().query(`${HEADER_SELECT} ORDER BY s.Code, s.Version`);
@@ -144,7 +144,7 @@ router.get("/", cache("salary-structure", 300), async (req, res) => {
 // GET distinct structure "families" (Code+Name) for the Employee Master
 // assignment dropdown -- one entry per Code, regardless of how many
 // versions exist, matching spec 12's "Standard/Management/..." example.
-router.get("/families", async (req, res) => {
+router.get("/families", requireAnyPageRight(["salary-structure", "employee-master"], "view"), async (req, res) => {
   try {
     const pool = getPool();
     // One entry per code; Label names every active version with its dates (a code can hold dated versions —
@@ -175,7 +175,7 @@ router.get("/families", async (req, res) => {
 });
 
 // POST /validate -- stateless validation of a draft (not-yet-saved) structure.
-router.post("/validate", async (req, res) => {
+router.post("/validate", requirePageRight("salary-structure", "view"), async (req, res) => {
   try {
     const pool = getPool();
     const errs = headerErrors(req.body);
@@ -191,7 +191,7 @@ router.post("/validate", async (req, res) => {
 // POST /calculate -- stateless preview. Body: either a draft structure
 // (CompanyId/Name/Code/CTCFrequency/Lines) or { Id } for a saved one, plus
 // TestCTC + TestCTCFrequency.
-router.post("/calculate", async (req, res) => {
+router.post("/calculate", requirePageRight("salary-structure", "view"), async (req, res) => {
   try {
     const pool = getPool();
     let payloadLines = req.body.Lines;

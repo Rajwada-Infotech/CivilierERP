@@ -305,7 +305,7 @@ const PayrollRun: React.FC = () => {
                         <button data-row-view="hide" onClick={() => setSelectedRunId(r.PayrollRunId)} title="View records" className={ACT}>
                           <Eye size={14} />
                         </button>
-                        {rights.canEdit && (r.Status === "Draft" || r.Status === "Processed") && (
+                        {rights.canCreate && (r.Status === "Draft" || r.Status === "Processed") && (
                           <button onClick={() => handleProcess(r.PayrollRunId)} disabled={busy} title="Process" className={`${KEY_LINE} h-8 px-3`}>
                             <Calculator size={12} /> Process
                           </button>

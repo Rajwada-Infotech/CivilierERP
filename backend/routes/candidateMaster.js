@@ -1,5 +1,5 @@
 const allowRoles = require("../middleware/role");
-const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -27,7 +27,7 @@ async function nextCandidateCode(pool, sql) {
 }
 
 // GET all candidates
-router.get("/", require("../lib/paging").pageable(), cache("candidate-master", 300), async (req, res) => {
+router.get("/", requireAnyPageRight(["candidate-master", "interview", "offer-letter-joining"], "view"), require("../lib/paging").pageable(), cache("candidate-master", 300), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`

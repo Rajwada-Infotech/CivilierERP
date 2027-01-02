@@ -508,10 +508,10 @@ const SalaryStructure: React.FC = () => {
                       {rights.canEdit && (
                         <button onClick={() => startEdit(row)} title="Edit" className={ACT}><Edit2 size={13} /></button>
                       )}
-                      {rights.canEdit && !row.IsActive && (
+                      {rights.canCreate && !row.IsActive && (
                         <button onClick={() => handleActivate(row.SalaryStructureId)} title="Activate" className={`${KEY_LINE} h-7 px-2.5`}><TickCircle size={12} /> Activate</button>
                       )}
-                      {rights.canEdit && row.IsActive && (
+                      {rights.canCreate && row.IsActive && (
                         <button onClick={() => handleDeactivate(row.SalaryStructureId)} title="Deactivate" className={`${KEY_LINE} h-7 px-2.5`}><CloseCircle size={12} /> Deactivate</button>
                       )}
                       <span className="flex-1" />
