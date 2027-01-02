@@ -1,5 +1,5 @@
 const allowRoles = require("../middleware/role");
-const { pageRightByMethod } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
 const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -52,7 +52,7 @@ Regards,
 
 // GET the single offer-letter body template -- registered before the
 // "/:id" routes below so Express doesn't try to parse "template" as an id.
-router.get("/template", async (req, res) => {
+router.get("/template", requirePageRight("offer-letter-joining", "view"), async (req, res) => {
   try {
     const pool = getPool();
     let result = await pool.request().query("SELECT TOP 1 TemplateId, Body FROM dbo.OfferLetterTemplate ORDER BY TemplateId");
@@ -99,7 +99,7 @@ router.put("/template", pageRightByMethod("offer-letter-joining"), async (req, r
 });
 
 // GET all offer letters
-router.get("/", require("../lib/paging").pageable(), cache("offer-letter", 60), async (req, res) => {
+router.get("/", requirePageRight("offer-letter-joining", "view"), require("../lib/paging").pageable(), cache("offer-letter", 60), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`${SELECT_COLUMNS} ORDER BY o.CreatedAt DESC`);
@@ -115,7 +115,7 @@ router.get("/", require("../lib/paging").pageable(), cache("offer-letter", 60), 
 // Employee" form offer a manual pick as a fallback to the automatic
 // creation that normally happens the moment joining is confirmed (e.g. if
 // that auto-create failed, or the employee record was later deleted).
-router.get("/unlinked-employees", async (req, res) => {
+router.get("/unlinked-employees", requirePageRight("employee-master", "view"), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`

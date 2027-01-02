@@ -47,7 +47,7 @@ export function SubjectPicker({ m }: { m: MenuRightsState }) {
         )}
 
         {subject === "user" ? (
-          <div className="relative w-full max-w-sm m-4" ref={dropdownRef}>
+          <div className="relative w-[calc(100%-2rem)] max-w-sm m-4" ref={dropdownRef}>
             {/* Trigger button */}
             <button
               onClick={() => setDropdownOpen(!dropdownOpen)}
@@ -133,7 +133,7 @@ export function SubjectPicker({ m }: { m: MenuRightsState }) {
             )}
           </div>
         ) : (
-          <div className="relative w-full max-w-sm m-4" ref={roleDropdownRef}>
+          <div className="relative w-[calc(100%-2rem)] max-w-sm m-4" ref={roleDropdownRef}>
             {/* Trigger button */}
             <button
               onClick={() => setRoleDropdownOpen(!roleDropdownOpen)}

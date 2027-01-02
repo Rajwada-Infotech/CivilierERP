@@ -1,5 +1,5 @@
 const allowRoles = require("../middleware/role");
-const { pageRightByMethod } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
 const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -48,7 +48,7 @@ const SELECT_COLUMNS = `
   LEFT JOIN dbo.enterprise comp ON comp.id = e.CompanyId
 `;
 
-router.get("/", cache("attendance-record", 300), async (req, res) => {
+router.get("/", requirePageRight("attendance-leave-overtime", "view"), cache("attendance-record", 300), async (req, res) => {
   try {
     const pool = getPool();
     const result = await pool.request().query(`${SELECT_COLUMNS} ORDER BY a.AttendanceDate DESC, e.EmployeeName`);
@@ -62,7 +62,6 @@ router.get("/", cache("attendance-record", 300), async (req, res) => {
 // The punch behind one Attendance Record (same employee, same day): In / Out time, device location and live photo --
 // present when the day was punched (Employee Portal or staff Attendance), null for a day entered by hand.
 // ── Punch-out requests (missed Out): HR / Admin / Super Admin decide ──
-const { requirePageRight } = require("../middleware/requirePageRight");
 const punchOut = require("../services/punchOutRequests");
 router.get("/punch-out-requests", requirePageRight("attendance-leave-overtime", "view"), async (req, res) => {
   try { res.json(await punchOut.list(getPool(), String(req.query.status || "Pending"))); }

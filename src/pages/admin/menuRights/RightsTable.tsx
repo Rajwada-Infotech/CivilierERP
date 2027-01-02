@@ -1,11 +1,11 @@
 import React from "react";
 import { Check } from "lucide-react";
-import { ALL_ACTIONS } from "./config";
+import { hrMissing, hrPage } from "./hrRights";
 import type { MenuRightsState } from "./useMenuRights";
 
 // The page × action grid.
 export function RightsTable({ m }: { m: MenuRightsState }) {
-  const { rights, TIER_ORDER, groupedPages, isChecked, getPageOrigin, togglePermission, toggleAllForPage, toggleGroup } = m;
+  const { rights, moduleFilter, shownActions, TIER_ORDER, groupedPages, isChecked, getPageOrigin, togglePermission, toggleAllForPage, toggleGroup } = m;
   return (
     <>
       {/* Table — scrolls in its own box so the action bar stays pinned above the rows. */}
@@ -13,10 +13,10 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
         <table className="w-full text-sm border-separate border-spacing-0">
           <thead className="sticky top-0 z-10 bg-card" style={{ boxShadow: "inset 0 -1px 0 hsl(var(--foreground))" }}>
             <tr className="font-heading text-[0.5625rem] uppercase tracking-[0.12em]">
-              <th className="text-left px-5 py-3 font-heading font-semibold text-muted-foreground min-w-[200px] sm:min-w-[240px] bg-card">
+              <th className="sticky left-0 z-10 text-left px-3 sm:px-5 py-3 font-heading font-semibold text-muted-foreground min-w-[11rem] sm:min-w-[240px] before:absolute before:inset-x-0 before:top-0 before:bottom-px before:bg-card before:-z-10">
                 Menu / Page
               </th>
-              {ALL_ACTIONS.map((a) => (
+              {shownActions.map((a) => (
                 <th
                   key={a.key}
                   className="px-3 py-3 font-heading font-semibold text-muted-foreground text-center min-w-[64px] whitespace-nowrap bg-card"
@@ -42,6 +42,7 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
               // First non-tier group after the two universal ones —
               // marks where "module-wise pages" actually starts.
               const isFirstModuleWiseGroup =
+                moduleFilter === "All" &&
                 !isCrossModuleTier &&
                 groupedPages.slice(0, groupIdx).every(([g]) => TIER_ORDER.includes(g));
 
@@ -49,7 +50,7 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                 <React.Fragment key={group}>
                   {isFirstModuleWiseGroup && (
                     <tr>
-                      <td colSpan={ALL_ACTIONS.length + 2} className="px-5 pt-5 pb-1">
+                      <td colSpan={shownActions.length + 2} className="px-5 pt-5 pb-1">
                         <span className="font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-foreground">
                           Module Pages
                         </span>
@@ -60,11 +61,11 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                   {/* Group header */}
                   <tr>
                     <td
-                      colSpan={ALL_ACTIONS.length + 2}
+                      colSpan={shownActions.length + 2}
                       className="px-5 py-2 border-b border-foreground/40"
                     >
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
+                        <div className="sticky left-3 sm:left-5 flex items-center gap-2">
                           {!isCrossModuleTier && (
                             <span
                               className="inline-flex items-center font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border whitespace-nowrap text-foreground border-foreground/50"
@@ -73,9 +74,9 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                             </span>
                           )}
                           <span className="text-[0.6875rem] font-heading font-semibold text-foreground uppercase tracking-wider">
-                            {group}
+                            {pages[0]?.section ?? group}
                           </span>
-                          {isCrossModuleTier && (
+                          {isCrossModuleTier && moduleFilter === "All" && (
                             <span className="text-[0.625rem] text-muted-foreground/50">
                               · every module
                             </span>
@@ -106,20 +107,30 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                       checkedCount === page.actions.length;
                     const someChecked = checkedCount > 0 && !allChecked;
                     const origin = getPageOrigin(page.key);
+                    const hr = hrPage(page.key);
+                    const missing = hrMissing(page.key, isChecked);
 
                     return (
                       <tr
                         key={page.key}
                         className="hover:bg-primary/5 transition-colors [&>td]:border-b [&>td]:border-foreground/10"
                       >
-                        <td className="px-5 py-2.5 text-sm font-body text-foreground pl-10">
+                        <td className="sticky left-0 bg-card px-3 sm:px-5 py-2.5 text-sm font-body text-foreground sm:pl-10">
                           <span className="flex items-center gap-2 flex-wrap">
                             {page.label}
-                            {isCrossModuleTier && (
+                            {isCrossModuleTier && moduleFilter === "All" && (
                               <span
                                 className="inline-flex items-center font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border whitespace-nowrap text-muted-foreground border-foreground/30 shrink-0"
                               >
                                 {page.module}
+                              </span>
+                            )}
+                            {hr?.pay && (
+                              <span
+                                className="inline-flex items-center font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.1em] px-1.5 py-0.5 border whitespace-nowrap text-amber-700 dark:text-amber-400 border-amber-600/50 shrink-0"
+                                title="Salaries or other pay figures are visible on this page"
+                              >
+                                Shows pay
                               </span>
                             )}
                             {origin === "role" && (
@@ -147,8 +158,19 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                               </span>
                             )}
                           </span>
+                          {hr && <span className="block mt-0.5 text-xs text-muted-foreground max-w-prose">{hr.note}</span>}
+                          {missing && (
+                            <span role="alert" className="mt-1 flex items-center gap-2 flex-wrap text-xs text-destructive">
+                              Does nothing without View on {missing.label}.
+                              {rights.canEdit && (
+                                <button type="button" onClick={() => togglePermission(missing.key, "view")} className="underline underline-offset-2 font-medium">
+                                  Add it
+                                </button>
+                              )}
+                            </span>
+                          )}
                         </td>
-                        {ALL_ACTIONS.map((action) => {
+                        {shownActions.map((action) => {
                           const available = page.actions.includes(
                             action.key,
                           );
@@ -167,6 +189,7 @@ export function RightsTable({ m }: { m: MenuRightsState }) {
                                   role="checkbox"
                                   aria-checked={checked}
                                   aria-label={`${action.label} — ${page.label}`}
+                                  title={hr?.can[action.key]}
                                   className={`inline-flex items-center justify-center w-5 h-5 border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                                     checked ? "bg-foreground border-foreground text-card" : "border-foreground/40 bg-card hover:border-foreground"
                                   }`}

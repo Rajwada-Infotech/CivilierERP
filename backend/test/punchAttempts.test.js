@@ -85,6 +85,12 @@ describe("HR's list", () => {
     mockState.rights = [];
     expect((await get("from=2026-12-01&to=2026-12-02")).code).toBe(403);
   });
+  test("bulk attendance needs Edit, like every other correction by HR", async () => {
+    const apply = async () => (await fetch(`${url().replace("punch-attempts", "bulk/apply")}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status;
+    expect(await apply()).not.toBe(403);
+    mockState.rights = [{ page: "hr-attendance-management", actions: ["view"] }];
+    expect(await apply()).toBe(403);
+  });
   test("a review needs a note and happens once", async () => {
     expect(await post(1, " ")).toBe(400); expect(await post(1, "Was at the desk")).toBe(200);
     mockState.changed = 0; expect(await post(1, "again")).toBe(409);

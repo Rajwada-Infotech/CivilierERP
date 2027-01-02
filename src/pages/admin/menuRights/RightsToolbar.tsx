@@ -1,9 +1,10 @@
 import { ShieldCheck, Search } from "lucide-react";
+import { HR_MODULE, HR_SETS } from "./hrRights";
 import type { MenuRightsState } from "./useMenuRights";
 
 // Above the table: who is selected, counts, search, module filter, presets and bulk actions.
 export function RightsToolbar({ m }: { m: MenuRightsState }) {
-  const { subject, pageSearch, setPageSearch, moduleFilter, setModuleFilter, dirty, selectedUser, selectedRole, modules, stats } = m;
+  const { subject, pageSearch, setPageSearch, moduleFilter, setModuleFilter, dirty, selectedUser, selectedRole, modules, stats, rights, applyHrPreset } = m;
   return (
     <>
       {/* Toolbar */}
@@ -71,6 +72,18 @@ export function RightsToolbar({ m }: { m: MenuRightsState }) {
               </button>
             ))}
           </div>
+
+        {moduleFilter === HR_MODULE && rights.canEdit && (
+          <div className="flex items-center gap-1.5 flex-wrap border-t border-foreground/15 pt-3">
+            <span className="text-xs text-muted-foreground mr-1">Ready-made sets. Only HR & Payroll pages change:</span>
+            {HR_SETS.map((set) => (
+              <button key={set.label} type="button" title={set.note} onClick={() => applyHrPreset(set)}
+                className="h-8 px-3 border border-foreground/40 hover:border-foreground text-foreground whitespace-nowrap font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em]">
+                {set.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </>
   );

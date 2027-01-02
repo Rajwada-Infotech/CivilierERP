@@ -15,7 +15,8 @@ import {
 } from "@/api/userApi";
 import { getRolesList, getRolePermissions, saveRolePermissions } from "@/api/roleApi";
 import { fetchWithAuth} from "@/lib/fetchWithAuth";
-import { PageAction, PageDef, ROLE_PRESETS } from "./config";
+import { ALL_ACTIONS, PageAction, PageDef, ROLE_PRESETS } from "./config";
+import { applyHrSet, HR_MODULE, HR_SETS, hrPage, hrToggle, withHrPages } from "./hrRights";
 import { naturalCompare } from "@/lib/utils";
 
 function sameActionSet(a: string[], b: string[]): boolean {
@@ -94,7 +95,7 @@ export function useMenuRights() {
           return res.json().catch(() => ({}));
         })
         .then((json) => {
-          if (!cancelled) setPageDefs(json.data ?? []);
+          if (!cancelled) setPageDefs(withHrPages(json.data ?? []));
         })
         .catch(() => {
           if (!cancelled) toast.error("Couldn't load the page definitions.");
@@ -273,7 +274,8 @@ export function useMenuRights() {
         const matchSearch =
           !pageSearch ||
           p.label.toLowerCase().includes(pageSearch.toLowerCase()) ||
-          p.group.toLowerCase().includes(pageSearch.toLowerCase());
+          p.storedLabel?.toLowerCase().includes(pageSearch.toLowerCase()) ||
+          (p.section ?? p.group).toLowerCase().includes(pageSearch.toLowerCase());
         return matchModule && matchSearch;
       }),
     [pageDefs, moduleFilter, pageSearch],
@@ -293,6 +295,7 @@ export function useMenuRights() {
       groups[p.group].push(p);
     });
     const entries = Object.entries(groups);
+    if (moduleFilter === HR_MODULE) return entries; // already in the order of the HR menu
     entries.sort(([a], [b]) => {
       const ai = TIER_ORDER.indexOf(a);
       const bi = TIER_ORDER.indexOf(b);
@@ -300,7 +303,13 @@ export function useMenuRights() {
       return naturalCompare(a, b);
     });
     return entries;
-  }, [filteredPages]);
+  }, [filteredPages, moduleFilter]);
+
+  // Only the columns that some page on the list offers.
+  const shownActions = useMemo(
+    () => ALL_ACTIONS.filter((a) => filteredPages.some((p) => p.actions.includes(a.key))),
+    [filteredPages],
+  );
 
   const filteredUsers = useMemo(
     () =>
@@ -340,6 +349,13 @@ export function useMenuRights() {
     [getPermForPage],
   );
 
+  // Everything a page offers, keeping what the role holds beyond that, so a full page still counts as "from role".
+  const everyAction = useCallback(
+    (pageKey: string, offered: PageAction[]): PageAction[] =>
+      hrPage(pageKey) ? [...new Set([...offered, ...(roleBaselineMap.get(pageKey.toLowerCase()) ?? [])])] : [...offered],
+    [roleBaselineMap],
+  );
+
   const getPageOrigin = useCallback(
     (pageKey: string): "role" | "custom" | "revoked" | null => {
       if (subject !== "user") return null;
@@ -361,7 +377,7 @@ export function useMenuRights() {
         const target = pageKey.toLowerCase();
         const idx = prev.findIndex((p) => String(p.page).toLowerCase() === target);
         const current = idx >= 0 ? [...prev[idx].actions] : [];
-        const newActions = current.includes(action)
+        const newActions = hrPage(pageKey) ? hrToggle(pageKey, current, action) : current.includes(action)
           ? current.filter((a) => a !== action)
           : [...current, action];
         const newPerm: PagePermission = {
@@ -388,7 +404,7 @@ export function useMenuRights() {
         const idx = prev.findIndex((p) => String(p.page).toLowerCase() === target);
         const current = idx >= 0 ? prev[idx].actions : [];
         const allChecked = availableActions.every((a) => current.includes(a));
-        const newActions = allChecked ? [] : [...availableActions];
+        const newActions = allChecked ? [] : everyAction(pageKey, availableActions);
         const newPerm: PagePermission = {
           page: pageKey as any,
           actions: newActions,
@@ -401,7 +417,7 @@ export function useMenuRights() {
         return [...prev, newPerm];
       });
     },
-    [rights.canEdit],
+    [rights.canEdit, everyAction],
   );
 
   // ── Apply preset ───────────────────────────────────────────────────────────
@@ -430,6 +446,17 @@ export function useMenuRights() {
     [pageDefs, rights.canEdit],
   );
 
+  /** A ready-made HR & Payroll set: changes the HR & Payroll pages only. */
+  const applyHrPreset = useCallback(
+    (set: (typeof HR_SETS)[number]) => {
+      if (!rights.canEdit) return;
+      setDirty(true);
+      setPermissions((prev) => applyHrSet(prev, set, pageDefs));
+      toast.success(`${set.label} applied to HR & Payroll. Check the ticks, then save.`);
+    },
+    [pageDefs, rights.canEdit],
+  );
+
   // ── Toggle entire group ─────────────────────────────────────────────────────
   const toggleGroup = useCallback(
     (groupPages: PageDef[]) => {
@@ -444,12 +471,12 @@ export function useMenuRights() {
         if (allFullyChecked) return filtered;
         const newPerms: PagePermission[] = groupPages.map((p) => ({
           page: p.key as any,
-          actions: [...p.actions],
+          actions: everyAction(p.key, p.actions),
         }));
         return [...filtered, ...newPerms];
       });
     },
-    [isChecked, rights.canEdit],
+    [isChecked, rights.canEdit, everyAction],
   );
 
   // ── Save ───────────────────────────────────────────────────────────────────
@@ -591,6 +618,8 @@ export function useMenuRights() {
     togglePermission,
     toggleAllForPage,
     applyPreset,
+    applyHrPreset,
+    shownActions,
     toggleGroup,
     handleSave,
     handleFollowRole,

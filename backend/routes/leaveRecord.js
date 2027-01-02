@@ -1,5 +1,5 @@
 const allowRoles = require("../middleware/role");
-const { pageRightByMethod } = require("../middleware/requirePageRight");
+const { pageRightByMethod, requirePageRight } = require("../middleware/requirePageRight");
 const express = require("express");
 const { cache } = require("../middleware/cache");
 const { bumpCacheVersion } = require("../redis");
@@ -55,7 +55,7 @@ async function dates(pool, body) {
 }
 
 // Leave settings: monthly warning limit and service months before leave starts (HR).
-router.get("/settings", async (req, res) => {
+router.get("/settings", requirePageRight("attendance-leave-overtime", "view"), async (req, res) => {
   try { res.json(await leaveLedger.settings(getPool())); } catch (err) { res.status(500).json({ error: err.message }); }
 });
 router.put("/settings", pageRightByMethod("attendance-leave-overtime"), async (req, res) => {
@@ -66,7 +66,7 @@ router.put("/settings", pageRightByMethod("attendance-leave-overtime"), async (r
   } catch (err) { res.status(err.status || 500).json({ error: err.message }); }
 });
 
-router.get("/", cache("leave-record", 300), async (req, res) => {
+router.get("/", requirePageRight("attendance-leave-overtime", "view"), cache("leave-record", 300), async (req, res) => {
   try {
     const pool = getPool();
     const cols = SELECT_COLUMNS.replace("l.IsActive,", "l.IsActive" + (await halfCol(pool)) + ",");
