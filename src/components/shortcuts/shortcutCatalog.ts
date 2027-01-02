@@ -30,6 +30,8 @@ export const GENERAL_SHORTCUTS: ShortcutGroup = {
     { keys: ["Space", "C"], label: "Calculator", hint: "Hold Space, press C" },
     { keys: ["Ctrl", "B"], label: "Show or hide the sidebar", hint: "⌘ B on Mac" },
     { keys: ["Shift", "C", "S"], label: "This cheatsheet", hint: "Hold Shift, press C and S" },
+    { keys: ["Alt", "S", "O"], label: "Sign out now", hint: "Hold Alt, tap S then O" },
+    { keys: ["Alt", "S", "I"], label: "Sign back in", hint: "On the sign-in page, after Alt S O" },
   ],
 };
 
