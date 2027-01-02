@@ -60,8 +60,11 @@ describe("Reports shows each report by its own right", () => {
     render(<MemoryRouter><Reports /></MemoryRouter>);
     const rows = screen.getAllByRole("button", { expanded: false }).map((b) => b.textContent);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatch(/Finance.*1 reports/);
-    expect(rows[1]).toMatch(/CRM.*2 reports/);
+    // The card shows its count before the name, so each is checked on its own.
+    expect(rows[0]).toContain("Finance");
+    expect(rows[0]).toMatch(/(^|\D)1\s*reports/);
+    expect(rows[1]).toContain("CRM");
+    expect(rows[1]).toMatch(/(^|\D)2\s*reports/);
   });
 
   it("says so when no report has been given", () => {
