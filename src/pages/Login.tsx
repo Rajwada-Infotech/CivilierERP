@@ -16,9 +16,12 @@ import { LOGIN_CSS, type PublicStats } from "./login/config";
 import { MobileBand, PlanFigures, PlanPanel } from "./login/Blueprint";
 import { LoginCard } from "./login/LoginCard";
 import { handover } from "@/components/HandoverCurtain";
+import { useSignBackInShortcut } from "@/hooks/useGlobalShortcuts";
 
 export default function Login() {
   const { appVersion } = useAppVersion();
+  // Alt, S then I: back into the session that Alt, S then O just left.
+  useSignBackInShortcut();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");

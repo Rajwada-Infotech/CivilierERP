@@ -28,7 +28,7 @@ import { CompassProvider } from "@/components/compass/CompassProvider";
 import { DocFinderProvider } from "@/components/docfinder/DocFinderProvider";
 import { ShortcutsHost } from "@/components/shortcuts/ShortcutsHost";
 import { CalculatorHost } from "@/components/calculator/CalculatorHost";
-import { useSidebarToggleShortcut, useModuleSwitchShortcut } from "@/hooks/useGlobalShortcuts";
+import { useSidebarToggleShortcut, useModuleSwitchShortcut, useSignOutShortcut } from "@/hooks/useGlobalShortcuts";
 
 // ── Home page detection ───────────────────────────────────────────────────────
 
@@ -116,6 +116,9 @@ function NavPanelAutoExpand({
   // Shift+1..9/0, Shift+letter jumps straight to a module from anywhere —
   // same mount point/rationale as the sidebar toggle above.
   useModuleSwitchShortcut();
+
+  // Alt, S then O signs out at once and opens the sign-in page.
+  useSignOutShortcut();
 
   return <>{children}</>;
 }

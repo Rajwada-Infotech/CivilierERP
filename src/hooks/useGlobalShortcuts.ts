@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSidebarState } from "@/components/layout/layoutContexts";
 import { useModule } from "@/contexts/ModuleContext";
@@ -210,6 +210,77 @@ export function useModuleSwitchShortcut(): void {
       window.removeEventListener("blur", onBlur);
     };
   }, [currentUser, canAccessPage, setActiveModule, setModuleSwitching, setCollapsed, navigate]);
+}
+
+// ── Sign out now / sign back in: hold Alt, tap S then O / S then I ────────────────────
+// Alt, S then O signs out at once (no "Signing out…" pause) and lands on the sign-in page, keeping that session aside in
+// this tab; Alt, S then I on the sign-in page goes straight back into it (the app never cancels a token on sign-out,
+// so it is still good until it expires). Works from a text field too. The two letters are tapped one after the other
+// (S needn't still be down) within SIGN_OUT_GAP_MS, with Alt held throughout; matched on the physical key.
+
+export const SIGN_OUT_GAP_MS = 1200;
+const SIGN_BACK_KEY = "__signBackSession";
+
+/** `code` pressed with Alt held (and no other modifier), soon after S was pressed the same way. */
+export function isAltSSequence(e: KeyLike, code: string, sinceS: number): boolean {
+  if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) return false;
+  return e.code === code && sinceS <= SIGN_OUT_GAP_MS;
+}
+export const isSignOutShortcut = (e: KeyLike, sinceS: number) => isAltSSequence(e, "KeyO", sinceS);
+
+/** Calls `run` on Alt, S then `code`. */
+function useAltSSequence(code: string, run: () => void): void {
+  useEffect(() => {
+    let sAt = -Infinity;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Alt") return;
+      if (!e.altKey || e.ctrlKey || e.shiftKey || e.metaKey) { sAt = -Infinity; return; } // another key breaks it
+      if (e.code === "KeyS") { e.preventDefault(); sAt = performance.now(); return; }
+      if (!isAltSSequence(e, code, performance.now() - sAt)) { sAt = -Infinity; return; }
+      e.preventDefault();
+      sAt = -Infinity;
+      run();
+    };
+    const onBlur = () => { sAt = -Infinity; };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [code, run]);
+}
+
+/** Mount once (AppLayout) — Alt, S then O signs the user out, keeping the session for Alt, S then I. */
+export function useSignOutShortcut(): void {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const busy = useRef(false);
+  const run = useCallback(() => {
+    if (busy.current) return;
+    busy.current = true;
+    const token = sessionStorage.getItem("token");
+    const user = sessionStorage.getItem("user");
+    if (token && user) sessionStorage.setItem(SIGN_BACK_KEY, JSON.stringify({ token, user }));
+    void logout().finally(() => navigate("/login", { replace: true }));
+  }, [logout, navigate]);
+  useAltSSequence("KeyO", run);
+}
+
+/** Mount on the sign-in page — Alt, S then I goes back into the session Alt, S then O left. */
+export function useSignBackInShortcut(): void {
+  const run = useCallback(() => {
+    const raw = sessionStorage.getItem(SIGN_BACK_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(SIGN_BACK_KEY);
+    try {
+      const { token, user } = JSON.parse(raw) as { token: string; user: string };
+      sessionStorage.setItem("token", token);
+      sessionStorage.setItem("user", user);
+      window.location.replace("/"); // a fresh load so every provider starts from the restored session
+    } catch { /* a broken entry is dropped */ }
+  }, []);
+  useAltSSequence("KeyI", run);
 }
 
 // ── Calculator: hold Space, press C ─────────────────────────────────────────────
