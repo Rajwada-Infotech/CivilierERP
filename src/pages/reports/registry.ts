@@ -177,7 +177,13 @@ export const MODULE_SECTIONS: ModuleSection[] = [
     accent: "#c026d3",
     description: "Salary register, statements, deductions, loans, payments, revisions & activity log",
     icon: UsersRound,
-    pageKey: "payroll-reports",
     reportIds: PAYROLL_REPORTS.map((r) => r.id),
   },
 ];
+
+/** The sections and reports this person may open: each report follows the right to its own page (ReportDef.pageKeys). */
+export const sectionsFor = (canAccessPage: (page: string) => boolean, salesReportIds: string[]): ModuleSection[] =>
+  MODULE_SECTIONS.map((s) => ({
+    ...s,
+    reportIds: s.id === "sales-automation" ? salesReportIds : s.reportIds.filter((id) => REPORT_MAP.get(id)?.pageKeys.some(canAccessPage)),
+  })).filter((s) => s.reportIds.length > 0);

@@ -41,7 +41,7 @@ export const salesCell = (c: SalesColumn, row: Record<string, unknown>, exact = 
 
 /** A sales report as an entry of the main Reports section. */
 export const salesReportDef = (r: SalesReport): ReportDef => ({
-  id: `sa-${r.key}`, label: r.label, description: r.note, icon: Megaphone, color: "#d946ef", apiPath: `${SALES_REPORTS_API}/${r.key}`,
+  id: `sa-${r.key}`, pageKeys: [], label: r.label, description: r.note, icon: Megaphone, color: "#d946ef", apiPath: `${SALES_REPORTS_API}/${r.key}`,
   filterConfig: { companyParam: null, finYearParam: null, singleDateParam: null, dateFromParam: "from", dateToParam: "to", projectParam: r.project ? "project" : null, dataKey: "rows" },
   columns: r.columns.map((c) => ({ header: c.label, accessor: (row) => salesCell(c, row, true) })),
 });
@@ -50,6 +50,7 @@ export const salesReportDef = (r: SalesReport): ReportDef => ({
 export const SALES_CRM_REPORTS: ReportDef[] = [
   {
     id: "crm-booking-register",
+    pageKeys: ["crm-bookings"],
     label: "Booking Register",
     description: "All bookings with customer, unit & value",
     icon: ClipboardList,
@@ -72,6 +73,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-payment-collection",
+    pageKeys: ["crm-payments"],
     label: "Payment Collection",
     description: "Milestone due, paid & outstanding balance",
     icon: IndianRupee,
@@ -91,6 +93,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-receipt-register",
+    pageKeys: ["crm-payments"],
     label: "Receipt Register",
     description: "Payments actually received against milestones",
     icon: Banknote,
@@ -114,6 +117,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-overdue-payments",
+    pageKeys: ["crm-payments"],
     label: "Overdue Payments",
     description: "Pending milestones past their due date",
     icon: AlertCircle,
@@ -132,6 +136,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-brokerage-report",
+    pageKeys: ["crm-brokerage"],
     label: "Brokerage Report",
     description: "Broker commission computed vs paid",
     icon: Percent,
@@ -153,6 +158,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-cancellation-report",
+    pageKeys: ["crm-cancellations"],
     label: "Cancellation Report",
     description: "Refunds & deductions on cancelled bookings",
     icon: XCircle,
@@ -173,6 +179,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-booking-status-summary",
+    pageKeys: ["crm-bookings"],
     label: "Booking Status Summary",
     description: "Booking funnel counts & value by status",
     icon: BarChart3,
@@ -187,6 +194,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-customer-report",
+    pageKeys: ["crm-customers"],
     label: "Customer Report",
     description: "Customer master with booking counts",
     icon: Users,
@@ -204,6 +212,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-application-funnel",
+    pageKeys: ["crm-applications"],
     label: "Application Funnel",
     description: "Lead-to-booking conversion by application status",
     icon: GitPullRequest,
@@ -218,6 +227,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-service-tickets",
+    pageKeys: ["crm-service-tickets"],
     label: "Service Ticket Report",
     description: "Support tickets, SLA due dates & resolution",
     icon: PhoneCall,
@@ -238,6 +248,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-legal-milestones",
+    pageKeys: ["crm-legal-milestones"],
     label: "Legal Milestone Report",
     description: "Each booking's legal journey: agreement, both Sub-Registrar visits, NOC, possession, sale deed and mutation",
     icon: BookOpen,
@@ -258,6 +269,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-noc-report",
+    pageKeys: ["crm-noc"],
     label: "NOC Report",
     description: "Bank & organisation no-objection certificates",
     icon: FileText,
@@ -277,6 +289,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-sales-deed-report",
+    pageKeys: ["crm-sales-deed"],
     label: "Sales Deed Report",
     description: "Deed execution & registration status",
     icon: FileBarChart2,
@@ -297,6 +310,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-handover-report",
+    pageKeys: ["crm-handover"],
     label: "Handover Report",
     description: "Key handover scheduling & completion",
     icon: ArrowDownToLine,
@@ -315,6 +329,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-agreement-report",
+    pageKeys: ["crm-agreements"],
     label: "Agreement Report",
     description: "Sale agreement drafting & approval status",
     icon: ClipboardList,
@@ -333,6 +348,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-welcome-call-report",
+    pageKeys: ["crm-welcome-calls"],
     label: "Welcome Call Report",
     description: "Post-booking onboarding call outcomes",
     icon: PhoneCall,
@@ -350,6 +366,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-parking-report",
+    pageKeys: ["crm-parking-booking"],
     label: "Parking Allotment Report",
     description: "Parking slot sales & payment status",
     icon: Warehouse,
@@ -368,6 +385,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-possession-notice-report",
+    pageKeys: ["crm-possession-notice"],
     label: "Possession Notice Report",
     description: "Possession offer notices & response deadlines",
     icon: MapPinned,
@@ -386,6 +404,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-pre-possession-report",
+    pageKeys: ["crm-pre-possession"],
     label: "Pre-Possession Inspection",
     description: "Unit inspection scheduling before handover",
     icon: MapPinned,
@@ -402,6 +421,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-construction-updates",
+    pageKeys: ["crm-construction-updates"],
     label: "Construction Update Report",
     description: "Project-wise construction progress log",
     icon: Wrench,
@@ -418,6 +438,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-aging-analysis",
+    pageKeys: ["crm-payments"],
     label: "Aging Analysis",
     description: "Overdue balances bucketed 0–30 / 31–60 / 61–90 / 90+ days",
     icon: Clock,
@@ -438,6 +459,7 @@ export const SALES_CRM_REPORTS: ReportDef[] = [
   },
   {
     id: "crm-inventory-status",
+    pageKeys: ["crm-bookings"],
     label: "Inventory Status",
     description: "Units total, booked & available per project and unit type",
     icon: Boxes,

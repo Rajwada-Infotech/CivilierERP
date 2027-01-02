@@ -10,31 +10,21 @@ import { ChevronRight } from "lucide-react";
 import { ReportTable } from "@/pages/reports/ReportTable";
 import { ReportTile } from "@/pages/reports/ReportTile";
 import { SectionFilters } from "@/pages/reports/SectionFilters";
-import { MODULE_SECTIONS, REPORT_MAP } from "@/pages/reports/registry";
+import { REPORT_MAP, sectionsFor } from "@/pages/reports/registry";
 import { salesReportDef, useSalesReports } from "@/pages/reports/defs/salesCrm";
 import type { ActiveFilter, CompanyOption, FilterState, FinYearOption, ReportDef } from "@/pages/reports/types";
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-// Still in code (open decision): marketing_head sees only the Sales Automation and CRM report sections. Their
-// page access itself now comes from Role Rights.
-const MARKETING_HEAD_SECTION_IDS = new Set(["sales-automation", "crm"]);
-
 const Reports: React.FC = () => {
   usePageRights("reports");
   const navigate = useNavigate();
-  const { currentUser, canAccessPage } = useAuth();
+  const { canAccessPage } = useAuth();
   // The sales reports are listed by the server: those this person may open.
   const { data: sales } = useSalesReports();
   const salesDefs = useMemo(() => (sales?.reports ?? []).map(salesReportDef), [sales]);
   const reportOf = (id: string) => REPORT_MAP.get(id) ?? salesDefs.find((r) => r.id === id);
-  const visibleSections = (
-    currentUser?.role === "marketing_head"
-      ? MODULE_SECTIONS.filter((s) => MARKETING_HEAD_SECTION_IDS.has(s.id))
-      : MODULE_SECTIONS
-  ).filter((s) => !s.pageKey || canAccessPage(s.pageKey as never))
-    .map((s) => (s.id === "sales-automation" ? { ...s, reportIds: salesDefs.map((r) => r.id) } : s))
-    .filter((s) => s.reportIds.length > 0);
+  const visibleSections = sectionsFor((page) => canAccessPage(page as never), salesDefs.map((r) => r.id));
 
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [projects, setProjects] = useState<{ id: number; name: string }[]>([]);

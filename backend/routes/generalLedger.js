@@ -168,7 +168,7 @@ async function loadExpenseTypeClassifier(pool) {
 // the actual General Ledger transaction feed, scoped to LHeadType='GL' so
 // Supplier/Customer/Bank postings don't flood a report about expense/income
 // GL accounts. Each row carries its own Direct/Indirect Expense Type.
-router.get("/transactions", async (req, res) => {
+router.get("/transactions", requirePageRight("trial-balance", "view"), async (req, res) => {
   try {
     const pool = getPool();
     const page = Math.max(parseInt(req.query.page) || 1, 1);

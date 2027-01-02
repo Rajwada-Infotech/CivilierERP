@@ -8,6 +8,7 @@ import type { ReportDef } from "@/pages/reports/types";
 export const CORE_REPORTS: ReportDef[] = [
   {
     id: "payment-register",
+    pageKeys: ["new-payment"],
     label: "Payment Register",
     description: "Outward payments with mode & amount",
     icon: Banknote,
@@ -86,6 +87,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "payment-reason-report",
+    pageKeys: ["new-payment"],
     label: "Payment Reason Report",
     description: "Outward payments grouped and filterable by Payment Reason",
     icon: Receipt,
@@ -114,6 +116,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "received-payment",
+    pageKeys: ["received-payment"],
     label: "Received Payment",
     description: "Inward payments received from clients",
     icon: TrendingUp,
@@ -142,6 +145,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "emi-register",
+    pageKeys: ["received-payment"],
     label: "EMI Register",
     description: "EMI schedules across received payments",
     icon: CreditCard,
@@ -170,6 +174,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "pending-payment",
+    pageKeys: ["new-payment"],
     label: "Pending Payments",
     description: "Payments awaiting approval or disbursement",
     icon: Clock,
@@ -199,6 +204,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "expense-register",
+    pageKeys: ["expense-booking"],
     label: "Invoice Report",
     description: "Every booked invoice/expense, with GL head and GST breakup",
     icon: Receipt,
@@ -265,6 +271,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "bank-report",
+    pageKeys: ["brs"],
     label: "Bank Report",
     description: "Bank reconciliation statement summary",
     icon: Landmark,
@@ -298,6 +305,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "brs-report",
+    pageKeys: ["brs"],
     label: "BRS Report",
     description: "Full bank reconciliation statement",
     icon: ArrowUpDown,
@@ -329,6 +337,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "ledger-report",
+    pageKeys: ["trial-balance"],
     label: "Ledger Report",
     description: "Every debit/credit posting — invoices, payments, journal entries — across every GL head, with Direct/Indirect expense type",
     icon: BookOpen,
@@ -374,6 +383,7 @@ export const CORE_REPORTS: ReportDef[] = [
     // required by ReportDef's type and harmless if ever fetched generically,
     // but load() skips calling them for this id.
     id: "vendor-ledger-report",
+    pageKeys: ["vendor-ledger"],
     label: "Vendor Ledger Report",
     description: "Every transaction posted against a supplier, customer, contractor, broker or any GL head",
     icon: Users,
@@ -396,6 +406,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "journal-voucher-report",
+    pageKeys: ["journal-voucher"],
     label: "Journal Voucher",
     description: "Forced account-head corrections, year & filter wise",
     icon: FileBarChart2,
@@ -425,6 +436,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "bounced-cheques",
+    pageKeys: ["brs"],
     label: "Bounced Cheques",
     description: "Dishonoured cheque payments with bounce details",
     icon: XCircle,
@@ -476,6 +488,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "cancelled-cheques-report",
+    pageKeys: ["cheque-cancellation"],
     label: "Cancelled Cheques",
     description: "Every cheque cancelled via Finance → Cheque Cancellation",
     icon: Ban,
@@ -509,6 +522,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "inter-company-transfer-report",
+    pageKeys: ["stock-transfers"],
     label: "Inter-Company Transfer",
     description: "Project-to-project stock transfer with auto invoice/payment chain",
     icon: Warehouse,
@@ -539,6 +553,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "asset-transfer-report",
+    pageKeys: ["asset-transfer"],
     label: "Asset Transfer Report",
     description: "Fixed asset custody transfers between users, department-wise",
     icon: Repeat,
@@ -563,6 +578,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "fa-depreciation-summary-report",
+    pageKeys: ["fixed-asset-record"],
     label: "Total Depreciation (FA Item Code wise)",
     description: "Posted depreciation, accumulated depreciation & book value per FA Item Code",
     icon: TrendingUp,
@@ -591,6 +607,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "fa-depreciation-history-report",
+    pageKeys: ["fixed-asset-record"],
     label: "Monthly Depreciation History",
     description: "Every monthly depreciation posting — calculation date, FA Item Code, charge, accumulated depreciation & remaining book value (auto and manual)",
     icon: TrendingUp,
@@ -621,6 +638,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "fa-owner-report",
+    pageKeys: ["fixed-asset-record", "fixed-asset-tagging", "fixed-asset-assignment", "asset-transfer", "fixed-asset-quality-check", "fixed-asset-maintenance", "fixed-asset-depreciation-generate", "fixed-asset-dashboard"],
     label: "FA Owner / Custodian (FA Item Code wise)",
     description: "Current custodian, department & location for every FA Item Code",
     icon: Users,
@@ -647,6 +665,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "fa-maintenance-report",
+    pageKeys: ["fixed-asset-maintenance"],
     label: "FA Maintenance & Repair (FA Item Code wise)",
     description: "Repair/maintenance spend per FA Item Code — vendor, type, GST & total",
     icon: Wrench,
@@ -674,6 +693,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "po-register",
+    pageKeys: ["purchase-orders"],
     label: "PO Register",
     description: "All purchase orders with vendor & value",
     icon: ShoppingCart,
@@ -723,6 +743,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "po-item-register",
+    pageKeys: ["purchase-orders"],
     label: "PO Item Register",
     description: "Every item ordered on a PO — qty, rate, tax, amount, remarks, company & project",
     icon: ShoppingCart,
@@ -766,6 +787,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "grn-register",
+    pageKeys: ["grn-master"],
     label: "GRN Register",
     description:
       "Audit-ready register of every GRN — document, supplier, tax, amount & created-by details",
@@ -872,6 +894,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "pending-mr-report",
+    pageKeys: ["material-request"],
     label: "Pending MR Report",
     description: "Material Requests not yet fully converted into Purchase Orders",
     icon: ClipboardList,
@@ -920,6 +943,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "issue-register",
+    pageKeys: ["material-issues"],
     label: "Issue Register",
     description: "Material issues to sites and projects",
     icon: ArrowDownToLine,
@@ -943,6 +967,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "stock-summary",
+    pageKeys: ["stock-ledger", "inventory-master"],
     label: "Stock Summary",
     description: "Current stock levels across all items and godowns",
     icon: Layers,
@@ -978,6 +1003,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "work-order-register",
+    pageKeys: ["engineering-work-order", "work-order"],
     label: "Work Order Register",
     description: "All work orders with contractor & value",
     icon: Wrench,
@@ -1008,6 +1034,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "boq-register",
+    pageKeys: ["boq"],
     label: "BOQ Register",
     description: "Bill of quantities with project breakdown",
     icon: FileBarChart2,
@@ -1033,6 +1060,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "work-done",
+    pageKeys: ["work-done"],
     label: "Work Done",
     description: "Certified work done entries",
     icon: ClipboardList,
@@ -1062,6 +1090,7 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "worker-attendance",
+    pageKeys: ["civilworkdpr-worker-attendance"],
     label: "Worker Attendance",
     description: "Day-wise worker attendance across companies, projects and activities",
     icon: Users,
