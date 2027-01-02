@@ -1,6 +1,7 @@
 process.env.NODE_ENV = "test";
 // Reports Rights: a report's own right opens that report at /api/reports/run/<id>, and nothing else. DB and rights are faked.
 const mockState = { rights: [] };
+jest.mock("../db", () => ({ sql: require("mssql"), getPool: () => { throw new Error("no database in this test"); } })); // the real one needs settings CI doesn't have
 jest.mock("../middleware/permissions", () => ({ ...jest.requireActual("../middleware/permissions"), getEffectivePagePermissions: async () => mockState.rights }));
 const express = require("express");
 const { REPORTS, reportRight, runReport } = require("../middleware/reportRights");
