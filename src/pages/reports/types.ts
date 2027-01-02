@@ -61,6 +61,9 @@ export interface FilterConfig {
 
 export interface ReportDef {
   id: string;
+  /** The report shows to anyone with View on one of these pages (Menu Rights). Empty for the sales reports: the
+   *  server lists only those the person may open. */
+  pageKeys: string[];
   label: string;
   description: string;
   icon: React.ElementType;
@@ -87,6 +90,4 @@ export interface ModuleSection {
   icon: React.ElementType;
   accent: string;
   reportIds: string[];
-  /** When set, the section shows only to people with View on this page (its API checks the same right). */
-  pageKey?: string;
 }

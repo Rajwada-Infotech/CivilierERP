@@ -177,7 +177,7 @@ router.delete("/:id/permanent", authMiddleware, requirePageRight("payment-reason
 // to dbo.NewPayment by name (PPaymentName), not a FK, so the join is a text
 // match against the live reason list (dropped reasons still surface if a
 // payment references their old name).
-router.get("/report", authMiddleware, async (req, res) => {
+router.get("/report", authMiddleware, requirePageRight("new-payment", "view"), async (req, res) => {
   try {
     const pool = await getPool();
     const reason   = req.query.reason   ? String(req.query.reason).trim()   : "";

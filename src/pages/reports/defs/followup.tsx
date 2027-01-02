@@ -10,6 +10,7 @@ export const FOLLOWUP_REPORTS: ReportDef[] = [
   // module sidebar.
   {
     id: "task-performance-report",
+    pageKeys: ["task-performance-report", "followup-recurring-report"],
     label: "Performance Report",
     description: "Recurring tasks period by period, and one-off tasks' completion rates & delays by assignee / department",
     icon: BarChart3,
@@ -20,6 +21,7 @@ export const FOLLOWUP_REPORTS: ReportDef[] = [
   },
   {
     id: "tag-performance-report",
+    pageKeys: ["task-performance-report"],
     label: "Tag Performance Report",
     description: "Task volume, turnaround & ageing sliced by tag",
     icon: Percent,
@@ -30,6 +32,7 @@ export const FOLLOWUP_REPORTS: ReportDef[] = [
   },
   {
     id: "entry-type-doc-followup-report",
+    pageKeys: ["entry-type-doc-followup-report"],
     label: "Entry Type & Document Report",
     description: "Follow-up activity by entry type and linked document",
     icon: FileText,

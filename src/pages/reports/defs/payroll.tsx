@@ -12,7 +12,7 @@ const time = (header: string, key: string): ExportColumn => ({ header, accessor:
 
 const who = [text("Month", "Month"), text("Company", "Company"), text("Code", "Code"), text("Employee", "Employee"), text("Department", "Department")];
 const report = (id: string, label: string, description: string, icon: React.ElementType, columns: ExportColumn[]): ReportDef => ({
-  id: `hr-${id}`, label, description, icon, columns, color: "#c026d3", apiPath: `/api/payroll-reports/${id}`, filterConfig: { finYearParam: "finYearId" },
+  id: `hr-${id}`, pageKeys: ["payroll-reports"], label, description, icon, columns, color: "#c026d3", apiPath: `/api/payroll-reports/${id}`, filterConfig: { finYearParam: "finYearId" },
 });
 const totals = [num("Employees", "Employees"), money("Gross", "Gross"), money("Deductions", "Deductions"), money("Net Pay", "Net"), money("Employer Contribution", "Employer"), money("Total Cost", "Cost")];
 
