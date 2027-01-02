@@ -7,7 +7,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
 const { convertLead } = require("../services/saHandoff");
-const { applyLeadScope, applyHelperScope, actorId, isSaAdmin, withOwner } = require("../services/saAccess");
+const { applyLeadScope, applyHelperScope, actorId, isSaAdmin, isSaAdminUser, salesKindFinder, withOwner } = require("../services/saAccess");
 const { alertAssigned } = require("../services/saMessaging");
 const { createLead } = require("../services/saLeadCreate");
 const { normalizeMobile, normalizeEmail, budgetError, columnSetter } = require("../validation/saLeadValidation");
@@ -286,7 +286,10 @@ router.get("/board", requirePageRight("sa-leads", "view"), async (req, res) => {
   }
 });
 
-// GET /users — dropdown for assigning leads (SA roles only). CRM Bookings' "Assigned To", Welcome Calls' "Called by"
+// GET /me — what the signed-in person is in sales (Approval Setup switches), so the pages offer what the server accepts.
+router.get("/me", (req, res) => res.json({ SalesKind: req.salesKind ?? null }));
+
+// GET /users — dropdown for assigning leads: who runs sales, leads a team or works leads (Approval Setup switches). CRM Bookings' "Assigned To", Welcome Calls' "Called by"
 // and Handover's "Key handed by" read it too, so a CRM user without Sales Automation's right still gets the list.
 router.get("/users", requireAnyPageRight(["sa-leads", "crm-bookings", "crm-welcome-calls", "crm-handover", "crm-service-tickets"], "view"), async (req, res) => {
   try {
@@ -298,10 +301,12 @@ router.get("/users", requireAnyPageRight(["sa-leads", "crm-bookings", "crm-welco
       OUTER APPLY (SELECT TOP 1 TeamLeadUserId FROM dbo.SaSalesTeam WHERE MemberUserId = u.id AND IsActive = 1) m
       LEFT JOIN dbo.Users tl ON tl.id = m.TeamLeadUserId
       WHERE u.discontinue = 0
-        AND ro.RName IN ('super_admin','admin','dba','marketing_head','sales_team_lead','sales_person')
       ORDER BY u.name
     `);
-    res.json(r.recordset);
+    const kindOf = await salesKindFinder();
+    const users = r.recordset.map((u) => ({ ...u, SalesKind: kindOf(u.Id, u.role) }));
+    const runs = await Promise.all(users.map((u) => u.SalesKind || isSaAdminUser(u.Id, u.role)));
+    res.json(users.filter((_, n) => runs[n]));
   } catch (e) {
     console.error("[sa-leads] GET /users error:", e.message);
     res.status(500).json({ error: e.message });

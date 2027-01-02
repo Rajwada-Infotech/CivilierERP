@@ -8,7 +8,7 @@ import { fetchLeadList, refreshSa, useAddressFilters } from "@/hooks/useLeadActi
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { getStatusClasses, getStatusLabel } from "@/components/StatusBadge";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
-import { LeadActionButtons, leadBtn, LeadCallForm, MatchingUnitsDialog, MessageDialog, useSalespeople, type ActionLead } from "@/components/sa/LeadActions";
+import { LeadActionButtons, leadBtn, LeadCallForm, MatchingUnitsDialog, MessageDialog, useSalesKind, useSalespeople, type ActionLead } from "@/components/sa/LeadActions";
 import { LEAD_CLOSED_STATUSES, LEAD_STAGES } from "@/components/sa/leadStages";
 import { budgetText, fmtDay, leadPath, nextCall, plural, spaced, StageCell } from "@/components/sa/saCells";
 import { LeadHistory, type HistoryRow } from "@/pages/SalesAutomation/SaLeadPage";
@@ -107,9 +107,9 @@ const Customer: React.FC<{ id: number; listed?: Lead; onNext: () => void; onSkip
 const SaCalls: React.FC = () => {
   const qc = useQueryClient();
   const { get, change, typed, setTyped } = useAddressFilters();
-  const { currentUser, canDoAction } = useAuth();
+  const { canDoAction } = useAuth();
   // A manager can go through one salesperson's list; the figures follow.
-  const salespeople = useSalespeople(currentUser?.role !== "sales_person" && canDoAction("sa-leads", "view"));
+  const salespeople = useSalespeople(useSalesKind().manager && canDoAction("sa-leads", "view"));
   const whose = salespeople.find((u) => String(u.Id) === get("salesperson"));
   const everyone = get("show") === "all";
   const page = Math.max(Number(get("page")) || 1, 1);

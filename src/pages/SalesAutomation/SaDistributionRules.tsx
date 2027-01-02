@@ -23,11 +23,11 @@ async function fetchRules(): Promise<any[]> {
   if (!r.ok) throw await failure(r, "Couldn't load the rules.");
   return r.json().catch(() => []);
 }
-async function fetchUserOptions(): Promise<{ value: string; label: string; role: string }[]> {
+async function fetchUserOptions(): Promise<{ value: string; label: string; kind?: string | null }[]> {
   const r = await fetchWithAuth("/api/sa/leads/users");
   if (!r.ok) return [];
   const data: any[] = await r.json().catch(() => []);
-  return data.map((u) => ({ value: String(u.Id), label: `${u.Name} (${u.role.replace(/_/g, " ")})`, role: u.role }));
+  return data.map((u) => ({ value: String(u.Id), label: `${u.Name} (${u.role.replace(/_/g, " ")})`, kind: u.SalesKind }));
 }
 async function fetchCampaignOptions(): Promise<{ value: string; label: string }[]> {
   const r = await fetchWithAuth("/api/sa/campaigns/dropdown");
@@ -42,7 +42,6 @@ const LEVELS = [
   { value: 1, label: "Level 1 — New leads to team leads", hint: "Who receives each new lead first." },
   { value: 2, label: "Level 2 — Team lead to salesperson", hint: "How a team lead's leads are passed to their salespeople." },
 ];
-const TEAM_LEAD_ROLE = "sales_team_lead";
 // Which scopes the engine actually reads at each level
 // (backend/services/saDistributionEngine.js findApplicableRule): level 1
 // tries the lead's campaign rule, then the all-leads rule; level 2 only
@@ -327,7 +326,7 @@ const SaDistributionRules: React.FC = () => {
                   <SearchableNativeSelect value={form.ScopeId} disabled={!!editing} onChange={(e) => setForm((f) => ({ ...f, ScopeId: e.target.value }))}
                     className="w-full text-sm border border-border rounded-lg px-3 py-2 bg-background">
                     <option value="">Select team lead...</option>
-                    {userOptions.filter((u) => u.role === TEAM_LEAD_ROLE).map((u: any) => <option key={u.value} value={u.value}>{u.label}</option>)}
+                    {userOptions.filter((u) => u.kind === "lead").map((u: any) => <option key={u.value} value={u.value}>{u.label}</option>)}
                   </SearchableNativeSelect>
                 </div>
               )}

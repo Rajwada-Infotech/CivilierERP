@@ -7,7 +7,7 @@ const { parseId } = require("../middleware/validateRequest");
 const { INDIA_TODAY_SQL, dayStartSql, utcAtSql, distributableStatus, stageChangeSql, CLOSED_LEAD_SQL, LATEST_FOLLOWUP_SQL, TALKED_SQL } = require("../constants/saStatuses");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { applyLeadScope, actorId, isSaAdmin } = require("../services/saAccess");
+const { applyLeadScope, actorId, isSaAdmin, salesPeople, inIds } = require("../services/saAccess");
 const { alertAssignedMany } = require("../services/saMessaging");
 router.use(authMiddleware);
 
@@ -112,7 +112,8 @@ router.get("/pending", requirePageRight("sa-lead-distribution", "view"), async (
 router.get("/room", requirePageRight("sa-lead-distribution", "view"), async (req, res) => {
   try {
     const level = levelOf(req.query.level);
-    const r = getPool().request().input("lvl", sql.Int, level);
+    const sales = await salesPeople(getPool());
+    const r = getPool().request().input("lvl", sql.Int, level).input("sales", sql.NVarChar(sql.MAX), level === 1 ? sales.leads : sales.people);
     let mine = "";
     if (!isSaAdmin(req)) { r.input("me", sql.Int, actorId(req)); mine = level === 1 ? "AND u.id = @me" : "AND m.TeamLeadUserId = @me"; }
     const owner = level === 1 ? "l.AssignedTeamLeadId" : "l.AssignedSalespersonId";
@@ -126,11 +127,10 @@ router.get("/room", requirePageRight("sa-lead-distribution", "view"), async (req
         ISNULL(w.OpenLeads, 0) AS OpenLeads, ISNULL(w.Overdue, 0) AS Overdue,
         (SELECT COUNT(*) FROM dbo.SaLeadDistribution d WHERE d.ToUserId = u.id AND d.Level = @lvl AND d.DistributedAt >= ${dayStartSql(TODAY)}) AS Today
       FROM dbo.Users u
-      JOIN dbo.Role ro ON ro.RId = u.RoleId AND ro.RName = '${level === 1 ? "sales_team_lead" : "sales_person"}'
       OUTER APPLY (SELECT TOP 1 t.TeamLeadUserId FROM dbo.SaSalesTeam t WHERE t.MemberUserId = u.id AND t.IsActive = 1) m
       LEFT JOIN dbo.Users tl ON tl.id = m.TeamLeadUserId
       LEFT JOIN work w ON w.Id = u.id
-      WHERE u.discontinue = 0 ${mine}
+      WHERE ${inIds("u.id", "sales")} ${mine}
       ORDER BY ISNULL(w.OpenLeads, 0), u.name, u.id`);
     res.json(people.recordset);
   } catch (e) {

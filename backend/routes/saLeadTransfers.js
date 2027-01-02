@@ -2,7 +2,8 @@ const express = require("express");
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight } = require("../middleware/requirePageRight");
-const { actorId, isSaAdmin, applyLeadScope } = require("../services/saAccess");
+const { actorId, isSaAdmin, applyLeadScope, salesKindFinder } = require("../services/saAccess");
+const { hasFullAccess } = require("../middleware/role");
 const { requireApprover } = require("../middleware/requireApprover");
 const { isApproverFor } = require("../services/approvalService");
 const { INDIA_MONTH_SQL, dayStartSql, utcAtSql, CLOSED_LEAD_SQL, LATEST_FOLLOWUP_SQL, distributableStatus, openVisitSql, stageChangeSql } = require("../constants/saStatuses");
@@ -135,15 +136,16 @@ router.post("/", requirePageRight("sa-lead-transfers", "create"), async (req, re
     const tx = pool.transaction();
     await tx.begin();
     try {
-      // Verify destination TL exists and has STL role
+      // The destination must be a team lead, or an admin.
       const tlCheck = await tx.request()
         .input("ToTLId", sql.Int, parseInt(ToTeamLeadId))
         .query(`
-          SELECT u.id FROM dbo.Users u
+          SELECT u.id AS Id, r.RName AS Role FROM dbo.Users u
           JOIN dbo.Role r ON r.RId = u.RoleId
-          WHERE u.id = @ToTLId AND r.RName IN ('sales_team_lead','admin','super_admin')
+          WHERE u.id = @ToTLId
         `);
-      if (!tlCheck.recordset.length)
+      const to = tlCheck.recordset[0];
+      if (!to || !(hasFullAccess(to.Role) || (await salesKindFinder())(to.Id, to.Role) === "lead"))
         throw new Error("Destination user is not a team lead");
 
       // Insert request header

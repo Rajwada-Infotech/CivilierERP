@@ -12,7 +12,7 @@ import { refreshSa, useAddressFilters, useCampaignNames } from "@/hooks/useLeadA
 import { RefreshButton } from "@/components/ui/RefreshButton";
 import { SalesAutoShell } from "@/components/sa/SalesAutoShell";
 import { RULE_METHODS, ruleScope, sourceLabel, type DistributionRule } from "@/components/sa/leadStages";
-import { leadBtn, send, useSalesUsers } from "@/components/sa/LeadActions";
+import { leadBtn, send, useSalesKind, useSalesUsers } from "@/components/sa/LeadActions";
 import { ago, budgetText, daysAgo, FigureButton, InterestTag, leadPath, Pager, plural, SummaryBand } from "@/components/sa/saCells";
 
 // Leads waiting to be given out, to whom, and what became of those given: New leads go to team leads (level 1), a team
@@ -184,11 +184,12 @@ const Rules: React.FC = () => {
 const SaLeadDistribution: React.FC = () => {
   usePageRights("sa-lead-distribution");
   const qc = useQueryClient();
-  const { currentUser, canDoAction } = useAuth();
+  const { canDoAction } = useAuth();
+  const { lead: isTL } = useSalesKind();
   const canGive = canDoAction("sa-lead-distribution", "create");
   const { get, change, typed, setTyped } = useAddressFilters();
   // A team lead starts with their own leads that have no salesperson yet.
-  const level: 1 | 2 = (get("level") || (currentUser?.role === "sales_team_lead" ? "2" : "1")) === "2" ? 2 : 1;
+  const level: 1 | 2 = (get("level") || (isTL ? "2" : "1")) === "2" ? 2 : 1;
   const overDay = get("overDay") === "1";
   const page = Math.max(Number(get("page")) || 1, 1);
   const [method, setMethod] = useState<Method>("Equal");

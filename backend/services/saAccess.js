@@ -1,7 +1,7 @@
 const { sql } = require("../db");
 
 const { hasFullAccess, isSuperAdmin } = require("../middleware/role");
-const { isApproverFor } = require("./approvalService");
+const { isApproverFor, getWorkflow, userMatchesLevel } = require("./approvalService");
 const { requireUserEmail } = require("../utils/routeHelpers");
 
 // The "Marketing Head" switch in Approval Setup (decided 2026-11-10): who, besides the full-access roles, sees and
@@ -9,14 +9,33 @@ const { requireUserEmail } = require("../utils/routeHelpers");
 // (change a booking's unit, escalate overdue milestones, run the SLA engine, see all service tickets). Set on the
 // screen; migration 649 names the marketing_head role on it so the same people keep it.
 const MARKETING_HEAD_MODULE = "marketing-head";
+// Two more switches beside it (migration 809): who leads a sales team, and who works leads. No role name decides it.
+const TEAM_LEAD_MODULE = "sales-team-lead";
+const SALESPERSON_MODULE = "salesperson";
+
+/** (userId, role) => "lead", "person" or null, as the two switches stand now. Someone named by both is a team lead. A
+ *  full-access role counts only where the person is named: it passes every switch, but doesn't sell. */
+async function salesKindFinder() {
+  const [lead, person] = (await Promise.all([TEAM_LEAD_MODULE, SALESPERSON_MODULE].map((m) => getWorkflow(m)))).map((w) => w?.LevelDefs?.[0]);
+  const named = (step, id, role) => !!step && (hasFullAccess(role) ? (step.userIds || []).map(Number).includes(Number(id)) : userMatchesLevel(step, role, id));
+  return (id, role) => (named(lead, id, role) ? "lead" : named(person, id, role) ? "person" : null);
+}
+
+/** The active team leads and salespeople: `kind` (user id => "lead" / "person"), and each kind's ids as JSON for OPENJSON. */
+async function salesPeople(pool) {
+  const [find, users] = await Promise.all([salesKindFinder(),
+    pool.request().query("SELECT u.id AS Id, r.RName AS Role FROM dbo.Users u LEFT JOIN dbo.Role r ON r.RId = u.RoleId WHERE u.discontinue = 0")]);
+  const kind = new Map(users.recordset.map((u) => [u.Id, find(u.Id, u.Role)]).filter(([, k]) => k));
+  const ids = (k) => JSON.stringify([...kind].filter(([, x]) => x === k).map(([id]) => id));
+  return { kind, leads: ids("lead"), people: ids("person") };
+}
+/** Is the user in column `col` among the ids in input `name` (from salesPeople)? */
+const inIds = (col, name) => `${col} IN (SELECT CAST(value AS INT) FROM OPENJSON(@${name}))`;
+
 function actorId(req) {
   const id = req.user?.userId ?? req.user?.id;
   const numeric = Number(id);
   return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
-}
-
-function normalizeRole(role) {
-  return String(role || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
 }
 
 // Worked out once per request (server.js, after sign-in), so every caller below stays a plain check.
@@ -26,6 +45,12 @@ async function attachMarketingHead(req, _res, next) {
   } catch (e) {
     console.error("[saAccess] Marketing Head switch check failed:", e.message);
     req.marketingHead = false;
+  }
+  try {
+    req.salesKind = req.user ? (await salesKindFinder())(actorId(req), req.user.role) : null;
+  } catch (e) {
+    console.error("[saAccess] Sales switches check failed:", e.message);
+    req.salesKind = "person"; // the narrowest view, never the whole company's
   }
   next();
 }
@@ -46,11 +71,11 @@ function isSuperAdminOnly(req) {
 }
 
 function isSaTeamLead(req) {
-  return normalizeRole(req.user?.role) === "sales_team_lead";
+  return req.salesKind === "lead";
 }
 
 function isSalesPerson(req) {
-  return normalizeRole(req.user?.role) === "sales_person";
+  return req.salesKind === "person";
 }
 
 function applyLeadScope(request, req, alias = "l") {
@@ -107,4 +132,4 @@ async function withOwner(pool, req, lead) {
 // not their numeric id — mirrors the requireUserEmail() helper every other
 // module wired into the shared Approval Inbox already defines locally.
 
-module.exports = { MARKETING_HEAD_MODULE, attachMarketingHead, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson, applyLeadScope, applyWorkScope, applyHelperScope, myLeadSql, applyReportScope, ownFiguresOnly, withOwner, requireUserEmail };
+module.exports = { salesKindFinder, salesPeople, inIds, MARKETING_HEAD_MODULE, attachMarketingHead, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson, applyLeadScope, applyWorkScope, applyHelperScope, myLeadSql, applyReportScope, ownFiguresOnly, withOwner, requireUserEmail };

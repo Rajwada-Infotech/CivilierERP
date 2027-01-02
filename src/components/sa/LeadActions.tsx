@@ -666,7 +666,21 @@ export async function forEachLead<T>(list: T[], run: (item: T) => Promise<unknow
 export const logMissedCall = (leadId: number, Outcome: "Not Answered" | "Busy") =>
   send(`/api/sa/inquiry/${leadId}/call`, "POST", { Outcome }, "Couldn't log the call.");
 
-export interface SalesUser { Id: number; Name: string; Email?: string; role: string; TeamLeadId?: number; TeamLeadName?: string }
+export interface SalesUser { Id: number; Name: string; Email?: string; role: string; SalesKind?: "lead" | "person" | null; TeamLeadId?: number; TeamLeadName?: string }
+/** What the signed-in person is in sales, from the Approval Setup switches. Until it is known nobody is a `manager`. */
+export const useSalesKind = () => {
+  const { data, isPending } = useQuery<Pick<SalesUser, "SalesKind">>({
+    queryKey: ["sa-sales-kind"],
+    queryFn: async () => {
+      const res = await fetchWithAuth("/api/sa/leads/me");
+      if (!res.ok) throw await failure(res, "Couldn't load the salespeople.");
+      return res.json();
+    },
+    staleTime: 60_000,
+  });
+  const kind = data?.SalesKind;
+  return { ready: !isPending, lead: kind === "lead", person: kind === "person", manager: !!data && kind !== "person" };
+};
 export const useSalesUsers = (enabled = true) =>
   useQuery<SalesUser[]>({
     queryKey: ["sa-users-options"],
@@ -682,8 +696,8 @@ export const useSalesUsers = (enabled = true) =>
 export const useSalespeople = (enabled = true) => {
   const { currentUser } = useAuth();
   const { data = [] } = useSalesUsers(enabled);
-  const team = currentUser?.role === "sales_team_lead" ? Number(currentUser.id) : null;
-  return data.filter((u) => u.role === "sales_person" && u.TeamLeadId && (!team || u.TeamLeadId === team));
+  const team = useSalesKind().lead ? Number(currentUser?.id) : null;
+  return data.filter((u) => u.SalesKind === "person" && u.TeamLeadId && (!team || u.TeamLeadId === team));
 };
 
 /** Gives one or several leads to a salesperson, and with that to their team lead. */
@@ -695,7 +709,7 @@ export const OwnerDialog: React.FC<{ leads: (ActionLead & { AssignedSalespersonI
   const [saving, setSaving] = useState(false);
   const people = useSalespeople();
   const { data: users } = useSalesUsers();
-  const noTeams = !!users && !users.some((u) => u.role === "sales_person" && u.TeamLeadId);
+  const noTeams = !!users && !users.some((u) => u.SalesKind === "person" && u.TeamLeadId);
   const teams = [...new Map(people.map((u) => [u.TeamLeadId!, u.TeamLeadName])).entries()];
   const chosen = people.find((u) => String(u.Id) === to);
   const canSave = !!chosen && chosen.Id !== now && !saving;

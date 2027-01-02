@@ -6,7 +6,7 @@ const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requirePageRight, requireAnyPageRight } = require("../middleware/requirePageRight");
 const { parseId } = require("../middleware/validateRequest");
-const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, isSalesPerson, ownFiguresOnly } = require("../services/saAccess");
+const { applyLeadScope, applyWorkScope, myLeadSql, actorId, isSaAdmin, isSaAdminUser, isSuperAdminOnly, isSaTeamLead, salesKindFinder, salesPeople, inIds, ownFiguresOnly } = require("../services/saAccess");
 const { DEAD_BOOKING_SQL } = require("../constants/crmStatuses");
 const { campaignFigures } = require("./saCampaigns");
 const { monthTargets, readLimits, thisMonth } = require("./saTeams");
@@ -246,8 +246,8 @@ async function personBelow(pool, req, who) {
   const p = r.recordset[0];
   if (!p) return null;
   const isMe = who === actorId(req);
-  const as = { user: { role: p.Role } };
-  const level = isMe && isSaAdmin(req) ? "head" : isSaTeamLead(as) ? "lead" : isSalesPerson(as) || p.LeadId ? "salesperson"
+  const kind = (await salesKindFinder())(p.Id, p.Role);
+  const level = isMe && isSaAdmin(req) ? "head" : kind === "lead" ? "lead" : kind === "person" || p.LeadId ? "salesperson"
     : !isMe && isSuperAdminOnly(req) && (await isAdminBelow(p)) ? "admin" : "other";
   // An admin's day is their own work: what they answer for is already on the super admin's page.
   const below = isSaAdmin(req) ? ["lead", "salesperson", "admin"].includes(level) : isSaTeamLead(req) && p.LeadId === actorId(req);
@@ -317,7 +317,8 @@ const COUNTED = ["OpenLeads", "Overdue", "DueToday", "NotCalled", "GoingCold", "
 /** What a manager answers for, besides their own calls: `leadId` for one team lead, null for the head. */
 async function managerDay(pool, leadId) {
   const head = leadId === null;
-  const q = (text) => pool.request().input("lead", sql.Int, leadId).query(text).then((r) => r.recordset);
+  const sales = await salesPeople(pool);
+  const q = (text) => pool.request().input("lead", sql.Int, leadId).input("leads", sql.NVarChar(sql.MAX), sales.leads).query(text).then((r) => r.recordset);
   const [toAssign, people, noOwner, leads, approvals, campaigns] = await Promise.all([
     // The head gives New leads to team leads; a team lead gives theirs to salespeople.
     q(`
@@ -363,14 +364,13 @@ async function managerDay(pool, leadId) {
       GROUP BY u.id, u.name, u.email, u.discontinue
       ORDER BY COUNT(*) DESC`),
     head ? q(`
-      SELECT u.id AS Id, u.name AS Name, u.email AS Email, r.RName AS Role, u.discontinue AS SwitchedOff, tm.Name AS TeamName,
+      SELECT u.id AS Id, u.name AS Name, u.email AS Email, tm.Name AS TeamName,
         w.Waiting, w.OldestWaiting
       FROM dbo.Users u
-      LEFT JOIN dbo.Role r ON r.RId = u.RoleId
       OUTER APPLY (SELECT TOP 1 s.Name FROM dbo.SaTeam s WHERE s.TeamLeadUserId = u.id AND s.IsActive = 1) tm
       OUTER APPLY (SELECT COUNT(*) AS Waiting, ${utcAtSql("MIN(l.CreatedAt)")} AS OldestWaiting FROM dbo.SaLead l
         WHERE l.IsActive = 1 AND l.Status = 'Assigned' AND l.AssignedTeamLeadId = u.id AND l.AssignedSalespersonId IS NULL) w
-      WHERE tm.Name IS NOT NULL OR (r.RName = 'sales_team_lead' AND u.discontinue = 0)
+      WHERE tm.Name IS NOT NULL OR ${inIds("u.id", "leads")}
       ORDER BY u.name, u.email`) : [],
     // Approvals and campaign spend are SA-admin work, as on the dashboard.
     head ? q(`
@@ -394,7 +394,7 @@ async function managerDay(pool, leadId) {
     return {
       Id: t.Id, Name: t.Name, Email: t.Email, TeamName: t.TeamName, Waiting: t.Waiting, OldestWaiting: t.OldestWaiting, People: mine.length,
       // Switched off, or no longer a team lead: nobody runs this team.
-      LeadActive: !t.SwitchedOff && isSaTeamLead({ user: { role: t.Role } }),
+      LeadActive: sales.kind.get(t.Id) === "lead",
       LongestOverdue: Math.max(0, ...mine.map((p) => p.LongestOverdue)), ...totals,
     };
   });

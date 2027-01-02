@@ -314,7 +314,7 @@ router.get("/", async (req, res) => {
       if (!all && !(await hasAnyPageAction(req, r.right, ["view"]))) continue;
       reports.push({
         key: r.key, label: r.label, note: r.note.replace("{dates}", ""), person: !!r.person && (isSaTeamLead(req) || !ownFiguresOnly(req)), project: !!r.project,
-        groups: Object.entries(r.groups ?? {}).map(([key, g]) => ({ key, label: g.label })), columns: r.columns(await askedOf({ user: req.user, marketingHead: req.marketingHead, query: { from: today } }, r)),
+        groups: Object.entries(r.groups ?? {}).map(([key, g]) => ({ key, label: g.label })), columns: r.columns(await askedOf({ user: req.user, marketingHead: req.marketingHead, salesKind: req.salesKind, query: { from: today } }, r)),
       });
     }
     if (!reports.length) return res.json({ reports, periods: [], people: [], projects: [] });
