@@ -5,19 +5,14 @@ import { cwdDate, cwdPercent, cwdStatusLabel, fmt } from "@/pages/reports/format
 import type { ReportDef } from "@/pages/reports/types";
 
 // Civil Work DPR reports. Part of the one report list assembled in ../registry.ts.
-// The pages that open these reports, as in backend/routes/civilWorkDprReports.js.
-const CWD_PAGES = ["civilworkdpr-dashboard", "civilworkdpr-activity-reporting", "civilworkdpr-work-done", "civilworkdpr-quality-check", "civilworkdpr-work-transfer", "civilworkdpr-query"];
-
 export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   // ── Civil Work DPR ─────────────────────────────────────────────────────────
   {
     id: "cwd-activity-status",
-    pageKeys: CWD_PAGES,
     label: "Activity Status",
     description: "Every activity: location, engineers, status, progress and dates (date range = planned end date)",
     icon: HardHat,
     color: "#0ea5e9",
-    apiPath: "/api/civilworkdpr-reports/activity-status",
     serverPaged: true,
     filterConfig: {
       companyParam: null,
@@ -43,12 +38,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "cwd-overdue",
-    pageKeys: CWD_PAGES,
     label: "Overdue & Due Soon",
     description: "Open activities past their end date, or ending within 2 days (today's position)",
     icon: TriangleAlert,
     color: "#ef4444",
-    apiPath: "/api/civilworkdpr-reports/overdue",
     serverPaged: true,
     filterConfig: {
       companyParam: null,
@@ -79,12 +72,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "cwd-engineer-workload",
-    pageKeys: CWD_PAGES,
     label: "Engineer Workload",
     description: "Per engineer: current activities by status, overdue and average progress",
     icon: UserCog,
     color: "#8b5cf6",
-    apiPath: "/api/civilworkdpr-reports/engineer-workload",
     serverPaged: true,
     filterConfig: {
       companyParam: null,
@@ -109,12 +100,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "cwd-quality-checks",
-    pageKeys: CWD_PAGES,
     label: "Quality Checks",
     description: "Every QC inspection: decision, inspector and checks passed (date range = inspection date)",
     icon: ShieldCheck,
     color: "#10b981",
-    apiPath: "/api/civilworkdpr-reports/quality-checks",
     serverPaged: true,
     filterConfig: {
       companyParam: null,
@@ -142,12 +131,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "cwd-daily-reports",
-    pageKeys: CWD_PAGES,
     label: "Daily Reports",
     description: "Which work was done where on each day, project wise, with the progress made that day (date range = report date)",
     icon: CalendarDays,
     color: "#0ea5e9",
-    apiPath: "/api/civilworkdpr-reports/daily-reports",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -171,12 +158,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "cwd-user-daily-work",
-    pageKeys: CWD_PAGES,
     label: "User-Wise Daily Work Report",
     description: "Which work was reported for each allocated user in a chosen date range (or one day) — Auto Name, status, progress, QC and attempt (today when no dates are picked)",
     icon: UserCog,
     color: "#14b8a6",
-    apiPath: "/api/civilworkdpr-reports/user-daily-work",
     serverPaged: true,
     filterConfig: {
       companyParam: null,
@@ -220,12 +205,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "cwd-tag-wise",
-    pageKeys: CWD_PAGES,
     label: "Tag-Wise Civil Work DPR Report",
     description: "Civil Work DPR records grouped by the activity's tag — filter by project, tag, user and a date range (or one day); Auto Name, progress, QC and attempt included",
     icon: Tag,
     color: "#0ea5e9",
-    apiPath: "/api/civilworkdpr-reports/tag-wise",
     serverPaged: true,
     filterConfig: {
       companyParam: null,
@@ -270,12 +253,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "cwd-daily-updates",
-    pageKeys: CWD_PAGES,
     label: "Daily Checkpoint Updates",
     description: "Daily photo updates per checkpoint, with the time logged in IST (date range = update date)",
     icon: Camera,
     color: "#f59e0b",
-    apiPath: "/api/civilworkdpr-reports/daily-updates",
     serverPaged: true,
     filterConfig: {
       companyParam: null,
@@ -299,12 +280,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "cwd-daily-labour",
-    pageKeys: ["civilworkdpr-daily-labour"],
     label: "Daily Labour",
     description: "Labour logged per day by contractor and activity",
     icon: Users,
     color: "#14b8a6",
-    apiPath: "/api/daily-labour",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -331,12 +310,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "invoice-register",
-    pageKeys: ["expense-booking"],
     label: "Invoice Register",
     description: "Expense bookings & invoices across all projects",
     icon: Receipt,
     color: "#ec4899",
-    apiPath: "/api/reports/invoice-register",
     filterConfig: {
       companyParam: "companyId",
       finYearParam: "finYearId",
@@ -369,13 +346,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "supplier-report",
-    pageKeys: ["supplier-master"],
     label: "Supplier Report",
     description: "Vendor-wise purchase and payment summary",
     icon: Store,
     color: "#78716c",
-    apiPath: "/api/enterprises",
-    defaultParams: { business_type: "S" },
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -395,12 +369,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "pending-requests",
-    pageKeys: ["approval-inbox"],
     label: "Pending Requests",
     description: "Approval inbox items awaiting action",
     icon: GitPullRequest,
     color: "#fb923c",
-    apiPath: "/api/approval-inbox",
     // approval-inbox returns a plain array (no pagination wrapper). No filter params.
     filterConfig: {
       companyParam: null,
@@ -423,13 +395,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "user-activity",
-    pageKeys: ["activity-browser"],
     label: "User Activity",
     description: "Login, access and audit trail logs",
     icon: Users,
     color: "#a855f7",
-    apiPath: "/api/user-activity",
-    defaultParams: { limit: "200" },
     // userActivity accepts dateFrom/dateTo ✓ but no company or finYear filter.
     filterConfig: {
       companyParam: null,
@@ -454,12 +423,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "on-account-report",
-    pageKeys: ["on-account-report"],
     label: "On Account",
     description: "Excess payment credits stored & adjusted per party",
     icon: Wallet,
     color: "#10b981",
-    apiPath: "/api/on-account/report",
     // onAccount.js's /report accepts companyId/projectId/partyId/dateFrom/dateTo.
     filterConfig: {
       companyParam: "companyId",
@@ -483,12 +450,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "quality-debit-note-report",
-    pageKeys: ["vehicle-in-out"],
     label: "Quality Debit Notes",
     description: "Deductions raised against Vehicle In/Out & GRN deliveries found below the ordered grade",
     icon: AlertCircle,
     color: "#f43f5e",
-    apiPath: "/api/quality-debit-note",
     filterConfig: {
       companyParam: "companyId",
       finYearParam: null,
@@ -512,12 +477,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "pdc-report",
-    pageKeys: ["new-payment", "received-payment"],
     label: "PDC Report",
     description: "Post-dated cheques — pending, cleared & bounced, both directions",
     icon: Clock,
     color: "#0ea5e9",
-    apiPath: "/api/reports/pdc",
     // pdcReport.js: no company/finYear param — date range filters ChequeDate.
     filterConfig: {
       companyParam: null,
@@ -540,12 +503,10 @@ export const CIVIL_WORK_DPR_REPORTS: ReportDef[] = [
   },
   {
     id: "tds-report",
-    pageKeys: ["new-payment", "journal-voucher"],
     label: "TDS Report",
     description: "TDS deducted on payments and in journal vouchers (e.g. brokerage 194H), plus every CRM brokerage payment",
     icon: Percent,
     color: "#eab308",
-    apiPath: "/api/reports/tds",
     filterConfig: {
       companyParam: "companyId",
       finYearParam: "finYearId",

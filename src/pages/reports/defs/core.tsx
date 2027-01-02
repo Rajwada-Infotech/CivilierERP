@@ -8,12 +8,10 @@ import type { ReportDef } from "@/pages/reports/types";
 export const CORE_REPORTS: ReportDef[] = [
   {
     id: "payment-register",
-    pageKeys: ["new-payment"],
     label: "Payment Register",
     description: "Outward payments with mode & amount",
     icon: Banknote,
     color: "#6366f1",
-    apiPath: "/api/new-payment",
     // newPayment: company filter is text-based (PCompany name), skip it.
     // Fin-year filter uses ?finYear=<id>. Single-date uses ?date=. No range.
     // Project filter is also text-based (?project=<name>, LIKE match).
@@ -87,12 +85,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "payment-reason-report",
-    pageKeys: ["new-payment"],
     label: "Payment Reason Report",
     description: "Outward payments grouped and filterable by Payment Reason",
     icon: Receipt,
     color: "#9333ea",
-    apiPath: "/api/payment-reason-master/report",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -116,12 +112,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "received-payment",
-    pageKeys: ["received-payment"],
     label: "Received Payment",
     description: "Inward payments received from clients",
     icon: TrendingUp,
     color: "#06d6a0",
-    apiPath: "/api/received-payment",
     // receivedPayment route has no company/date/finYear filter params.
     filterConfig: {
       companyParam: null,
@@ -145,13 +139,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "emi-register",
-    pageKeys: ["received-payment"],
     label: "EMI Register",
     description: "EMI schedules across received payments",
     icon: CreditCard,
     color: "#8b5cf6",
-    apiPath: "/api/received-payment",
-    defaultParams: { isEmi: "1" },
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -174,13 +165,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "pending-payment",
-    pageKeys: ["new-payment"],
     label: "Pending Payments",
     description: "Payments awaiting approval or disbursement",
     icon: Clock,
     color: "#f43f5e",
-    apiPath: "/api/new-payment",
-    defaultParams: { status: "Pending" },
     filterConfig: {
       companyParam: null,
       finYearParam: "finYear",
@@ -204,12 +192,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "expense-register",
-    pageKeys: ["expense-booking"],
     label: "Invoice Report",
     description: "Every booked invoice/expense, with GL head and GST breakup",
     icon: Receipt,
     color: "#0d9488",
-    apiPath: "/api/expense-booking",
     // expenseBooking.js's GET / accepts companyId/projectName(name match)/
     // from/to/finYear(label, not id — skipped here since this catalog's
     // Financial Year filter sends the numeric FId)/expenseHeadId (matches
@@ -271,12 +257,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "bank-report",
-    pageKeys: ["brs"],
     label: "Bank Report",
     description: "Bank reconciliation statement summary",
     icon: Landmark,
     color: "#0ea5e9",
-    apiPath: "/api/brs",
     // BRS route accepts fromDate/toDate (not dateFrom/dateTo). No company/finYear.
     filterConfig: {
       companyParam: null,
@@ -305,12 +289,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "brs-report",
-    pageKeys: ["brs"],
     label: "BRS Report",
     description: "Full bank reconciliation statement",
     icon: ArrowUpDown,
     color: "#14b8a6",
-    apiPath: "/api/brs",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -337,7 +319,6 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "ledger-report",
-    pageKeys: ["trial-balance"],
     label: "Ledger Report",
     description: "Every debit/credit posting — invoices, payments, journal entries — across every GL head, with Direct/Indirect expense type",
     icon: BookOpen,
@@ -346,7 +327,6 @@ export const CORE_REPORTS: ReportDef[] = [
     // feed (unlike GET /api/general-ledger, which is just the account-head
     // master list). Scoped to LHeadType='GL' so Supplier/Customer/Bank
     // postings (Vendor Ledger Report's own territory) don't flood this one.
-    apiPath: "/api/general-ledger/transactions",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -377,18 +357,15 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     // Special-cased below (isVendorLedger) — renders VendorLedgerReportBody
-    // directly instead of the generic apiPath-fetched flat table, since this
+    // directly instead of the generic fetched flat table, since this
     // report is search-driven (any party/GL head) with its own internal
-    // fetching, not a single filterable list. apiPath/columns are still
-    // required by ReportDef's type and harmless if ever fetched generically,
-    // but load() skips calling them for this id.
+    // fetching, not a single filterable list. columns are still
+    // required by ReportDef's type; load() skips this id.
     id: "vendor-ledger-report",
-    pageKeys: ["vendor-ledger"],
     label: "Vendor Ledger Report",
     description: "Every transaction posted against a supplier, customer, contractor, broker or any GL head",
     icon: Users,
     color: "#6366f1",
-    apiPath: "/api/vendor-ledger/all-transactions",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -406,12 +383,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "journal-voucher-report",
-    pageKeys: ["journal-voucher"],
     label: "Journal Voucher",
     description: "Forced account-head corrections, year & filter wise",
     icon: FileBarChart2,
     color: "#a855f7",
-    apiPath: "/api/reports/journal-voucher/list",
     // journalVoucherReports.js accepts companyId/projectId/status/dateFrom/dateTo.
     filterConfig: {
       companyParam: "companyId",
@@ -436,13 +411,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "bounced-cheques",
-    pageKeys: ["brs"],
     label: "Bounced Cheques",
     description: "Dishonoured cheque payments with bounce details",
     icon: XCircle,
     color: "#ef4444",
-    apiPath: "/api/brs",
-    defaultParams: { status: "bounced", hideDummyBank: "true", limit: "500" },
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -488,13 +460,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "cancelled-cheques-report",
-    pageKeys: ["cheque-cancellation"],
     label: "Cancelled Cheques",
     description: "Every cheque cancelled via Finance → Cheque Cancellation",
     icon: Ban,
     color: "#dc2626",
-    apiPath: "/api/cheque-cancellation",
-    defaultParams: { limit: "500" },
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -522,12 +491,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "inter-company-transfer-report",
-    pageKeys: ["stock-transfers"],
     label: "Inter-Company Transfer",
     description: "Project-to-project stock transfer with auto invoice/payment chain",
     icon: Warehouse,
     color: "#0f766e",
-    apiPath: "/api/inter-company-transfer",
     filterConfig: {
       companyParam: "companyId",
       finYearParam: null,
@@ -553,12 +520,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "asset-transfer-report",
-    pageKeys: ["asset-transfer"],
     label: "Asset Transfer Report",
     description: "Fixed asset custody transfers between users, department-wise",
     icon: Repeat,
     color: "#eab308",
-    apiPath: "/api/asset-transfer",
     // GET / on assetTransfer.js filters on TransferDate; no finYear-by-id.
     filterConfig: {
       companyParam: "companyId",
@@ -578,12 +543,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "fa-depreciation-summary-report",
-    pageKeys: ["fixed-asset-record"],
     label: "Total Depreciation (FA Item Code wise)",
     description: "Posted depreciation, accumulated depreciation & book value per FA Item Code",
     icon: TrendingUp,
     color: "#8b5cf6",
-    apiPath: "/api/fixed-assets/depreciation-summary",
     filterConfig: {
       companyParam: "companyId",
       finYearParam: "finYear",
@@ -607,12 +570,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "fa-depreciation-history-report",
-    pageKeys: ["fixed-asset-record"],
     label: "Monthly Depreciation History",
     description: "Every monthly depreciation posting — calculation date, FA Item Code, charge, accumulated depreciation & remaining book value (auto and manual)",
     icon: TrendingUp,
     color: "#7c3aed",
-    apiPath: "/api/fixed-assets/depreciation-history",
     filterConfig: {
       companyParam: "companyId",
       finYearParam: "finYear",
@@ -638,12 +599,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "fa-owner-report",
-    pageKeys: ["fixed-asset-record", "fixed-asset-tagging", "fixed-asset-assignment", "asset-transfer", "fixed-asset-quality-check", "fixed-asset-maintenance", "fixed-asset-depreciation-generate", "fixed-asset-dashboard"],
     label: "FA Owner / Custodian (FA Item Code wise)",
     description: "Current custodian, department & location for every FA Item Code",
     icon: Users,
     color: "#0ea5e9",
-    apiPath: "/api/fixed-assets",
     filterConfig: {
       companyParam: "companyId",
       finYearParam: "finYear",
@@ -665,12 +624,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "fa-maintenance-report",
-    pageKeys: ["fixed-asset-maintenance"],
     label: "FA Maintenance & Repair (FA Item Code wise)",
     description: "Repair/maintenance spend per FA Item Code — vendor, type, GST & total",
     icon: Wrench,
     color: "#f97316",
-    apiPath: "/api/fixed-asset-maintenance",
     filterConfig: {
       companyParam: "companyId",
       finYearParam: "finYear",
@@ -693,12 +650,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "po-register",
-    pageKeys: ["purchase-orders"],
     label: "PO Register",
     description: "All purchase orders with vendor & value",
     icon: ShoppingCart,
     color: "#f59e0b",
-    apiPath: "/api/purchase-orders",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -743,13 +698,11 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "po-item-register",
-    pageKeys: ["purchase-orders"],
     label: "PO Item Register",
     description: "Every item ordered on a PO — qty, rate, tax, amount, remarks, company & project",
     icon: ShoppingCart,
     color: "#d97706",
     // backend/routes/purchaseOrders.js → GET /item-register: one row per PO line.
-    apiPath: "/api/purchase-orders/item-register",
     serverPaged: true,
     filterConfig: {
       companyParam: "companyId",
@@ -787,7 +740,6 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "grn-register",
-    pageKeys: ["grn-master"],
     label: "GRN Register",
     description:
       "Audit-ready register of every GRN — document, supplier, tax, amount & created-by details",
@@ -796,7 +748,6 @@ export const CORE_REPORTS: ReportDef[] = [
     // Dedicated read-only reporting endpoint (backend/routes/grns.js → GET
     // /register). One row per GRN header, tax split derived from the posted
     // total, Created By resolved from the DocNumberSequence audit trail.
-    apiPath: "/api/grns/register",
     // Company scopes via the linked PO's company (same as the GRN list).
     // Date From / Date To filter on the GRN date. No financial-year param.
     filterConfig: {
@@ -894,12 +845,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "pending-mr-report",
-    pageKeys: ["material-request"],
     label: "Pending MR Report",
     description: "Material Requests not yet fully converted into Purchase Orders",
     icon: ClipboardList,
     color: "#f97316",
-    apiPath: "/api/material-requests/pending-report",
     // materialRequests.js's /pending-report accepts companyId/projectId —
     // project has no standard FilterState slot in this generic engine, so
     // only Company + Date range are exposed here; Requestor/Status/Dock
@@ -943,12 +892,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "issue-register",
-    pageKeys: ["material-issues"],
     label: "Issue Register",
     description: "Material issues to sites and projects",
     icon: ArrowDownToLine,
     color: "#ef4444",
-    apiPath: "/api/material-issues",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -967,12 +914,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "stock-summary",
-    pageKeys: ["stock-ledger", "inventory-master"],
     label: "Stock Summary",
     description: "Current stock levels across all items and godowns",
     icon: Layers,
     color: "#06b6d4",
-    apiPath: "/api/inventory-master",
 
     filterConfig: {
       companyParam: null,
@@ -1003,12 +948,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "work-order-register",
-    pageKeys: ["engineering-work-order", "work-order"],
     label: "Work Order Register",
     description: "All work orders with contractor & value",
     icon: Wrench,
     color: "#f97316",
-    apiPath: "/api/work-orders",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -1034,12 +977,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "boq-register",
-    pageKeys: ["boq"],
     label: "BOQ Register",
     description: "Bill of quantities with project breakdown",
     icon: FileBarChart2,
     color: "#84cc16",
-    apiPath: "/api/boq",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -1060,12 +1001,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "work-done",
-    pageKeys: ["work-done"],
     label: "Work Done",
     description: "Certified work done entries",
     icon: ClipboardList,
     color: "#22c55e",
-    apiPath: "/api/engineering/work-done",
     filterConfig: {
       companyParam: null,
       finYearParam: null,
@@ -1090,12 +1029,10 @@ export const CORE_REPORTS: ReportDef[] = [
   },
   {
     id: "worker-attendance",
-    pageKeys: ["civilworkdpr-worker-attendance"],
     label: "Worker Attendance",
     description: "Day-wise worker attendance across companies, projects and activities",
     icon: Users,
     color: "#06b6d4",
-    apiPath: "/api/worker-attendance/report",
     filterConfig: {
       companyParam: "companyId",
       finYearParam: null,

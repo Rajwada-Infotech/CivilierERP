@@ -274,6 +274,7 @@ router.get("/", cache("new-payment", 300), async (req, res) => {
     // Payment Date (np.PDate) range — list view's Date filter.
     const dateFrom = req.query.from ? String(req.query.from).trim() : "";
     const dateTo = req.query.to ? String(req.query.to).trim() : "";
+    const status = req.query.status ? String(req.query.status).trim().slice(0, 20) : ""; // the Pending Payments report
 
     // Every column here is qualified with np. — the data query joins
     // dbo.GoodsReceiptNotes and dbo.PurchaseOrders, both of which also have a
@@ -348,6 +349,7 @@ router.get("/", cache("new-payment", 300), async (req, res) => {
     if (chequeNo) conditions.push(`np.PChequeNo LIKE @chequeNo`);
     if (dateFrom) conditions.push(`np.PDate >= @dateFrom`);
     if (dateTo) conditions.push(`np.PDate <= @dateTo`);
+    if (status) conditions.push(`np.Status = @status`);
     if (remarks)
       conditions.push(
         `(np.PPaymentName LIKE @remarks OR np.PExpenseRef LIKE @remarks)`,
@@ -371,6 +373,7 @@ router.get("/", cache("new-payment", 300), async (req, res) => {
     if (dueDate) request.input("dueDate", sql.Date, dueDate);
     if (dateFrom) request.input("dateFrom", sql.Date, dateFrom);
     if (dateTo) request.input("dateTo", sql.Date, dateTo);
+    if (status) request.input("status", sql.NVarChar(20), status);
     if (remarks) request.input("remarks", sql.NVarChar(200), `%${remarks}%`);
     if (chequeNo) request.input("chequeNo", sql.NVarChar(60), `%${chequeNo}%`);
 
@@ -407,6 +410,7 @@ router.get("/", cache("new-payment", 300), async (req, res) => {
     if (dueDate) dataRequest.input("dueDate", sql.Date, dueDate);
     if (dateFrom) dataRequest.input("dateFrom", sql.Date, dateFrom);
     if (dateTo) dataRequest.input("dateTo", sql.Date, dateTo);
+    if (status) dataRequest.input("status", sql.NVarChar(20), status);
     if (remarks)
       dataRequest.input("remarks", sql.NVarChar(200), `%${remarks}%`);
     if (chequeNo) dataRequest.input("chequeNo", sql.NVarChar(60), `%${chequeNo}%`);

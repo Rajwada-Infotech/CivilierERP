@@ -9,6 +9,7 @@ const {
   checkPermission,
   permissionCache,
   userPermissionCache,
+  getCandidatePageKeys,
 } = require("../middleware/permissions");
 const { fullAccessOnly, hasFullAccess } = require("../middleware/role");
 const { clearUserAuthCache } = require("../middleware/auth");
@@ -135,6 +136,36 @@ for (const [page, { module, submodule }] of Object.entries(
 )) {
   const key = `${module}_${submodule}`;
   if (!ROLE_RIGHTS_REVERSE_MAP[key]) ROLE_RIGHTS_REVERSE_MAP[key] = page; // first match wins
+}
+
+const ROLE_RIGHT_ACTIONS = {
+  CanView: "view", CanAdd: "create", CanEdit: "edit", CanDelete: "delete", CanPrint: "print", CanExport: "export", CanPostApproval: "post-approval",
+};
+
+/**
+ * A role's rows by the page each is for: Map(page key -> { rows, actions }). Rows come as the page key itself
+ * ("crm-noc"), as a page saved here ("item master"), as a pair from the map above, or as a module and a short name
+ * ("Maintenance" + "bills" is the page maintenance-bills, "Loan" + "dashboard" is loan-dashboard and not Home).
+ */
+async function roleRightsByPage(request, roleId) {
+  const rows = (await request().input("RoleId", sql.Int, roleId).query(`
+    SELECT Id, Module, SubModule, CanView, CanAdd, CanEdit, CanDelete, CanPrint, CanExport, CanPostApproval
+    FROM dbo.RoleRights WHERE RoleId = @RoleId
+  `)).recordset;
+  const known = new Set((await request().query("SELECT PageKey FROM dbo.PageDefinitions")).recordset.map((p) => String(p.PageKey).toLowerCase()));
+  const byPage = new Map();
+  for (const row of rows) {
+    const module = String(row.Module || "").trim();
+    const sub = String(row.SubModule || "").trim() || module;
+    if (!sub) continue;
+    const [short, full] = getCandidatePageKeys(module, sub).slice(-2);
+    const page = ROLE_RIGHTS_REVERSE_MAP[`${module}_${sub}`] || (full && known.has(full) ? full : short);
+    const entry = byPage.get(page) ?? { rows: [], actions: new Set() };
+    entry.rows.push(row);
+    for (const [column, action] of Object.entries(ROLE_RIGHT_ACTIONS)) if (Number(row[column]) === 1) entry.actions.add(action);
+    byPage.set(page, entry);
+  }
+  return byPage;
 }
 
 function generateRoleCode(rName) {
@@ -442,47 +473,10 @@ router.get(
   async (req, res) => {
   try {
     const pool = getPool();
-    const result = await pool
-      .request()
-      .input("RoleId", sql.Int, parseInt(req.params.roleId)).query(`
-        SELECT Module, SubModule, CanView, CanAdd, CanEdit, CanDelete, CanPrint, CanExport, CanPostApproval
-        FROM dbo.RoleRights WHERE RoleId = @RoleId
-      `);
-
-    const byPage = new Map();
-    for (const row of result.recordset) {
-      const key = `${row.Module}_${row.SubModule}`.trim();
-      // SQL migrations insert Module = module display name (e.g. "Sales",
-      // "Civil Work DPR") and SubModule = page key (e.g. "sale-order",
-      // "civilworkdpr-room-master"), whereas UI-saved unmapped pages store
-      // both Module and SubModule as `page.replace(/-/g, " ")`. Preferring
-      // SubModule when present resolves both conventions back to the real
-      // page key instead of collapsing SQL-seeded rows into bare module names.
-      const rawPage = String(row.SubModule || "").trim() || String(row.Module || "");
-      const page =
-        ROLE_RIGHTS_REVERSE_MAP[key] ||
-        rawPage
-          .trim()
-          .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
-          .replace(/[\s_]+/g, "-")
-          .toLowerCase();
-      if (!page) continue;
-
-      const actions = byPage.get(page) ?? new Set();
-      if (Number(row.CanView) === 1) actions.add("view");
-      if (Number(row.CanAdd) === 1) actions.add("create");
-      if (Number(row.CanEdit) === 1) actions.add("edit");
-      if (Number(row.CanDelete) === 1) actions.add("delete");
-      if (Number(row.CanPrint) === 1) actions.add("print");
-      if (Number(row.CanExport) === 1) actions.add("export");
-      if (Number(row.CanPostApproval) === 1) actions.add("post-approval");
-      if (actions.size > 0) byPage.set(page, actions);
-    }
-
-    const frontendRights = Array.from(byPage.entries()).map(([page, actions]) => ({
-      page,
-      actions: Array.from(actions),
-    }));
+    const byPage = await roleRightsByPage(() => pool.request(), parseInt(req.params.roleId));
+    const frontendRights = [...byPage]
+      .filter(([, { actions }]) => actions.size > 0)
+      .map(([page, { actions }]) => ({ page, actions: [...actions] }));
 
     return res.json(frontendRights);
   } catch (err) {
@@ -576,17 +570,28 @@ router.post(
     transaction = new sql.Transaction(pool);
     await transaction.begin();
 
-    await new sql.Request(transaction)
-      .input("RoleId", sql.Int, roleId)
-      .query("DELETE FROM dbo.RoleRights WHERE RoleId=@RoleId");
-
+    // Only what changed is written. A right that stays keeps its rows untouched, and a changed one keeps the module and
+    // name it is stored under, because some routes look those up as they are.
+    const existing = await roleRightsByPage(() => new sql.Request(transaction), roleId);
+    const writes = [];
     for (const permission of deduped.values()) {
-      const actions = permission.actions;
+      const held = existing.get(permission.page);
+      if (held && held.actions.size === permission.actions.length && permission.actions.every((a) => held.actions.has(a))) {
+        existing.delete(permission.page);
+        continue;
+      }
+      const name = permission.page.replace(/-/g, " ");
+      const mappings = held
+        ? held.rows.map((r) => ({ module: r.Module, submodule: r.SubModule }))
+        : [ROLE_RIGHTS_PAGE_MAP[permission.page] || { module: name, submodule: name }];
+      for (const mapping of mappings) writes.push({ permission, mapping });
+    }
+    for (const row of [...existing.values()].flatMap((held) => held.rows)) {
+      await new sql.Request(transaction).input("Id", sql.Int, row.Id).query("DELETE FROM dbo.RoleRights WHERE Id=@Id");
+    }
 
-      const mapping = ROLE_RIGHTS_PAGE_MAP[permission.page] || {
-        module: String(permission.page ?? "").replace(/-/g, " "),
-        submodule: String(permission.page ?? "").replace(/-/g, " "),
-      };
+    for (const { permission, mapping } of writes) {
+      const actions = permission.actions;
 
       // Defensive coercion — a malformed/blank Module or SubModule here
       // (e.g. from a stale/empty PageKey) is what was crashing the whole

@@ -1,5 +1,5 @@
-// Menu Rights. Split into parts under ./menuRights: useMenuRights holds the state; the subject picker,
-// toolbar, table and footer each have their own file.
+// Menu Rights, and with `reports` Reports Rights (the same screen over the reports). Split into parts under ./menuRights: useMenuRights holds the state; the subject picker,
+// toolbar, table and footer each have their own file; ReportsTree is all three for the reports.
 import { ShieldCheck, Loader2 } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import { SheetShell } from "@/components/sheet/Sheet";
@@ -9,22 +9,25 @@ import { useMenuRights } from "./menuRights/useMenuRights";
 import { SubjectPicker } from "./menuRights/SubjectPicker";
 import { RightsToolbar } from "./menuRights/RightsToolbar";
 import { RightsTable } from "./menuRights/RightsTable";
+import { ReportsTree } from "./menuRights/ReportsTree";
 import { RightsFooter } from "./menuRights/RightsFooter";
 
-export default function MenuRights() {
-  const m = useMenuRights();
+export default function MenuRights({ reports = false }: { reports?: boolean }) {
+  const m = useMenuRights(reports ? "reports" : "menu");
   const { rights, loadingDefs, subject, loadingPerms, applyPreset, hasSubjectSelected } = m;
 
   return (
     <>
-      <Breadcrumbs items={[{ label: "Admin" }, { label: "Menu Rights" }]} />
+      <Breadcrumbs items={[{ label: "Admin" }, { label: reports ? "Reports Rights" : "Menu Rights" }]} />
 
       <SheetShell
         eyebrow="CivilierERP · Admin · Rights"
-        title="Menu rights"
-        subtitle="Which pages a role or a person can open, and what they may do on each of them."
+        title={reports ? "Reports rights" : "Menu rights"}
+        subtitle={reports
+          ? "Which reports a role or a person can see on the Reports page, and which of them they may export."
+          : "Which pages a role or a person can open, and what they may do on each of them."}
         action={
-          hasSubjectSelected && rights.canEdit && m.moduleFilter !== HR_MODULE && (
+          !reports && hasSubjectSelected && rights.canEdit && m.moduleFilter !== HR_MODULE && (
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground mr-1">
                 Presets
@@ -47,8 +50,7 @@ export default function MenuRights() {
         {/* Loading page definitions */}
         {loadingDefs && (
           <div className="flex items-center gap-2 font-heading text-[0.5625rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-            <Loader2 size={12} className="animate-spin" /> Loading page
-            definitions…
+            <Loader2 size={12} className="animate-spin" /> Loading {m.noun}s…
           </div>
         )}
 
@@ -65,12 +67,12 @@ export default function MenuRights() {
           <div className="flex justify-center items-center h-40 bg-card border border-foreground">
             <Loader2 className="w-7 h-7 animate-spin text-muted-foreground" />
           </div>
+        ) : reports ? (
+          <ReportsTree m={m} />
         ) : (
           <div className="bg-card border border-foreground overflow-hidden">
             <RightsToolbar m={m} />
-
             <RightsTable m={m} />
-
             <RightsFooter m={m} />
           </div>
         )}

@@ -63,6 +63,7 @@ export const buildAdminNavItems = (pendingCount: number, superAdmin = false): Na
     icon: Shield,
     children: [
       { label: "Menu", path: "/admin/rights/menu" },
+      { label: "Reports", path: "/admin/rights/reports" },
       { label: "Widgets", path: "/admin/rights/widgets" },
       { label: "Financial Year", path: "/admin/rights/fin-year" },
       { label: "Project Access", path: "/admin/rights/project-access" },

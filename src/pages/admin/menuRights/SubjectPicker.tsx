@@ -3,7 +3,7 @@ import type { MenuRightsState } from "./useMenuRights";
 
 // Choosing whose rights are being edited: a role's baseline, or one user's own.
 export function SubjectPicker({ m }: { m: MenuRightsState }) {
-  const { subject, isAdminTier, users, selectedUserId, setSelectedUserId, dropdownOpen, setDropdownOpen, userSearch, setUserSearch, roles, selectedRoleId, setSelectedRoleId, roleDropdownOpen, setRoleDropdownOpen, roleSearch, setRoleSearch, loadingRoles, loadingUsers, selectedUser, selectedRole, switchSubject, dropdownRef, roleDropdownRef, filteredUsers, filteredRoles } = m;
+  const { subject, isAdminTier, users, selectedUserId, setSelectedUserId, dropdownOpen, setDropdownOpen, userSearch, setUserSearch, roles, selectedRoleId, setSelectedRoleId, roleDropdownOpen, setRoleDropdownOpen, roleSearch, setRoleSearch, loadingRoles, loadingUsers, selectedUser, selectedRole, switchSubject, leaveUnsaved, dropdownRef, roleDropdownRef, filteredUsers, filteredRoles, noun } = m;
   return (
     <>
       {/* ── Subject Selector Card ────────────────────────────────────────── */}
@@ -15,10 +15,10 @@ export function SubjectPicker({ m }: { m: MenuRightsState }) {
           <label className="font-heading text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-foreground">
             {subject === "user" ? "Choose a person" : "Choose a role"}
           </label>
-          <div className="inline-flex items-stretch border border-foreground w-fit">
+          <div className="inline-flex items-stretch border border-foreground max-w-full">
             <button
-              onClick={() => switchSubject("role")}
-              className={`h-8 px-3 font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+              onClick={() => { if (subject !== "role" && leaveUnsaved()) switchSubject("role"); }}
+              className={`min-h-8 px-2 sm:px-3 font-heading text-[0.625rem] max-sm:tracking-normal font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                 subject === "role" ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -26,8 +26,8 @@ export function SubjectPicker({ m }: { m: MenuRightsState }) {
             </button>
             {isAdminTier && (
               <button
-                onClick={() => switchSubject("user")}
-                className={`h-8 px-3 border-l border-foreground font-heading text-[0.625rem] font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                onClick={() => { if (subject !== "user" && leaveUnsaved()) switchSubject("user"); }}
+                className={`min-h-8 px-2 sm:px-3 border-l border-foreground font-heading text-[0.625rem] max-sm:tracking-normal font-semibold uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   subject === "user" ? "bg-foreground text-card" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -38,11 +38,11 @@ export function SubjectPicker({ m }: { m: MenuRightsState }) {
         </div>
         {subject === "role" ? (
           <p className="text-xs text-muted-foreground px-4 pt-3 max-w-prose">
-            Sets the baseline every user with this role inherits, effective immediately — a user's own overrides (Custom User-wise) take full precedence over this for any page they touch, whether that's granting more or restricting less.
+            Sets the baseline every user with this role inherits, effective immediately — a user's own overrides (Custom User-wise) take full precedence over this for any {noun} they touch, whether that's granting more or restricting less.
           </p>
         ) : (
           <p className="text-xs text-muted-foreground px-4 pt-3 max-w-prose">
-            Shows this person's effective rights (their role baseline plus any personal overrides). Unchecking a role-granted page explicitly revokes it for this person.
+            Shows this person's effective rights (their role baseline plus any personal overrides). Unchecking a role-granted {noun} explicitly revokes it for this person.
           </p>
         )}
 
@@ -107,7 +107,7 @@ export function SubjectPicker({ m }: { m: MenuRightsState }) {
                       <li key={u.id}>
                         <button
                           onClick={() => {
-                            setSelectedUserId(u.id);
+                            if (u.id !== selectedUserId && leaveUnsaved()) setSelectedUserId(u.id);
                             setDropdownOpen(false);
                             setUserSearch("");
                           }}
@@ -186,7 +186,7 @@ export function SubjectPicker({ m }: { m: MenuRightsState }) {
                       <li key={r.RId}>
                         <button
                           onClick={() => {
-                            setSelectedRoleId(r.RId);
+                            if (r.RId !== selectedRoleId && leaveUnsaved()) setSelectedRoleId(r.RId);
                             setRoleDropdownOpen(false);
                             setRoleSearch("");
                           }}

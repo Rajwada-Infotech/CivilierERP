@@ -12,13 +12,15 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requireAnyPageRight } = require("../middleware/requirePageRight");
+const { reportRight } = require("../middleware/reportRights");
 const { computeProgressMap } = require("../utils/taskProgress");
 
 const STATUSES = ["Active", "Hold", "Cancel", "Closed"];
 const PRIORITIES = ["Very Important", "Important", "Normal"];
 
-router.get("/", requirePageRight("task-performance-report", "view"), async (req, res) => {
+// Read by the Performance Report and the Tag Performance Report, each with its own right in Reports Rights.
+router.get("/", requireAnyPageRight(["task-performance-report", reportRight("task-performance-report"), reportRight("tag-performance-report")], "view"), async (req, res) => {
   const {
     companyId, projectId, taskId, caseId, createdBy, followerId,
     status, priority, startDate, endDate,

@@ -701,6 +701,9 @@ async function createApp() {
   // HR & Payroll and Legal: names saved and shown in Title Case.
   { const names = require("./middleware/titleCaseNames"); app.use(names.PATHS, names.middleware); }
 
+  // A report, by its own right (Reports Rights): /api/reports/run/<id>.
+  app.use("/api", require("./middleware/reportRights").runReport);
+
   // CRM paged lists: served from Redis on repeat (per user + scope), dropped on any successful write.
   {
     const { crmListCache } = require("./middleware/crmListCache");

@@ -403,8 +403,13 @@ const denied = (module, subModule, action) => {
     code: "NO_PAGE_RIGHT",
   };
 };
+// Set only by middleware/reportRights.js, on a GET whose report right it has already checked: the list behind a report then
+// does not ask for its page's right too. A Symbol cannot come from a request.
+const REPORT_CALL = Symbol("report-call");
+
 const checkPermission = (module, subModule, action = "CanView") => {
   return async (req, res, next) => {
+    if (req[REPORT_CALL] === true) return next();
     try {
       const roleId = req.user?.roleId;
       const role = normalizeRole(req.user?.role);
@@ -477,6 +482,7 @@ async function postApprovalRefusal(req, pageKey, label) {
 
 module.exports = {
   checkPermission,
+  REPORT_CALL,
   permissionCache,
   userPermissionCache,
   getEffectivePagePermissions,

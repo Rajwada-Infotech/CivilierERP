@@ -18,18 +18,12 @@ import { engineeringNavItems } from "@/components/layout/sidebars/EngineeringSid
 import { toast } from "sonner";
 import {
   getUsersForRights,
-  getUserPermissions,
-  getUserEffectivePermissions,
-  saveUserPermissions,
   PagePermission,
 } from "@/api/userApi";
-import { buildUserOverridePayload } from "./menuRights/useMenuRights";
+import { readRights, saveRights } from "./menuRights/useMenuRights";
+import { useLeaveGuard } from "@/hooks/useOverlayBackClose";
 import type { PageAction } from "@/contexts/types";
-import {
-  getRolesList,
-  getRolePermissions,
-  saveRolePermissions,
-} from "@/api/roleApi";
+import { getRolesList } from "@/api/roleApi";
 import { fetchWithAuth} from "@/lib/fetchWithAuth";
 import { getSocket } from "@/lib/socket";
 
@@ -141,7 +135,7 @@ export default function PostApprovalRights() {
   // existing role/user actions on that page and saves sparse overrides cleanly.
   const [permissions, setPermissions] = useState<PagePermission[]>([]);
   const [roleBaseline, setRoleBaseline] = useState<PagePermission[]>([]);
-  const [rawUserOverrides, setRawUserOverrides] = useState<PagePermission[]>([]);
+  const [saved, setSaved] = useState<PagePermission[]>([]); // as last loaded or saved
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [loadingPerms, setLoadingPerms] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -165,13 +159,18 @@ export default function PostApprovalRights() {
   const selectedRole = roles.find((r) => r.RId === selectedRoleId);
   const hasSubjectSelected = subject === "user" ? !!selectedUser : !!selectedRole;
 
+  const show = useCallback((data: Awaited<ReturnType<typeof readRights>>) => {
+    setPermissions(data.permissions);
+    setSaved(data.permissions);
+    setRoleBaseline(data.roleBaseline);
+  }, []);
+
   const switchSubject = useCallback((next: Subject) => {
     setSubject(next);
     setSelectedUserId(null);
     setSelectedRoleId(null);
     setPermissions([]);
     setRoleBaseline([]);
-    setRawUserOverrides([]);
     setDirty(false);
   }, []);
 
@@ -180,22 +179,16 @@ export default function PostApprovalRights() {
     let cancelled = false;
     setLoadingPerms(true);
     setDirty(false);
-    Promise.all([
-      getUserEffectivePermissions(selectedUserId),
-      getUserPermissions(selectedUserId),
-    ])
-      .then(([effective, overrides]) => {
-        if (cancelled) return;
-        setPermissions(effective.rightsJson);
-        setRoleBaseline(effective.roleRightsJson);
-        setRawUserOverrides(overrides);
+    readRights("user", selectedUserId)
+      .then((data) => {
+        if (!cancelled) show(data);
       })
       .catch(() => {
         if (cancelled) return;
         toast.error("Couldn't load the permissions.");
         setPermissions([]);
         setRoleBaseline([]);
-        setRawUserOverrides([]);
+        setSelectedUserId(null);
       })
       .finally(() => {
         if (!cancelled) setLoadingPerms(false);
@@ -210,14 +203,15 @@ export default function PostApprovalRights() {
     let cancelled = false;
     setLoadingPerms(true);
     setDirty(false);
-    getRolePermissions(selectedRoleId)
+    readRights("role", selectedRoleId)
       .then((data) => {
-        if (!cancelled) setPermissions(data);
+        if (!cancelled) show(data);
       })
       .catch(() => {
         if (!cancelled) {
           toast.error("Couldn't load the role permissions.");
           setPermissions([]);
+          setSelectedRoleId(null);
         }
       })
       .finally(() => {
@@ -308,43 +302,22 @@ export default function PostApprovalRights() {
     });
   }, [rights.canEdit]);
 
-  const leaveUnsaved = () => !dirty || window.confirm("The changes here aren't saved. Leave without saving?");
+  const leaveUnsaved = useLeaveGuard(dirty);
 
   const handleSave = useCallback(async () => {
-    if (!rights.canEdit) return;
-    if (subject === "user") {
-      if (!selectedUserId) return;
-      setSaving(true);
-      try {
-        const payload = buildUserOverridePayload(
-          pageDefs,
-          permissions,
-          roleBaseline,
-          rawUserOverrides,
-        );
-        await saveUserPermissions(selectedUserId, payload);
-        setRawUserOverrides(payload);
-        toast.success("Post-approval rights saved");
-        setDirty(false);
-      } catch {
-        toast.error("Couldn't save the post-approval rights.");
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-    if (!selectedRoleId) return;
+    const id = subject === "user" ? selectedUserId : selectedRoleId;
+    if (!rights.canEdit || !id) return;
     setSaving(true);
     try {
-      await saveRolePermissions(selectedRoleId, permissions);
-      toast.success("Post-approval rights saved — every user with this role gets this immediately");
+      show(await saveRights(subject, id, pageDefs, saved, permissions));
+      toast.success(subject === "user" ? "Post-approval rights saved" : "Post-approval rights saved — every user with this role gets this immediately");
       setDirty(false);
     } catch {
       toast.error("Couldn't save the post-approval rights.");
     } finally {
       setSaving(false);
     }
-  }, [rights.canEdit, subject, selectedUserId, selectedRoleId, permissions, pageDefs, roleBaseline, rawUserOverrides]);
+  }, [rights.canEdit, subject, selectedUserId, selectedRoleId, permissions, saved, pageDefs, show]);
 
   const grantedCount = eligiblePages.filter((p) => alwaysAllowed || isGranted(p.key)).length;
 

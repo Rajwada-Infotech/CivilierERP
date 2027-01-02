@@ -8,11 +8,12 @@ const router = express.Router();
 const apiRateLimit = require("../middleware/apiRateLimit");
 router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
-const { requirePageRight } = require("../middleware/requirePageRight");
+const { requireAnyPageRight } = require("../middleware/requirePageRight");
+const { reportRight } = require("../middleware/reportRights");
 
 const STATUSES = ["Active", "Hold", "Cancel", "Closed"];
 
-router.get("/", requirePageRight("entry-type-doc-followup-report", "view"), async (req, res) => {
+router.get("/", requireAnyPageRight(["entry-type-doc-followup-report", reportRight("entry-type-doc-followup-report")], "view"), async (req, res) => {
   const {
     entryTypeId, typeOfDocId, companyId, projectId, userId,
     status, startDate, endDate,

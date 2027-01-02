@@ -1,6 +1,7 @@
 // Everything Menu Rights holds: the page definitions, who is being edited (a role or one user),
 // their permissions, and the handlers that change and save them.
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { useLeaveGuard } from "@/hooks/useOverlayBackClose";
 import { usePageRights } from "@/hooks/usePageRights";
 import { useAuth } from "@/contexts/AuthContext";
 import { isPrivilegedRole } from "@/contexts/auth.utils";
@@ -65,8 +66,8 @@ export function buildUserOverridePayload(
     if (!sameActionSet(currentActions, roleActions)) {
       // Differs from role baseline (including explicit revoke with actions: []).
       payload.push({ page: def.key as any, actions: [...currentActions] });
-    } else if (wasOverridden && currentActions.length > 0) {
-      // Preserve an existing explicit override when untouched.
+    } else if (wasOverridden && (currentActions.length > 0 || rawMap.get(key)?.actions?.length === 0)) {
+      // Preserve an existing explicit override when untouched, a block too: the role may be given the page again later.
       payload.push({ page: def.key as any, actions: [...currentActions] });
     }
   }
@@ -77,13 +78,86 @@ export function buildUserOverridePayload(
     }
   }
 
+  // Reports of the person's own bring the Reports page with them, so they don't vanish if the role is closed out of it later.
+  const page = effectiveMap.get("reports") ?? [];
+  const ownReports = payload.some((p) => isReportKey(p.page) && p.actions?.includes("view"));
+  if (ownReports && page.includes("view") && !payload.some((p) => isReportsPage(p.page))) {
+    payload.push({ page: "reports" as any, actions: [...page] });
+  }
+
   return payload;
 }
 
-export function useMenuRights() {
+/** The reports' own rights (dbo.PageDefinitions, Module "Reports"): set on Reports Rights, not on Menu Rights. */
+export const REPORTS_MODULE = "Reports";
+const isReportKey = (key: unknown) => String(key).toLowerCase().startsWith("report-");
+/** The Reports page itself: an ordinary page right, changed on Menu Rights and on Reports Rights alike. */
+const isReportsPage = (key: unknown) => String(key).toLowerCase() === "reports";
+const givesReports = (list: PagePermission[]) => list.some((p) => isReportKey(p.page) && p.actions?.includes("view"));
+
+const byKey = (list: PagePermission[]) => new Map(list.map((p) => [String(p.page).toLowerCase(), p]));
+
+/** The pages whose ticks were changed here. */
+function changedPages(before: PagePermission[], now: PagePermission[]): Set<string> {
+  const [was, is] = [byKey(before), byKey(now)];
+  return new Set([...was.keys(), ...is.keys()].filter((key) => !sameActionSet(was.get(key)?.actions ?? [], is.get(key)?.actions ?? [])));
+}
+
+/** What was ticked and unticked here (before → now), put on the rights as they are at this moment. Everything else stays. */
+export function applyChanges(latest: PagePermission[], before: PagePermission[], now: PagePermission[]): PagePermission[] {
+  const [was, is, next] = [byKey(before), byKey(now), byKey(latest)];
+  let gaveReport = false;
+  for (const key of changedPages(before, now)) {
+    const old = was.get(key)?.actions ?? [];
+    const actions = is.get(key)?.actions ?? [];
+    const added = actions.filter((a) => !old.includes(a));
+    const current = next.get(key)?.actions ?? [];
+    let result = actions.length === 0 ? [] : [...current.filter((a) => !old.includes(a) || actions.includes(a)), ...added.filter((a) => !current.includes(a))];
+    if (added.length && actions.includes("view") && !result.includes("view")) result = ["view", ...result];
+    next.set(key, { page: (is.get(key) ?? was.get(key))!.page, actions: result });
+    gaveReport ||= isReportKey(key) && actions.includes("view");
+  }
+  const page = next.get("reports")?.actions ?? [];
+  if (gaveReport && is.get("reports")?.actions.includes("view") && !page.includes("view")) next.set("reports", { page: "reports" as any, actions: ["view", ...page] });
+  return [...next.values()];
+}
+
+/** The rights of a role or a person as they are at this moment. */
+export async function readRights(subject: "user" | "role", id: number) {
+  if (subject === "role") return { permissions: await getRolePermissions(id), roleBaseline: [] as PagePermission[], overrides: [] as PagePermission[] };
+  const [effective, overrides] = await Promise.all([getUserEffectivePermissions(id), getUserPermissions(id)]);
+  return { permissions: effective.rightsJson, roleBaseline: effective.roleRightsJson, overrides };
+}
+
+/** The one save of Menu Rights, Reports Rights and Post-Approval Rights. They keep one list between them, so each puts
+ *  only its own changes on the latest list and can't undo what another screen or admin saved meanwhile. */
+export async function saveRights(subject: "user" | "role", id: number, pageDefs: Pick<PageDef, "key">[], before: PagePermission[], now: PagePermission[]) {
+  const latest = await readRights(subject, id);
+  const permissions = applyChanges(latest.permissions, before, now);
+  if (subject === "role") {
+    await saveRolePermissions(id, permissions);
+    return { ...latest, permissions };
+  }
+  // A page set back to what the role gives follows the role again: no copy of it is kept on the person, or later changes
+  // to the role would pass them by. The Reports page goes with their reports.
+  const changed = changedPages(before, now);
+  if ([...changed].some(isReportKey)) changed.add("reports");
+  const overrides = buildUserOverridePayload(pageDefs, permissions, latest.roleBaseline, latest.overrides.filter((p) => !changed.has(String(p.page).toLowerCase())));
+  await saveUserPermissions(id, overrides);
+  return { ...latest, permissions, overrides };
+}
+
+/** Menu Rights and, with "reports", Reports Rights. Both read and save the same rights; each shows and changes its own rows. */
+export function useMenuRights(kind: "menu" | "reports" = "menu") {
+  const onReports = kind === "reports";
   const rights = usePageRights("menu-rights");
   // ── Page definitions — now fetched from DB ──────────────────────────────────
-  const [pageDefs, setPageDefs] = useState<PageDef[]>([]);
+  const [allDefs, setPageDefs] = useState<PageDef[]>([]);
+  // Reports are listed by the section they have on the Reports page.
+  const pageDefs = useMemo(
+    () => (onReports ? allDefs.filter((d) => d.module === REPORTS_MODULE).map((d) => ({ ...d, module: d.group })) : allDefs.filter((d) => d.module !== REPORTS_MODULE)),
+    [allDefs, onReports],
+  );
   const [loadingDefs, setLoadingDefs] = useState(true);
 
   useEffect(() => {
@@ -165,6 +239,32 @@ export function useMenuRights() {
   const selectedUser = users.find((u) => u.id === selectedUserId);
   const selectedRole = roles.find((r) => r.RId === selectedRoleId);
 
+  const show = useCallback((data: Awaited<ReturnType<typeof readRights>>) => {
+    setPermissions(data.permissions);
+    setRoleBaseline(data.roleBaseline);
+    setRawUserOverrides(data.overrides);
+  }, []);
+
+  const leaveUnsaved = useLeaveGuard(dirty);
+
+  // Back on this tab with nothing unsaved: show what another tab or admin saved meanwhile.
+  const shown = useRef(permissions);
+  shown.current = permissions;
+  useEffect(() => {
+    const id = subject === "user" ? selectedUserId : selectedRoleId;
+    if (!id || dirty || loadingPerms) return;
+    let gone = false;
+    const refresh = () => {
+      const asOf = shown.current;
+      readRights(subject, id).then((data) => { if (!gone && shown.current === asOf) show(data); }, () => {});
+    };
+    window.addEventListener("focus", refresh);
+    return () => {
+      gone = true;
+      window.removeEventListener("focus", refresh);
+    };
+  }, [subject, selectedUserId, selectedRoleId, dirty, loadingPerms, show]);
+
   // Switching subject mode clears the other mode's selection so state can't
   // leak between "editing Sourav" and "editing Account's Head".
   const switchSubject = useCallback((next: Subject) => {
@@ -187,15 +287,9 @@ export function useMenuRights() {
     let cancelled = false;
     setLoadingPerms(true);
     setDirty(false);
-    Promise.all([
-      getUserEffectivePermissions(selectedUserId),
-      getUserPermissions(selectedUserId),
-    ])
-      .then(([effective, overrides]) => {
-        if (cancelled) return;
-        setPermissions(effective.rightsJson);
-        setRoleBaseline(effective.roleRightsJson);
-        setRawUserOverrides(overrides);
+    readRights("user", selectedUserId)
+      .then((data) => {
+        if (!cancelled) show(data);
       })
       .catch(() => {
         if (cancelled) return;
@@ -203,6 +297,7 @@ export function useMenuRights() {
         setPermissions([]);
         setRoleBaseline([]);
         setRawUserOverrides([]);
+        setSelectedUserId(null); // not an empty list to tick on: nothing is known about them
       })
       .finally(() => {
         if (!cancelled) setLoadingPerms(false);
@@ -218,14 +313,15 @@ export function useMenuRights() {
     let cancelled = false;
     setLoadingPerms(true);
     setDirty(false);
-    getRolePermissions(selectedRoleId)
+    readRights("role", selectedRoleId)
       .then((data) => {
-        if (!cancelled) setPermissions(data);
+        if (!cancelled) show(data);
       })
       .catch(() => {
         if (!cancelled) {
           toast.error("Couldn't load the role permissions.");
           setPermissions([]);
+          setSelectedRoleId(null);
         }
       })
       .finally(() => {
@@ -420,6 +516,54 @@ export function useMenuRights() {
     [rights.canEdit, everyAction],
   );
 
+  // What was last loaded or saved, so the tree can say which sections have unsaved changes.
+  const [saved, setSaved] = useState<PagePermission[]>([]);
+  useEffect(() => {
+    if (!dirty && !loadingPerms) setSaved(permissions);
+  }, [dirty, loadingPerms, permissions]);
+  const isSaved = useCallback(
+    (pageKey: string, action: PageAction) => saved.some((p) => String(p.page).toLowerCase() === pageKey.toLowerCase() && p.actions.includes(action)),
+    [saved],
+  );
+
+  /** Gives each of these reports exactly these actions, in one change. Giving a report opens the Reports page with it;
+   *  taking the last one away again leaves the page as it was saved. */
+  const setReports = useCallback(
+    (rows: { page: string; actions: PageAction[] }[]) => {
+      if (!rights.canEdit || rows.length === 0) return;
+      setDirty(true);
+      setPermissions((prev) => {
+        const next = new Map(prev.map((p) => [String(p.page).toLowerCase(), p]));
+        for (const row of rows) {
+          const key = row.page.toLowerCase();
+          if (!sameActionSet(next.get(key)?.actions ?? [], row.actions)) next.set(key, { page: row.page as any, actions: row.actions });
+        }
+        const page = next.get("reports")?.actions ?? [];
+        if (rows.some((row) => row.actions.includes("view"))) {
+          if (!page.includes("view")) next.set("reports", { page: "reports" as any, actions: ["view", ...page] });
+        } else if (!givesReports([...next.values()]) && !isSaved("reports", "view") && page.includes("view")) {
+          next.set("reports", { page: "reports" as any, actions: page.filter((a) => a !== "view") });
+        }
+        return [...next.values()];
+      });
+    },
+    [rights.canEdit, isSaved],
+  );
+
+  /** Puts back an earlier state of this screen's ticks: undo, redo and discard. The other pages stay as they are now. */
+  const restore = useCallback((earlier: PagePermission[]) => {
+    const mine = (p: PagePermission) => isReportKey(p.page) || isReportsPage(p.page);
+    const next = earlier === saved ? saved : [...permissions.filter((p) => !mine(p)), ...earlier.filter(mine)];
+    setPermissions(next);
+    setDirty(next !== saved);
+  }, [saved, permissions]);
+
+  /** Whether the person's role gives this. */
+  const inRole = useCallback(
+    (pageKey: string, action: PageAction) => roleBaselineMap.get(pageKey.toLowerCase())?.includes(action) ?? false,
+    [roleBaselineMap],
+  );
+
   // ── Apply preset ───────────────────────────────────────────────────────────
   const applyPreset = useCallback(
     (presetKey: string) => {
@@ -440,7 +584,11 @@ export function useMenuRights() {
           return { page: pageKey as any, actions: allowedActions };
         })
         .filter(Boolean) as PagePermission[];
-      setPermissions(newPerms);
+      // A preset is about the pages: the reports already given stay, and so does the page they are on.
+      setPermissions((prev) => {
+        const keepPage = givesReports(prev) && !newPerms.some((p) => isReportsPage(p.page));
+        return [...prev.filter((p) => isReportKey(p.page) || (keepPage && isReportsPage(p.page))), ...newPerms];
+      });
       toast.success(`Applied ${preset.label} preset`);
     },
     [pageDefs, rights.canEdit],
@@ -481,50 +629,32 @@ export function useMenuRights() {
 
   // ── Save ───────────────────────────────────────────────────────────────────
   const handleSave = useCallback(async () => {
-    if (!rights.canEdit) return;
-    if (subject === "user") {
-      if (!selectedUserId) return;
-      setSaving(true);
-      try {
-        const payload = buildUserOverridePayload(
-          pageDefs,
-          permissions,
-          roleBaseline,
-          rawUserOverrides,
-        );
-        await saveUserPermissions(selectedUserId, payload);
-        setRawUserOverrides(payload);
-        toast.success("Permissions saved");
-        setDirty(false);
-      } catch {
-        toast.error("Couldn't save the permissions.");
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-    if (!selectedRoleId) return;
+    const id = subject === "user" ? selectedUserId : selectedRoleId;
+    if (!rights.canEdit || !id) return;
     setSaving(true);
     try {
-      await saveRolePermissions(selectedRoleId, permissions);
-      toast.success(
-        "Role permissions saved — every user with this role gets these rights immediately",
-      );
+      show(await saveRights(subject, id, allDefs, saved, permissions));
+      toast.success(subject === "user" ? "Permissions saved" : "Role permissions saved — every user with this role gets these rights immediately");
       setDirty(false);
     } catch {
-      toast.error("Couldn't save the role permissions.");
+      toast.error(subject === "user" ? "Couldn't save the permissions." : "Couldn't save the role permissions.");
     } finally {
       setSaving(false);
     }
-  }, [rights.canEdit, subject, selectedUserId, selectedRoleId, permissions, pageDefs, roleBaseline, rawUserOverrides]);
+  }, [rights.canEdit, subject, selectedUserId, selectedRoleId, permissions, saved, allDefs, show]);
 
   const handleFollowRole = useCallback(async () => {
     if (!rights.canEdit || subject !== "user" || !selectedUserId) return;
     setSaving(true);
     try {
-      await saveUserPermissions(selectedUserId, []);
-      setRawUserOverrides([]);
-      setPermissions(roleBaseline.map((p) => ({ ...p, actions: [...(p.actions ?? [])] })));
+      const { roleBaseline, overrides } = await readRights("user", selectedUserId);
+      // Only this screen's rows go back to the role; the other screen's stay as they were saved. The Reports page is on
+      // both, and stays while the person keeps reports of their own.
+      const keepPage = !onReports && givesReports(overrides);
+      const kept = overrides.filter((p) => (isReportsPage(p.page) ? keepPage : isReportKey(p.page) !== onReports));
+      const keptKeys = new Set(kept.map((p) => String(p.page).toLowerCase()));
+      await saveUserPermissions(selectedUserId, kept);
+      show({ permissions: [...kept, ...roleBaseline.filter((p) => !keptKeys.has(String(p.page).toLowerCase())).map((p) => ({ ...p, actions: [...(p.actions ?? [])] }))], roleBaseline, overrides: kept });
       toast.success("Reverted user to role baseline");
       setDirty(false);
     } catch {
@@ -532,9 +662,9 @@ export function useMenuRights() {
     } finally {
       setSaving(false);
     }
-  }, [rights.canEdit, subject, selectedUserId, roleBaseline]);
+  }, [rights.canEdit, subject, selectedUserId, onReports, show]);
 
-  const hasUserOverrides = subject === "user" && (rawUserOverrides.length > 0 || dirty);
+  const hasUserOverrides = subject === "user" && (rawUserOverrides.some((p) => isReportKey(p.page) === onReports || isReportsPage(p.page)) || dirty);
   const hasSubjectSelected = subject === "user" ? !!selectedUser : !!selectedRole;
 
   // ── Stats ──────────────────────────────────────────────────────────────────
@@ -561,6 +691,13 @@ export function useMenuRights() {
   }, [permissions, pageDefs]);
 
   return {
+    onReports,
+    isSaved,
+    saved,
+    setReports,
+    restore,
+    inRole,
+    noun: onReports ? "report" : "page",
     rights,
     isAdminTier,
     pageDefs,
@@ -604,6 +741,7 @@ export function useMenuRights() {
     selectedUser,
     selectedRole,
     switchSubject,
+    leaveUnsaved,
     dropdownRef,
     roleDropdownRef,
     modules,

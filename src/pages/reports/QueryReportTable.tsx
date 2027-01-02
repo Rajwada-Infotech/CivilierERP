@@ -13,9 +13,11 @@ export const daysAgoIst = (n: number) => {
 /** One report shown on its own page (Civil Work DPR > Query) — the same definition and table as in Reports. */
 export const QueryReportTable: React.FC<{
   reportId: string;
+  /** Where its rows are read: the page's own right is checked there. */
+  source: string;
   onClose: () => void;
   onRowOpen: (row: Record<string, unknown>) => void;
-}> = ({ reportId, onClose, onRowOpen }) => {
+}> = ({ reportId, source, onClose, onRowOpen }) => {
   const report = REPORT_MAP.get(reportId);
   const [projects, setProjects] = useState<{ id: number; name: string }[]>([]);
   useEffect(() => {
@@ -27,6 +29,7 @@ export const QueryReportTable: React.FC<{
   return (
     <ReportTable
       report={report}
+      source={source}
       // Query shows the last 30 days (not just today) so records are there on opening; picking a date narrows to that day.
       filters={{ companyId: "", projectId: "", finYearId: "", dateMode: "range", singleDate: "", rangeFrom: daysAgoIst(30), rangeTo: todayIstDate() }}
       companies={[]}

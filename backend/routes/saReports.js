@@ -5,6 +5,7 @@ router.use(apiRateLimit);
 const { getPool, sql } = require("../db");
 const authMiddleware = require("../middleware/auth");
 const { requireAnyPageRight, hasAnyPageAction } = require("../middleware/requirePageRight");
+const { reportRight } = require("../middleware/reportRights");
 const { parseId } = require("../middleware/validateRequest");
 const { projectPredicate } = require("../services/projectScope");
 const { actorId, applyReportScope, isSaAdmin, isSaTeamLead, ownFiguresOnly } = require("../services/saAccess");
@@ -301,17 +302,19 @@ async function opens(req, pool, { person, project }) {
   };
 }
 
-// GET / — the reports this person may open, with their columns, and what they can be narrowed by.
+// GET / — the reports this person may open, with their columns, and what they can be narrowed by. ?for=reports: the ones
+// given to them on the main Reports page (Reports Rights).
 router.get("/", async (req, res) => {
   try {
     const pool = getPool();
-    const all = await hasAnyPageAction(req, "sa-reports", ["view"]);
+    const onReports = req.query.for === "reports";
+    const all = !onReports && (await hasAnyPageAction(req, "sa-reports", ["view"]));
     const today = indiaToday();
     const [y, m] = today.split("-").map(Number);
     const first = (by) => new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 10);
     const reports = [];
     for (const r of REPORTS) {
-      if (!all && !(await hasAnyPageAction(req, r.right, ["view"]))) continue;
+      if (!all && !(await hasAnyPageAction(req, onReports ? reportRight(`sa-${r.key}`) : r.right, ["view"]))) continue;
       reports.push({
         key: r.key, label: r.label, note: r.note.replace("{dates}", ""), person: !!r.person && (isSaTeamLead(req) || !ownFiguresOnly(req)), project: !!r.project,
         groups: Object.entries(r.groups ?? {}).map(([key, g]) => ({ key, label: g.label })), columns: r.columns(await askedOf({ user: req.user, marketingHead: req.marketingHead, salesKind: req.salesKind, query: { from: today } }, r)),

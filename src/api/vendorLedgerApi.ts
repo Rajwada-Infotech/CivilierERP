@@ -76,27 +76,29 @@ export interface AllLedgerTransactionsResponse {
   transactions: LedgerEntry[];
 }
 
-export const searchLedgerHeads = async (q: string): Promise<LedgerHead[]> => {
-  const res = await fetchWithAuth(`${BASE}/search?q=${encodeURIComponent(q)}`);
+export const searchLedgerHeads = async (q: string, base = BASE): Promise<LedgerHead[]> => {
+  const res = await fetchWithAuth(`${base}/search?q=${encodeURIComponent(q)}`);
   return handleResponse<LedgerHead[]>(res);
 };
 
 export const getLedgerSummary = async (
   headId: number,
   params: { from?: string; to?: string; companyId?: number; projectId?: number } = {},
+  base = BASE,
 ): Promise<LedgerSummary> => {
   const qs = new URLSearchParams();
   if (params.from) qs.set("from", params.from);
   if (params.to) qs.set("to", params.to);
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
-  const res = await fetchWithAuth(`${BASE}/${headId}/summary?${qs.toString()}`);
+  const res = await fetchWithAuth(`${base}/${headId}/summary?${qs.toString()}`);
   return handleResponse<LedgerSummary>(res);
 };
 
 export const getLedgerTransactions = async (
   headId: number,
   params: { from?: string; to?: string; limit?: number; companyId?: number; projectId?: number } = {},
+  base = BASE,
 ): Promise<LedgerTransactionsResponse> => {
   const qs = new URLSearchParams();
   if (params.from) qs.set("from", params.from);
@@ -104,12 +106,13 @@ export const getLedgerTransactions = async (
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
-  const res = await fetchWithAuth(`${BASE}/${headId}/transactions?${qs.toString()}`);
+  const res = await fetchWithAuth(`${base}/${headId}/transactions?${qs.toString()}`);
   return handleResponse<LedgerTransactionsResponse>(res);
 };
 
 export const getAllLedgerTransactions = async (
   params: { from?: string; to?: string; limit?: number; companyId?: number; projectId?: number } = {},
+  base = BASE,
 ): Promise<AllLedgerTransactionsResponse> => {
   const qs = new URLSearchParams();
   if (params.from) qs.set("from", params.from);
@@ -117,6 +120,6 @@ export const getAllLedgerTransactions = async (
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.companyId) qs.set("companyId", String(params.companyId));
   if (params.projectId) qs.set("projectId", String(params.projectId));
-  const res = await fetchWithAuth(`${BASE}/all-transactions?${qs.toString()}`);
+  const res = await fetchWithAuth(`${base}/all-transactions?${qs.toString()}`);
   return handleResponse<AllLedgerTransactionsResponse>(res);
 };

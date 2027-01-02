@@ -35,7 +35,7 @@ export const HR_PAGES: HrPage[] = [
   { key: "payroll-run", label: "Payroll Run", section: "Payroll", note: "Monthly payroll and payslips", can: { view: "See runs and payslips", create: "Create, process and lock runs", edit: "Attendance deductions and adjustments", delete: "Delete a run" }, pay: true },
   { key: "payroll-approval", label: "Payroll Approval", section: "Payroll", note: "Approving payroll runs, loans and salary revisions", can: { edit: "Approve or send back" }, needs: ["payroll-run", "employee-loan", "salary-revision"] },
   { key: "salary-payment", label: "Salary Payments", section: "Payroll", note: "Marking approved salaries as paid", can: { view: "See payments", create: "Mark salaries as paid", edit: "Undo a payment", export: "Download the bank sheet" }, pay: true },
-  { key: "payroll-reports", label: "Payroll Reports", section: "Payroll", note: "Salary register and the other payroll reports", can: { view: "Open and download the reports" }, pay: true },
+  { key: "payroll-reports", label: "Payroll Reports", section: "Payroll", note: "The link to the payroll reports. Which reports show is set in Reports Rights", can: { view: "Open the payroll section of Reports" }, pay: true },
 
   { key: "interview", label: "Interviews", section: "HR", note: "Interview schedule and results", can: record("interviews") },
   { key: "offer-letter-joining", label: "Offers & Joining", section: "HR", note: "Offer letters and joining", can: { view: "See offers", create: "Make an offer", edit: "Change offers, joining and the letter text", delete: "Delete an offer" }, pay: true },
