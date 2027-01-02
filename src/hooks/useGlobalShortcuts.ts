@@ -262,7 +262,7 @@ export function useSignOutShortcut(): void {
     const token = sessionStorage.getItem("token");
     const user = sessionStorage.getItem("user");
     if (token && user) sessionStorage.setItem(SIGN_BACK_KEY, JSON.stringify({ token, user }));
-    void logout().finally(() => navigate("/login", { replace: true }));
+    void Promise.resolve(logout()).finally(() => navigate("/login", { replace: true }));
   }, [logout, navigate]);
   useAltSSequence("KeyO", run);
 }
